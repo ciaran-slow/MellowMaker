@@ -1272,6 +1272,64 @@ One convention introduced by the field-alignment fix (issue #42):
   `className` as well as the style — a class-expressed minimum would otherwise
   be unassertable and unfalsifiable.
 
+One convention introduced by the keyboard fix (issue #81):
+
+- **One keyboard rule for every scroll container, and one growth report for
+  every multiline field.** `keyboardAwareScrollProps` in `screenLayout.ts` is
+  the single definition — `automaticallyAdjustKeyboardInsets: true` plus
+  `keyboardShouldPersistTaps: 'handled'` — spread onto `Screen`'s `ScrollView`
+  and onto each of the five `FlatList`s a screen owns directly, exactly as
+  `useScreenContentInsets` is applied in both places. Two lists host no field
+  today; they carry it anyway so the rule has no exemption list to go stale.
+  `automaticallyAdjustKeyboardInsets` is iOS's counterpart to what Android
+  already does by default (`ReactScrollView`'s `scrollsChildToFocus` under
+  Expo's default `adjustResize` window mode): `RCTScrollViewComponentView.mm`
+  grows the bottom `contentInset` by the keyboard's overlap in absolute window
+  coordinates — so a tab bar below the list is accounted for — and shifts
+  `contentOffset` by `focusEnd - keyboardTop` so the first responder ends up
+  above the keyboard. It defaults to `false`, which is why the offset simply did
+  not move when the keyboard opened and a step field low on an editor screen was
+  covered from the second step onward. The prop is inert on Android, so it is
+  set unconditionally rather than behind a `Platform.OS` branch.
+  `KeyboardAvoidingView` was **rejected**: it sets its own bottom padding,
+  height or position from keyboard events and never touches the scroll offset or
+  looks at the first responder, so it would shrink the viewport to the keyboard's
+  top and leave the focused field exactly as far below the fold as it already
+  was — it does not fix this defect at all — while fighting
+  `useScreenContentInsets`' bottom padding and double-counting against
+  `adjustResize`. A JS `scrollResponderScrollNativeHandleToKeyboard` path was
+  rejected too: its arithmetic mixes a content-relative `measureLayout` top with
+  a screen-relative keyboard Y, which is exact only when the scroll view's frame
+  origin is (0,0) — true for `Screen`, false for both working views, whose list
+  sits below a back control.
+  **The native reveal cannot cover a field that grows while the maker types**, so
+  `CraftTextField` carries the second half. That reveal runs only from
+  `UIKeyboardWillChangeFrameNotification`, and typing posts none; and for a
+  multiline input the focus rect is the bare caret rect, because iOS adds its
+  15pt cushion (`kSingleLineKeyboardBottomOffset`) only for a non-`UITextView`
+  input — so the caret's line is pinned flush to the keyboard's top edge and the
+  next wrapped line lands 24pt under it. A multiline field therefore reports the
+  delta of its **clamped box height** from `onContentSizeChange` through
+  `FieldGrowthContext`, and `Screen` scrolls by exactly that delta,
+  unanimated. No geometry is involved: when the box grows by Δ, everything at and
+  below the caret moves down by Δ in content coordinates while the offset stays
+  put, so scrolling by Δ restores the caret's screen position exactly — which
+  makes it platform-neutral, and Android gains it too. The report is
+  growth-only and focus-gated, and both guards fail safe to the pre-fix
+  behaviour rather than to a wrong scroll. Because the event carries the *text*
+  height rather than the box height, `CraftTextField`'s multiline minimum moved
+  from a `min-h-touch` class to an inline token style: it is the floor the clamp
+  uses, and a class-expressed value is unassertable under `jest-expo` (§14).
+  The context's default is a no-op, so a field outside a `Screen` — the counter
+  rename in either working view — is unchanged. `tests/keyboardAvoidance.test.tsx`
+  walks `src/` for both carriers (the spread, and a literal keyboard prop
+  outside `screenLayout.ts`), pins the container set and the `multiline` set,
+  and asserts the rule on all ten routes through `renderRouter`. **Keyboard
+  geometry itself is unassertable in Jest** — no layout engine, no keyboard, no
+  `UIScrollView` — so where the caret lands on glass is the owner's device pass,
+  scripted in
+  [`runbooks/deferred-smokes/081-issue-81.md`](./runbooks/deferred-smokes/081-issue-81.md).
+
 One convention introduced by the stitch step animation spike (issue #46):
 
 - **Stitch step motion is decorative, token-stroked, and reduced-motion
