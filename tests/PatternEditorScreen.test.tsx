@@ -362,5 +362,31 @@ describe('PatternEditorScreen', () => {
       expect(mockBack).not.toHaveBeenCalled();
       expect(mockReplace).not.toHaveBeenCalled();
     });
+
+    it('names its parent from the route, not the load state: a failed read still reads Back to pattern', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+      jest
+        .spyOn(repositories.patterns, 'getPatternWithSteps')
+        .mockImplementation(() => {
+          throw new Error('read failed');
+        });
+      await render(tree(repositories, created.pattern.id));
+      expect(await screen.findByRole('alert')).toBeOnTheScreen();
+      expect(
+        screen.queryByRole('header', { name: 'Edit pattern' }),
+      ).not.toBeOnTheScreen();
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/patterns/[patternId]',
+        params: { patternId: created.pattern.id },
+      });
+    });
   });
 });

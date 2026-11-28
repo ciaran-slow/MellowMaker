@@ -32,6 +32,10 @@ const CARRIERS: readonly { name: string; pattern: RegExp }[] = [
   { name: 'canGoBack', pattern: /\bcanGoBack\b/ },
   { name: 'router.back(', pattern: /\brouter\s*\.\s*back\s*\(/ },
   { name: '.goBack(', pattern: /\.\s*goBack\s*\(/ },
+  {
+    name: 'destructured back',
+    pattern: /\{[^}]*\bback\b[^}]*\}\s*=\s*(?:useRouter\s*\(\s*\)|router\b)/,
+  },
 ];
 
 /** Every screen that carries a back control, so a rename cannot drop one. */
@@ -78,7 +82,7 @@ describe('back-control convention: no navigator back in src/', () => {
     ).toStrictEqual([]);
   });
 
-  it('finds no canGoBack, router.back( or .goBack( in production source', () => {
+  it('finds no canGoBack, router.back(, .goBack( or destructured back in production source', () => {
     const offenders = sourceFiles.flatMap((file, index) =>
       violations(readFileSync(file, 'utf8')).map(
         (carrier) => `${relativeFiles[index]}: ${carrier} — ${REASON}`,
@@ -96,6 +100,12 @@ describe('back-control convention: no navigator back in src/', () => {
       'router.back(',
     ]);
     expect(violations('navigation.goBack();')).toStrictEqual(['.goBack(']);
+    expect(
+      violations('const { push, back } = useRouter();\nback();'),
+    ).toStrictEqual(['destructured back']);
+    expect(violations('const { back } = router; back();')).toStrictEqual([
+      'destructured back',
+    ]);
     // The explicit destination, and a local handler named `goBack`, do not trip.
     expect(
       violations(

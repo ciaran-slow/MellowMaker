@@ -40,12 +40,16 @@ async function firePlayerError(reason: string): Promise<void> {
 // `useFocusEffect` is a no-op so the initial mount read is the only load.
 const mockPush = jest.fn();
 
+const mockNavigate = jest.fn();
+const mockReplace = jest.fn();
+const mockBack = jest.fn();
+
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: mockPush,
-    replace: jest.fn(),
-    back: jest.fn(),
-    navigate: jest.fn(),
+    replace: mockReplace,
+    back: mockBack,
+    navigate: mockNavigate,
   }),
   useFocusEffect: () => {},
 }));
@@ -99,6 +103,9 @@ describe('GuideWorkingViewScreen', () => {
     database = createTestDatabase();
     repositories = database.repositories;
     mockPush.mockClear();
+    mockNavigate.mockClear();
+    mockReplace.mockClear();
+    mockBack.mockClear();
   });
 
   afterEach(() => {
@@ -667,5 +674,20 @@ describe('GuideWorkingViewScreen', () => {
       expect(list.props.getItemLayout).toBeUndefined();
       expect(list.props.initialScrollIndex).toBeUndefined();
     });
+  });
+
+  it('Back to guides navigates to the library, never replacing the route or going back (issue #73)', async () => {
+    const { guideId } = seedGuide(repositories, ['Make a magic ring']);
+    await render(tree(repositories, guideId));
+    await screen.findByRole('header', { name: 'Amigurumi Basics' });
+
+    await fireEvent.press(screen.getByLabelText('Back to guides'));
+
+    // `navigate`, not `replace`: a replace collapses the flat `Tabs` history so
+    // the next Android hardware back exits the app (architecture §10).
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('/guides');
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });
