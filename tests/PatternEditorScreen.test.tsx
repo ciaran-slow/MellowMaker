@@ -603,6 +603,33 @@ describe('PatternEditorScreen', () => {
       expect(persisted(created.pattern.id).sections).toStrictEqual(['Steps']);
     });
 
+    it('iOS: a blank rename saved twice is announced twice', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: [],
+      });
+      const BLANK = 'Give this section a name.';
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section' }));
+      await fireEvent.changeText(screen.getByLabelText('Section name'), ' ');
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        BLANK,
+        BLANK,
+      ]);
+      expect(persisted(created.pattern.id).sections).toStrictEqual(['Steps']);
+    });
+
     it('Android: a blank section name pressed twice advances the alert identity', async () => {
       jest.replaceProperty(Platform, 'OS', 'android');
       const created = repositories.patterns.createPattern({
