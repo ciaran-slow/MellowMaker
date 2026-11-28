@@ -34,9 +34,9 @@ jest.mock('expo-crypto', () => ({
 jest.mock('react-native-youtube-iframe', () => mockYoutubeIframeModule);
 
 // `react-native-svg` renders native views that cannot mount in Jest. Every suite
-// gets the shared stub, which spreads props through plain `View`s so the stitch
-// step art's path data and animated props stay inspectable, and throws on any
-// export the spike did not stub.
+// gets the shared stub, which spreads props through plain `View`s (and `Text`
+// for SVG text) so the stitch step diagrams' path data and colours stay
+// inspectable, and throws on any export the diagrams do not use.
 jest.mock('react-native-svg', () => mockReactNativeSvgModule);
 
 afterEach(() => {
@@ -52,7 +52,6 @@ jest.mock('react-native-reanimated', () => {
       createAnimatedComponent: <Component,>(component: Component) => component,
     },
     setUpTests: jest.fn(),
-    useAnimatedProps: (updater: () => unknown) => updater(),
     useAnimatedStyle: (updater: () => unknown) => updater(),
     useReducedMotion,
     useSharedValue: <Value,>(value: Value) => ({
@@ -60,7 +59,6 @@ jest.mock('react-native-reanimated', () => {
       get: () => value,
       set: jest.fn(),
     }),
-    withDelay: <Value,>(_delay: number, animation: Value) => animation,
     withSpring: <Value,>(value: Value) => value,
     withTiming: <Value,>(value: Value) => value,
   };
@@ -74,7 +72,6 @@ jest.mock('react-native-reanimated/mock', () => {
       createAnimatedComponent: <Component,>(component: Component) => component,
     },
     setUpTests: jest.fn(),
-    useAnimatedProps: (updater: () => unknown) => updater(),
     useAnimatedStyle: (updater: () => unknown) => updater(),
     useReducedMotion,
     useSharedValue: <Value,>(value: Value) => ({
@@ -82,7 +79,6 @@ jest.mock('react-native-reanimated/mock', () => {
       get: () => value,
       set: jest.fn(),
     }),
-    withDelay: <Value,>(_delay: number, animation: Value) => animation,
     withSpring: <Value,>(value: Value) => value,
     withTiming: <Value,>(value: Value) => value,
   };
