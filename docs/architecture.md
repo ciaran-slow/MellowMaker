@@ -46,7 +46,7 @@ SQLite is the source of truth for core application state. Network services enric
 | Video | YouTube plays through the **YouTube IFrame Player API in a WebView** (`react-native-youtube-iframe` `2.4.1` over `react-native-webview` `13.16.1`), added by issue #11 (see §9.1). `expo-video` stays in the stack only for possible future non-YouTube media. |
 | Styling | NativeWind v4 |
 | Motion | React Native Reanimated |
-| Vector drawing | `react-native-svg` `15.15.4` — the version Expo SDK 57 bundles, so it autolinks and runs in Expo Go with no config plugin and no prebuild. Added by issue #46 for the stitch step drawings (see §10); `tests/reactNativeSvgPin.test.ts` holds the pin. |
+| Vector drawing | `react-native-svg` `15.15.4` — the version Expo SDK 57 bundles, so it autolinks and runs in Expo Go with no config plugin and no prebuild. Added by issue #46 for the stitch step drawings; since issue #80 the **static** rendering surface for the step diagrams (see §10), with no animation on it. `tests/reactNativeSvgPin.test.ts` holds the pin. |
 | Platforms | iOS and Android |
 | Navigation | Expo Router typed routes with Stitches, Patterns, and Guides bottom tabs |
 | Transient state and forms | React hooks/context and controlled inputs with pure domain validation; no global store or form dependency |
@@ -1158,12 +1158,12 @@ Four conventions introduced by the accessibility pass (issue #14):
   step accent bars, the tab bar's yellow divider, and decorative icons. The
   yellow accent already carries ink at 5.51:1 and has no companion.
   **"Decorative" in the accessibility sense and "decorative" in the palette sense
-  are different tests, and the stitch step drawings (#46) are the case that
-  separates them.** The drawings are decorative to assistive technology — hidden
-  outright, the instruction sentence carrying the meaning — yet a 3px stroke is a
-  *non-text graphic* under A11Y-04 and must clear 3:1 against the card, which the
-  bright accents do not (pink 2.72:1, teal 1.89:1, yellow 1.44:1). So they are
-  stroked in `pinkStrong`/`blueStrong`/`ink`. The palette rule is therefore about
+  are different tests, and the stitch step diagrams (#46, now #80) are the case
+  that separates them.** The diagrams are decorative to assistive technology —
+  hidden outright, the instruction sentence carrying the meaning — yet a fine
+  stroke is a *non-text graphic* under A11Y-04 and must clear 3:1 against the
+  card, which the bright accents do not (pink 2.72:1, teal 1.89:1, yellow
+  1.44:1). So they are stroked in `pinkStrong`/`blueStrong`/`tealStrong`/`ink`. The palette rule is therefore about
   **area, not semantics**: bright accents fill large regions where nothing depends
   on discriminating a shape; strong accents carry anything read as a form, whether
   that form is a glyph or a line. `docs/vision.md` §4 states the same rule.
@@ -1177,7 +1177,15 @@ Four conventions introduced by the accessibility pass (issue #14):
   in `src/` must resolve to a `STROKE_COLOR` role, a `tokens.colors.*` reference,
   or `"none"`. A hex ban alone is not enough — a colour imported from a sibling
   module carries no hex into the file that strokes with it, so it escaped both
-  hex rules (#46 verify finding, closed by the #46 retro).
+  hex rules (#46 verify finding, closed by the #46 retro). Issue #80 adds two
+  halves for the step diagrams. **`fill=`, scoped:** inside
+  `src/features/dictionary/presentation/` (`.ts` and `.tsx`) every `stroke=` and
+  `fill=` must be `"none"` or a `STROKE_COLOR` role — a bare `tokens.colors.*`,
+  which the repo-wide rule permits, would let `fill={tokens.colors.surface}` paint
+  an invisible arrowhead. **Knockout:** the diagram roles are split into card
+  roles (3:1 on both surfaces), text roles (4.5:1 — the numerals), and exactly one
+  knockout, `yarnCore`, measured against its casing instead of the card; the three
+  lists must cover `STROKE_COLOR` exactly, and a knockout may never be a `fill`.
 - **Announcements have two platform paths behind one seam.** React Native's
   `accessibilityLiveRegion` is honoured on Android only; VoiceOver never reads
   it, so without more every counter change, step completion, error, and loading
@@ -1272,31 +1280,43 @@ One convention introduced by the field-alignment fix (issue #42):
   `className` as well as the style — a class-expressed minimum would otherwise
   be unassertable and unfalsifiable.
 
-One convention introduced by the stitch step animation spike (issue #46):
+One convention introduced by the static stitch step diagrams (issue #80, which
+replaces the issue #46 animation spike):
 
-- **Stitch step motion is decorative, token-stroked, and reduced-motion
-  final-frame.** Reanimated drives `strokeDashoffset` on
-  `Animated.createAnimatedComponent(Path)` from `react-native-svg`, so motion
-  stays on the one engine the codebase standardises on rather than adding a
-  second player. `useStrokeDraw` owns the gate beside `usePressScale`: under
-  reduced motion the shared value is *initialised* to the finished drawing and
-  neither `withTiming` nor `withDelay` is ever called, so the first painted
-  frame is the final frame and nothing is scheduled. The drawing is decorative —
-  `accessibilityElementsHidden` plus `importantForAccessibility="no-hide-descendants"`,
-  no `accessibilityRole="image"`, no text — because the step sentence above it
-  already says everything it shows; it renders in the same pass as that
-  sentence and sits **below** it, so neither a screen reader nor a large system
-  text size is affected by it. Stroke colours come only from `STROKE_COLOR`
-  (`ink`, `pinkStrong`, `blueStrong`), each measured at or above 3:1 against
-  both the white card and the off-white backdrop, and `accessibilityContrast`
-  additionally bans a raw hex reaching any `stroke`/`fill` in `src/` — the
-  class-based rules cannot see an SVG stroke, so the palette lookup is the only
-  way in. Path data is project-authored inline TypeScript in dictionary
-  presentation (`stitchStepArt.ts`): never an `assets/` file, which would enter
-  the bundled-imagery gate, and never seed content, which feature code may not
-  import at all. Being in that directory also puts it inside the
-  `offlineColdStart` walk by default, so the drawings can never become
-  network-dependent.
+- **Stitch step diagrams are static, decorative, token-stroked, and authored to a
+  written language.** No Reanimated runs on the stitch detail screen's diagrams:
+  #46's dash-offset draw-on never reached the native SVG path in Expo Go (the
+  owner's 2026-09-06 device result), so the whole animation path — the hook, the
+  animated component, the stagger, its tests, its two motion tokens, and the
+  `useAnimatedProps`/`withDelay` entries of the Jest Reanimated mocks — is gone,
+  and `tests/stitchDiagramLanguage.test.ts` walks `src/` to keep it gone (no
+  `useAnimatedProps`, no dash offsets or arrays, no file importing both
+  Reanimated and `react-native-svg`). `StitchStepDiagram` is a pure function of
+  its props: no effect, no state, no timer. The visual language lives in
+  [`stitch-diagram-language.md`](./stitch-diagram-language.md), whose constants
+  table is machine-compared against `stitchDiagram.ts`. Its role palette is
+  `fabric` and `label` in `ink` (7.95:1 on the card), `yarn` in `pinkStrong`
+  (4.52:1), `hook` in `blueStrong` (4.51:1), `arrow` in `tealStrong` (4.51:1), and
+  the `yarnCore` knockout in `surface`. Yarn is an outlined ribbon — one
+  centre-line painted as a `pinkStrong` casing with a white knockout channel on
+  the identical `d` — and the knockout is the one enumerated exemption from the
+  card rule, measured at 4.52:1 against its casing; a bright-pink core was
+  rejected at 1.66:1 because the two strand edges would smear into it. Each
+  stitch exports one `elements` record and per-step `carried`/`introduced` id
+  lists, so "this step continues from the last" is a checked rule rather than
+  copy-paste, and arrows and labels are step-local. The diagram is decorative —
+  `accessibilityElementsHidden` plus
+  `importantForAccessibility="no-hide-descendants"`, no `accessibilityRole="image"`
+  — because the step sentence above it already says everything it shows; it
+  renders in the same pass as that sentence and sits **below** it, so neither a
+  screen reader nor a large system text size is affected by it. Geometry is
+  project-authored inline TypeScript under
+  `src/features/dictionary/presentation/stitchArt/`, one module per stitch: never
+  an `assets/` file, which would enter the bundled-imagery gate, and never seed
+  content, which feature code may not import at all. Being in that directory
+  also puts it inside the `offlineColdStart` walk by default, so the diagrams can
+  never become network-dependent. Each stitch module is budgeted at 6,144 B
+  gzipped (`npm run measure:art`, enforced by `tests/stitchArtBudget.test.ts`).
 
 ## 11. State, forms, and concurrency
 
@@ -1631,44 +1651,45 @@ leaves the device (NFR-13). The stance and its enforcing guards are recorded in
 §12. Adopting any such SDK could only reopen this as a deliberate post-PRD0
 decision carrying its own privacy disclosure.
 
-The stitch step **rendering** decision is resolved: issue #46 confirmed
-`react-native-svg` `15.15.4` over `lottie-react-native`. Both are bundled in
-Expo Go for SDK 57, so packaging drove nothing: neither needs a dev build. svg
-won on the grounds this repository already holds. Its motion is the Reanimated
-the codebase standardises on, driving `strokeDashoffset` on the UI thread,
-rather than a second player with its own timeline; reduced motion is therefore
-expressed in the same `useReducedMotion` gate as `usePressScale`, with one
-convention and one falsifier shape, instead of a separate progress/frame API to
-freeze a final frame. Its content is plain path strings in a reviewable,
-diffable `.ts` file — trivially project-authored and auditable line by line
+The stitch step **rendering** decision is resolved, and was **revised — not
+reopened — by issue #80**. Issue #46 confirmed `react-native-svg` `15.15.4` over
+`lottie-react-native`. Both are bundled in Expo Go for SDK 57, so packaging drove
+nothing: neither needs a dev build. svg won on the grounds this repository
+already holds: its content is plain path strings in a reviewable, diffable `.ts`
+file — trivially project-authored and auditable line by line
 (`content-provenance.md` §3) — where a Lottie document is an opaque artifact
 exported from a third-party authoring tool whose provenance is a review burden
 and whose templates risk third-party derivation. It also adds no file under
 `assets/`, so the bundled-imagery gate stays green untouched, and it is one
-package rather than a package plus an authoring tool in the loop.
+package rather than a package plus an authoring tool in the loop. That half
+stands: `react-native-svg` stays at exactly `15.15.4`, and Lottie stays rejected.
 
-The **spike itself is merged**; what #46 deliberately leaves open is **whether
-the approach scales to the remaining eleven stitches**. That rollout question is
-answered against the thresholds pre-registered in the plan before any number
-existed, and its state as of the product owner's decision of **2026-09-04**
-([issue comment](https://github.com/ciaran-slow/MellowMaker/issues/46#issuecomment-5534448327))
-is:
+The **motion** half is closed **NO-GO**. On the product owner's physical iPhone
+(2026-09-06, [issue comment](https://github.com/ciaran-slow/MellowMaker/issues/46#issuecomment-5557126046))
+the drawings rendered already complete and static — Reanimated's animated props
+never reached the native SVG path in Expo Go — and their geometry fell short of
+a printed stitch guide's clarity. The owner decided on **static, high-clarity
+per-step diagrams authored in-house to a documented visual language**
+([`stitch-diagram-language.md`](./stitch-diagram-language.md)).
 
-| Pre-registered threshold | State |
-|---|---|
-| (1) minimum UI fps ≥ 55 across three list→detail cascade runs on the physical iPhone | **Deferred to #16, unmeasured.** No JDK, no Android SDK, no iOS simulator runtime on the build machine, and `react-native-svg` is mocked in every Jest suite, so nothing in this repository bears on it |
-| (2) per-stitch art ≤ 4 KB gzipped **and** a one-time `react-native-svg` bundle delta ≤ 150 KB | **Met.** Art 2,459 B gzipped (61% of budget); library delta 65,145 B gzipped (43% of budget). The owner decided the delta is read as **gzip** — compressed bytes are what cross the network and land on install. Read as raw Hermes bytecode the same delta is 180,981 B and would have **missed** by ~31 kB; both readings and the fact that the reading was chosen after the number existed are recorded in PR #55's go/no-go rather than hidden |
-| (3) median authoring time ≤ 30 minutes per step | **Retired by owner decision.** Paths are authored by agents in practice, so a human authoring clock does not describe the real cost. The rollout is judged on fps and size only |
-| (4) no regression in reduced motion, contrast, offline, or imagery | **Met**, each pinned by a suite; `offlineColdStart` and the imagery gate pass unedited |
+So the #46 rollout state is **withdrawn and replaced**:
 
-The resulting recommendation is a **provisional GO for the eleven-stitch
-rollout, contingent on #16's fps measurement clearing ≥ 55**. If it does not, the
-plan's pre-registered fallback applies: re-scope to **one animation per stitch
-instead of per step** and re-measure, rather than proceeding with the per-step
-cascade. The remaining device measurements #16 must clear are listed in
-[`runbooks/deferred-smokes/046-issue-46.md`](./runbooks/deferred-smokes/046-issue-46.md).
-A no-go names which threshold failed and by how much; the whole spike is one
-revert.
+- the **provisional GO** for the eleven-stitch rollout, contingent on #16's fps
+  measurement, is withdrawn. Threshold (1), minimum UI fps ≥ 55, **was never
+  measured and is now unmeasurable** — there is no motion left to measure — so
+  the provisional GO it was contingent on could never resolve;
+- the four #46 thresholds are superseded by #80's: a per-stitch art budget of
+  **≤ 6,144 B**, measured as `node:zlib` `gzipSync(file, { level: 9 }).length`
+  over each module under `src/features/dictionary/presentation/stitchArt/`
+  (`npm run measure:art`, enforced in CI by `tests/stitchArtBudget.test.ts` with
+  the budget pinned as a literal), plus no regression in any guarded suite;
+- the rollout itself is gated on **#80's prototype gate**: Single crochet's five
+  diagrams are authored alone and the owner judges them on the phone
+  ([`runbooks/deferred-smokes/080-issue-80.md`](./runbooks/deferred-smokes/080-issue-80.md)).
+  Only a `CLEAR — proceed.` verdict on #80 lets the remaining eleven stitches be
+  authored, in a follow-up issue filed by the orchestrator or the owner. A
+  `NOT CLEAR.` verdict routes to the geometry or the language, never back to
+  animation.
 
 The only remaining PRD0 decision is the minimum supported iOS/Android versions
 for the first EAS release (PRD0 decision 8), which belongs to the EAS/release
