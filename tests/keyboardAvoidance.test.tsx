@@ -3,6 +3,7 @@ import { renderRouter, screen as routerScreen } from 'expo-router/testing-librar
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { useContext } from 'react';
+import { ScrollView } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createAppDatabase } from '@/platform/database/createAppDatabase';
@@ -473,5 +474,38 @@ describe('Screen provides the growth reporter (issue #81)', () => {
     expect(insideScreen?.reportFieldGrowth).not.toBe(
       outsideScreen?.reportFieldGrowth,
     );
+  });
+
+  it('scrolls by exactly the reported delta from where the maker left it', async () => {
+    // The other half of the contract: a reporter that exists but scrolls by the
+    // wrong amount restores nothing. `scrollTo` is absolute, so `Screen` tracks
+    // the live offset from `onScroll` and adds each delta to it — two growths in
+    // one beat must both land (124, then 148), unanimated, rather than the
+    // second re-reading the stale 100 or jumping to the bare delta.
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+
+    try {
+      await render(
+        <SafeAreaProvider initialMetrics={safeAreaMetrics}>
+          <Screen accessibilityLabel="Pattern editor screen">
+            <GrowthProbe />
+          </Screen>
+        </SafeAreaProvider>,
+      );
+      await fireEvent.scroll(screen.getByLabelText('Pattern editor screen'), {
+        nativeEvent: { contentOffset: { x: 0, y: 100 } },
+      });
+
+      const reporter = reporters.at(-1);
+      reporter?.reportFieldGrowth(24);
+      reporter?.reportFieldGrowth(24);
+
+      expect(scrollTo.mock.calls).toStrictEqual([
+        [{ y: 124, animated: false }],
+        [{ y: 148, animated: false }],
+      ]);
+    } finally {
+      scrollTo.mockRestore();
+    }
   });
 });
