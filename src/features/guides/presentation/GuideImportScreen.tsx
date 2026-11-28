@@ -53,12 +53,9 @@ export function GuideImportScreen() {
       : undefined,
   );
 
+  // A back control navigates to its route's parent (architecture §10).
   function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/guides');
-    }
+    router.navigate('/guides');
   }
 
   return (

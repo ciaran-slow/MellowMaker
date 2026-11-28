@@ -42,12 +42,10 @@ export function GuideEditorScreen({ guideId }: GuideEditorScreenProps) {
   const editor = useGuideEditor(guideId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
+  // A back control navigates to its route's parent (architecture §10): the
+  // guide this editor belongs to, which is what "Back to guide" names.
   function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/guides');
-    }
+    router.navigate({ pathname: '/guides/[guideId]', params: { guideId } });
   }
 
   function confirmDelete() {

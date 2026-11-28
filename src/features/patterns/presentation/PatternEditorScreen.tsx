@@ -38,11 +38,16 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
   const editor = usePatternEditor(patternId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
+  // A back control navigates to its route's parent (architecture §10): the
+  // library for `/patterns/new`, the pattern's viewer for its editor. Branch on
+  // the route-derived prop, never on load state, so the label cannot change
+  // while the pattern loads.
+  const backLabel = patternId === undefined ? 'Back to patterns' : 'Back to pattern';
   function goBack() {
-    if (router.canGoBack()) {
-      router.back();
+    if (patternId === undefined) {
+      router.navigate('/patterns');
     } else {
-      router.replace('/patterns');
+      router.navigate({ pathname: '/patterns/[patternId]', params: { patternId } });
     }
   }
 
@@ -59,7 +64,7 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
     <View className="flex-1 bg-background">
       <Screen accessibilityLabel="Pattern editor screen">
         <CraftPressable
-          accessibilityLabel="Back to patterns"
+          accessibilityLabel={backLabel}
           className="items-center self-start bg-surface px-4"
           onPress={goBack}
         >

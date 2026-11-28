@@ -29,13 +29,9 @@ export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
         accessibilityLabel="Back to stitches"
         className="items-center self-start bg-surface px-4"
         onPress={() => {
-          // A deep link opens this screen with nothing behind it, so falling
-          // back to the list keeps the control from being dead.
-          if (router.canGoBack()) {
-            router.back();
-          } else {
-            router.replace('/dictionary');
-          }
+          // The destination is the route's parent (architecture §10), so it
+          // holds for a deep link with nothing behind it too.
+          router.navigate('/dictionary');
         }}
       >
         <MaterialCommunityIcons

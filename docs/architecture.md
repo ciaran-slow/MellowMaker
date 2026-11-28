@@ -677,9 +677,10 @@ no-op, so the instructions are never blocked. **Lifecycle (NFR-10 / AC#4):** the
 player is released on **blur, not only on unmount** — `GuideWorkingViewReady`
 drives `useGuidePlayer.release()` from `useFocusEffect`'s blur cleanup and
 `resume()` from its focus body. Because guide routes are flat, hidden bottom-tab
-screens, navigating away via the `canGoBack()===false` `replace('/guides')`
-fallback leaves the view **mounted** (only blurred); a purely unmount-tied release
-would leave the WebView running off-screen. On blur a `live` ref flips false
+screens, no index change unmounts a route — navigating away with "Back to guides"
+(`router.navigate('/guides')`, issue #73), a tab press or a hardware back all
+leave the view **mounted** (only blurred); a purely unmount-tied release would
+leave the WebView running off-screen. On blur a `live` ref flips false
 (suppressing any in-flight `onReady`/`onError`/seek), the player ref is nulled, and
 the component unmounts the `<YoutubePlayer>` (real native WebView teardown); on
 focus it re-arms and remounts for a fresh load. **Retry (AC #3):** `retry()` returns the machine to `loading`
@@ -1099,14 +1100,74 @@ A screen that holds a **resource** — a media/WebView player, a subscription, o
 a timer — must release it on **blur** via `useFocusEffect`'s cleanup, not only on
 component unmount. The Stitches / Patterns / Guides routes are flat, hidden
 (`href: null`) bottom-tab screens with no nested Stack and no `unmountOnBlur`, so
-navigating away does **not** guarantee the screen unmounts — in particular the
-`canGoBack() === false → router.replace(...)` fallback leaves the departed view
-mounted but blurred. A release tied to unmount therefore leaks the resource
-off-screen (issue #11: the guide WebView player stayed alive after navigating
-away). Pair the blur `release()` with a focus `resume()` so the resource re-arms
-on return, and prove the release with a router-level test that asserts the
-resource was observably torn down — not merely that a post-teardown call does
-not throw.
+navigating away does **not** unmount the screen — whatever action moves the
+navigator's index (a back control's `router.navigate(...)`, a tab press, a
+hardware back), the departed view stays mounted but blurred. A release tied to
+unmount therefore leaks the resource off-screen (issue #11: the guide WebView
+player stayed alive after navigating away). Pair the blur `release()` with a
+focus `resume()` so the resource re-arms on return, and prove the release with a
+router-level test that asserts the resource was observably torn down — not
+merely that a post-teardown call does not throw.
+
+**A back control navigates to its parent route, never back through the
+navigator** (issue #73). The rule: *a hidden (`href: null`) child route's back
+control navigates, unconditionally and explicitly, to its own parent route — the
+route one segment up in the URL — and its label names that parent.
+`router.canGoBack()` and `router.back()` are not used in `src/` while this
+navigator is one flat `Tabs`.* The table today:
+
+| Route | Label | Destination |
+|---|---|---|
+| `/patterns/[patternId]` | Back to patterns | `router.navigate('/patterns')` |
+| `/patterns/new` | Back to patterns | `router.navigate('/patterns')` |
+| `/patterns/[patternId]/edit` | Back to pattern | the pattern's viewer |
+| `/guides/[guideId]` | Back to guides | `router.navigate('/guides')` |
+| `/guides/import` | Back to guides | `router.navigate('/guides')` |
+| `/guides/[guideId]/edit` | Back to guide | the guide's working view |
+| `/guides/[guideId]/save-as-pattern` | Cancel | the guide's working view |
+| `/dictionary/[stitchId]` | Back to stitches | `router.navigate('/dictionary')` |
+
+Why `router.back()` is not available here: expo-router vendors react-navigation,
+and its `TabRouter` defaults to `backBehavior: 'firstRoute'`, whose history is
+`[routes[0], routes[index]]`. `GO_BACK` therefore resolves to `routes[0]` — the
+first declared `<Tabs.Screen>`, i.e. Stitches — from **every** route, and
+`canGoBack()` is `true` even on a deep link with nothing behind it, which is why
+the shipped `canGoBack() ? back() : replace(<library>)` pair landed every back
+control on Stitches and its fallback never once ran. A pattern's home is its
+viewer and its editor is one level deeper, the same shape as a guide and its
+editor, so the editor's control returns to the viewer rather than throwing the
+maker two levels out.
+
+Three alternatives were measured on the installed `TabRouter` and rejected:
+
+- **`backBehavior="history"`** fixes the library-row arrivals but mis-lands after
+  a post-commit `replace`: the router's expo-router-specific `REPLACE` branch
+  slices `history` using an index into `routes`, so the replaced route stays the
+  back target — Back after creating a pattern lands on the empty **New pattern**
+  form, after importing a guide on the **import** screen, after saving a guide as
+  a pattern on the guide. The slice is harmless under `'firstRoute'` (history is
+  never longer than two) and lives in `node_modules`. Combining `'history'` with
+  explicit destinations is worse: the explicit `navigate` appends to the history
+  it just left, so a hardware back walks straight back into the screen the maker
+  left. `backBehavior` stays at its default.
+- **`router.replace(<parent>)`** reaches the same destinations, but the same
+  mis-slice collapses `'firstRoute'` history to one entry, so the next Android
+  hardware back exits the app from Patterns/Guides instead of stepping to
+  Stitches. `router.navigate(...)` leaves history exactly as a tab press does.
+- **Nested per-tab `Stack`s** are the only structure that makes hardware back
+  correct by construction, and they would unmount a popped screen — which changes
+  the meaning of the "hidden tab screens stay mounted" property this section's
+  blur-release and focus re-read conventions (and
+  `tests/focusReadBudget.test.tsx`) rest on. That is a design issue with its own
+  device pass, not a bug fix.
+
+So Android hardware back is unchanged: `GO_BACK` still resolves to Stitches, then
+exits. A **post-commit** landing — create, import, save-as-pattern, delete —
+keeps `router.replace(...)`; it is the one place the departed route is meant to
+be unreachable, and every back control still lands right after it.
+`tests/backControlConvention.test.ts` walks `src/` and fails on `canGoBack`,
+`router.back(` or `.goBack(`; introducing nested per-tab stacks is the change
+that would retire it.
 
 Two further shared conventions, introduced by the pattern editor (issue #5):
 

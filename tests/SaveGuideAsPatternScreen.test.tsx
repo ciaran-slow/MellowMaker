@@ -14,7 +14,7 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
-const mockCanGoBack = jest.fn(() => true);
+const mockNavigate = jest.fn();
 // `useFocusEffect` is captured rather than run, so the mount read stays the only
 // automatic load and every existing case keeps its exact call counts. The
 // revisit case fires the captured callback itself, which is what a second focus
@@ -28,7 +28,7 @@ jest.mock('expo-router', () => ({
     push: mockPush,
     replace: mockReplace,
     back: mockBack,
-    canGoBack: mockCanGoBack,
+    navigate: mockNavigate,
   }),
   useFocusEffect: (effect: () => void) => {
     mockFocusEffect.current = effect;
@@ -84,8 +84,7 @@ describe('SaveGuideAsPatternScreen', () => {
     mockPush.mockClear();
     mockReplace.mockClear();
     mockBack.mockClear();
-    mockCanGoBack.mockClear();
-    mockCanGoBack.mockReturnValue(true);
+    mockNavigate.mockClear();
     mockFocusEffect.current = undefined;
   });
 
@@ -205,7 +204,7 @@ describe('SaveGuideAsPatternScreen', () => {
     );
   });
 
-  it('writes nothing until confirm — cancelling leaves the library untouched', async () => {
+  it('writes nothing until confirm — Cancel navigates to the guide and leaves the library untouched', async () => {
     const guideId = seedGuide(['Magic ring', 'Chain 12', 'Fasten off']);
     await render(tree(repositories, guideId));
     await screen.findByRole('header', { name: 'Save as pattern' });
@@ -216,24 +215,14 @@ describe('SaveGuideAsPatternScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(repositories.patterns.listPatterns()).toStrictEqual([]);
-    expect(mockBack).toHaveBeenCalled();
-    expect(mockReplace).not.toHaveBeenCalled();
-  });
-
-  it('replaces onto the guide when there is no back history to cancel to', async () => {
-    mockCanGoBack.mockReturnValue(false);
-    const guideId = seedGuide(['Magic ring']);
-    await render(tree(repositories, guideId));
-    await screen.findByRole('header', { name: 'Save as pattern' });
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(mockBack).not.toHaveBeenCalled();
-    expect(mockReplace).toHaveBeenCalledWith({
+    // Issue #73: the parent route, unconditionally — never the navigator's back.
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith({
       pathname: '/guides/[guideId]',
       params: { guideId },
     });
-    expect(repositories.patterns.listPatterns()).toStrictEqual([]);
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('writes one pattern with the guide’s steps and notes, then opens it', async () => {
