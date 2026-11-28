@@ -9,7 +9,10 @@ import { usePatternLibrary } from '@/features/patterns/presentation/usePatternLi
 import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftPressable } from '@/ui/components/CraftPressable';
-import { useScreenContentInsets } from '@/ui/components/screenLayout';
+import {
+  keyboardAwareScrollProps,
+  useScreenContentInsets,
+} from '@/ui/components/screenLayout';
 import tokens from '@/ui/theme/tokens.json';
 
 const READ_FAILED_TITLE = "We couldn't read your patterns";
@@ -129,6 +132,13 @@ export function PatternsScreen() {
 
       {state.status === 'ready' ? (
         <FlatList
+          /*
+            The one keyboard rule for every scroll container (issue #81). This
+            list hosts no field today, so the props are inert here — they are
+            applied anyway so the rule has no exemption list to go stale, and a
+            field added to this screen later inherits it.
+          */
+          {...keyboardAwareScrollProps}
           accessibilityLabel="Your patterns"
           className="w-full max-w-screen-sm self-center"
           contentContainerStyle={{

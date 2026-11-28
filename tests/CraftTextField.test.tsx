@@ -32,6 +32,15 @@ import tokens from '@/ui/theme/tokens.json';
  * The layout numbers are pinned as literals (48, 24, 12), never read from
  * `tokens.json`, so a token edit that breaks the arithmetic fails loudly here
  * instead of moving the expectation along with it.
+ *
+ * Issue #81 applied the same reasoning to the *multiline* branch, which had kept
+ * its minimum as a `min-h-touch` class. The keyboard growth compensation
+ * depends on that 48 together with the one body line of `paddingBottom` beside
+ * it (one line is 24 + 24 = 48, so the wrap to line two grows the box and iOS
+ * reports it — PR #84 verify, D-1), and a class-expressed minimum would have
+ * left that arithmetic unassertable. Both branches now express their minimum
+ * inline, and both `className` assertions stay — they are what catches a class
+ * coming back beside the style.
  */
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -82,7 +91,7 @@ describe('CraftTextField layout contract (issue #42)', () => {
     expect(input.props.textAlignVertical).toBe('center');
   });
 
-  it('leaves a multiline field top-aligned with its own minimum', async () => {
+  it('leaves a multiline field top-aligned with its own inline minimum', async () => {
     await render(
       <CraftTextField
         accessibilityLabel="Pattern notes"
@@ -97,7 +106,13 @@ describe('CraftTextField layout contract (issue #42)', () => {
     const surface = input.parent;
 
     expect(input.props.textAlignVertical).toBe('top');
-    expect(input.props.className).toMatch(/\bmin-h-touch\b/);
+    // Issue #81 moved this 48 off `min-h-touch` and onto an inline token style,
+    // for the #42 reason above, beside the one body line of bottom padding that
+    // makes a single line meet it exactly (24 + 24) and lets the first wrap grow
+    // the box (`tests/keyboardAvoidance.test.tsx`, D-1). Both must be one
+    // assertable style rather than a class this harness cannot see.
+    expect(input).toHaveStyle({ minHeight: 48, paddingBottom: 24 });
+    expect(input.props.className).not.toMatch(/\bmin-h-/);
     expect(
       StyleSheet.flatten(input.props.style as StyleProp<TextStyle>)?.paddingVertical,
     ).toBeUndefined();
