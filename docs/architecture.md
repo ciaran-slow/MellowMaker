@@ -1165,9 +1165,15 @@ So Android hardware back is unchanged: `GO_BACK` still resolves to Stitches, the
 exits. A **post-commit** landing — create, import, save-as-pattern, delete —
 keeps `router.replace(...)`; it is the one place the departed route is meant to
 be unreachable, and every back control still lands right after it.
-`tests/backControlConvention.test.ts` walks `src/` and fails on `canGoBack`,
-`router.back(` or `.goBack(`; introducing nested per-tab stacks is the change
-that would retire it.
+`tests/backControlConvention.test.ts` walks `src/` and fails on four carriers:
+`canGoBack`, `router.back(`, `.goBack(` and a destructured `back`
+(`const { back } = useRouter()`). It does not catch every spelling — an alias,
+optional chaining, a raw `GO_BACK` dispatch or a `'..'` href get past it — so a
+new back control also needs its own behavioural test. A post-commit `replace` to
+a library leaves a one-entry tab history, so Android hardware back from that
+library exits the app; that is pre-existing and recorded for #16 in
+`docs/runbooks/deferred-smokes/073-issue-73.md`. Introducing nested per-tab
+stacks is the change that would retire the guard.
 
 Two further shared conventions, introduced by the pattern editor (issue #5):
 
