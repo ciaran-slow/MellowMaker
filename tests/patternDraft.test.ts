@@ -3,6 +3,7 @@
 import {
   normalizePatternNotes,
   validatePatternTitle,
+  validateSectionTitle,
   validateStepInstruction,
 } from '@/domain/patterns/patternDraft';
 
@@ -56,6 +57,26 @@ describe('pattern draft validation', () => {
           value: 'Single crochet\nacross, then turn',
         },
       );
+    });
+  });
+
+  describe('validateSectionTitle (issue #82)', () => {
+    it.each([
+      ['empty', ''],
+      ['spaces', '   '],
+      ['a tab', '\t'],
+    ])('rejects a %s title with the section message', (_label, raw) => {
+      expect(validateSectionTitle(raw)).toStrictEqual({
+        ok: false,
+        message: 'Give this section a name.',
+      });
+    });
+
+    it('trims a real title', () => {
+      expect(validateSectionTitle(' Head ')).toStrictEqual({
+        ok: true,
+        value: 'Head',
+      });
     });
   });
 

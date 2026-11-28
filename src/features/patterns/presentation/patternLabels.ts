@@ -51,6 +51,71 @@ export function viewerStepAccessibilityLabel(
   }
 }
 
+/** Every per-section editor control whose label depends on the section count. */
+export type SectionControl =
+  | 'addStep'
+  | 'stepField'
+  | 'stepFieldTestID'
+  | 'rename'
+  | 'nameField'
+  | 'saveName'
+  | 'cancelRename'
+  | 'moveUp'
+  | 'moveDown'
+  | 'ungroup';
+
+/**
+ * The one rule for a section control's label (issue #82). With exactly one
+ * section every label is the one the editor had before sections existed — so
+ * existing tests, VoiceOver habits and the Maestro `pattern-step-field`
+ * selector all hold. With two or more, each carries the section's **ordinal**,
+ * never its title: duplicate titles ("Arm", "Arm") are ordinary, and a label
+ * must be unique on the screen.
+ */
+export function sectionControlLabel(
+  control: SectionControl,
+  index: number,
+  count: number,
+): string {
+  const single = count === 1;
+  const n = index + 1;
+  switch (control) {
+    case 'addStep':
+      return single ? 'Add step' : `Add step to section ${n}`;
+    case 'stepField':
+      return single
+        ? 'New step instruction'
+        : `New step instruction for section ${n}`;
+    case 'stepFieldTestID':
+      return single ? 'pattern-step-field' : `pattern-step-field-${n}`;
+    case 'rename':
+      return single ? 'Rename section' : `Rename section ${n}`;
+    case 'nameField':
+      return single ? 'Section name' : `Section ${n} name`;
+    case 'saveName':
+      return single ? 'Save section name' : `Save section ${n} name`;
+    case 'cancelRename':
+      return single
+        ? 'Cancel renaming section'
+        : `Cancel renaming section ${n}`;
+    case 'moveUp':
+      return single ? 'Move section up' : `Move section ${n} up`;
+    case 'moveDown':
+      return single ? 'Move section down' : `Move section ${n} down`;
+    case 'ungroup':
+      return single ? 'Ungroup section' : `Ungroup section ${n}`;
+  }
+}
+
+/** A section heading's spoken name: its place among the sections and its title. */
+export function sectionHeadingLabel(
+  index: number,
+  count: number,
+  title: string,
+): string {
+  return `Section ${index + 1} of ${count}: ${title}`;
+}
+
 /** States pattern progress in words for a live region, never colour alone. */
 export function progressSummaryLabel(completed: number, total: number): string {
   return `${completed} of ${total} steps done`;

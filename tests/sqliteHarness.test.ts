@@ -6,8 +6,11 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 
 const INSERT_PATTERN =
   'INSERT INTO pattern (id, title, created_at, updated_at) VALUES (?, ?, 1, 1)';
+const INSERT_SECTION =
+  "INSERT INTO pattern_section (id, pattern_id, position, title, created_at, updated_at) VALUES (?, ?, 0, 'Steps', 1, 1)";
+/** Parameters: id, pattern_id, section_id, position, instruction. */
 const INSERT_STEP =
-  'INSERT INTO pattern_step (id, pattern_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)';
+  'INSERT INTO pattern_step (id, pattern_id, section_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)';
 const COUNT_PATTERNS = 'SELECT COUNT(*) AS total FROM pattern';
 
 describe('production SQLite harness', () => {
@@ -23,15 +26,19 @@ describe('production SQLite harness', () => {
 
   it('enforces foreign keys on the production schema', () => {
     database.connection.run(INSERT_PATTERN, ['pattern-one', 'Sunrise Blanket']);
+    database.connection.run(INSERT_SECTION, ['section-one', 'pattern-one']);
 
+    // A real section with a missing pattern: it has to reach the FOREIGN KEY
+    // check, not stop at `section_id`'s NOT NULL (issue #82).
     expect(() =>
       database.connection.run(INSERT_STEP, [
         'step-one',
         'missing-pattern',
+        'section-one',
         0,
         'Chain 41',
       ]),
-    ).toThrow();
+    ).toThrow(/FOREIGN KEY/);
     expect(
       database.connection.first<{ readonly total: number }>(
         'SELECT COUNT(*) AS total FROM pattern_step',

@@ -142,7 +142,9 @@ narrow interfaces where practical.
 Schema version 1 is the whole PRD0 schema, version 2 adds bundled-pattern
 provenance and the pattern seed ledger (issue #44), and version 3 rebuilds
 `pattern_step` and `guide_step` so each carries a named non-empty `CHECK` on
-`instruction` (issue #67) — all defined in `src/data/sqlite/migrations.ts`. That module is the single source of schema truth
+`instruction` (issue #67), and version 4 adds `pattern_section` and rebuilds
+`pattern_step` so every step belongs to one named, ordered section (issue #82) —
+all defined in `src/data/sqlite/migrations.ts`. That module is the single source of schema truth
 for the Expo adapter and for the `node:sqlite` integration tests, and it imports
 nothing.
 
@@ -150,9 +152,10 @@ nothing.
 |---|---|---|
 | `stitch` | Identity, name, abbreviation, difficulty, summary, ownership provenance, and a normalized `search_text` | parent of `stitch_instruction` |
 | `stitch_instruction` | Ordered instruction text and local image asset key | `stitch_id` → `stitch`, cascade |
-| `pattern` | Project metadata, notes, and `origin` provenance (`bundled`/`user`) | parent of steps, progress, counters |
+| `pattern` | Project metadata, notes, and `origin` provenance (`bundled`/`user`) | parent of sections, steps, progress, counters |
+| `pattern_section` | A named, ordered part of one pattern — "Head", "Body" (version 4). Every pattern has at least one; a migrated or newly created pattern has exactly one, titled **"Steps"**. `UNIQUE (id, pattern_id)` is the composite key `pattern_step` references | `pattern_id` → `pattern`, cascade |
 | `pattern_seed_state` | Durable slug-to-pattern seed ledger: which slugs the pattern seed has already inserted. `seed_version` is re-stamped on every apply, so it records the **highest release applied**, not the release that first inserted the slug | `pattern_id` -> `pattern` **set null** |
-| `pattern_step` | Ordered row/instruction text for one pattern; `instruction` carries `pattern_step_instruction_not_empty` (version 3) | `pattern_id` → `pattern`, cascade |
+| `pattern_step` | Ordered row/instruction text for one pattern; `instruction` carries `pattern_step_instruction_not_empty` (version 3). From version 4 `position` is scoped to the step's **section** (`UNIQUE (section_id, position)`) and reading order is `section.position, step.position, step.id` | `pattern_id` → `pattern`, cascade; `(section_id, pattern_id)` → `pattern_section(id, pattern_id)` **restrict** (version 4), so a step can never name another pattern's section and a section that holds steps cannot be deleted |
 | `pattern_progress` | One row per pattern holding the active position | `pattern_id` → `pattern` cascade; `active_step_id` → `pattern_step` **set null** |
 | `pattern_step_progress` | One row per step holding its `completed_at` instant | `step_id`/`pattern_id` cascade |
 | `imported_guide` | Canonical YouTube identity (`video_id` unique), URL, title, creator, thumbnail, notes, metadata sync instant | parent of guide steps and counters |
@@ -230,10 +233,10 @@ Conventions every table follows:
 | Identity | `id TEXT PRIMARY KEY` holding a generated v4 UUID. Never a name, slug, or list position. |
 | Timestamps | `INTEGER` milliseconds since the Unix epoch, UTC, in a column whose name ends in `_at`. One unit everywhere. |
 | Calendar dates | A wall-clock date stores ISO-8601 `YYYY-MM-DD` `TEXT`. Version 1 has no such column; every temporal value is an instant. Conversion to local time happens only in presentation. |
-| Ordering | Explicit `position INTEGER NOT NULL CHECK (position >= 0)`, contiguous from 0 within its parent, `UNIQUE (<parent>_id, position)`. Reads always `ORDER BY position ASC, id ASC`. |
-| Recency | `pattern` has no manual position; the library orders by `updated_at DESC, id ASC` through `pattern_recent_idx`. Manual positions exist only where the maker reorders: stitch instructions, pattern steps, guide steps, counters. |
+| Ordering | Explicit `position INTEGER NOT NULL CHECK (position >= 0)`, contiguous from 0 within its parent, `UNIQUE (<parent>_id, position)`. Reads always `ORDER BY position ASC, id ASC`. A pattern step's parent for ordering is its **section** (version 4): a pattern's steps are read `ORDER BY section.position, step.position, step.id`, and the completed-steps read orders the same way. |
+| Recency | `pattern` has no manual position; the library orders by `updated_at DESC, id ASC` through `pattern_recent_idx`. Manual positions exist only where the maker reorders: stitch instructions, pattern sections, pattern steps, guide steps, counters. |
 | Booleans | Not stored. Completion is a nullable `completed_at` instant, so "when" is never lost. |
-| Deletion | Every child of an aggregate root is `ON DELETE CASCADE`. Exactly two columns are `ON DELETE SET NULL`, both deliberately. `pattern_progress.active_step_id`, so deleting one step clears the pointer instead of destroying the pattern's progress. `pattern_seed_state.pattern_id` (version 2), so the ledger row **outlives the pattern it created**: if a cascade removed it, the next launch would see an unledgered slug and resurrect a bundled pattern the maker deliberately deleted. `ON UPDATE` is omitted because identifiers are immutable. |
+| Deletion | Every child of an aggregate root is `ON DELETE CASCADE`, with one deliberate exception: `pattern_step`'s section key is `ON DELETE RESTRICT` (version 4, issue #82), so a section that still holds steps structurally cannot be deleted — the editor's "Ungroup section" moves its steps into the neighbouring section first, and `deletePattern` deletes a pattern's steps before the pattern itself (§7 rule 11). Exactly two columns are `ON DELETE SET NULL`, both deliberately. `pattern_progress.active_step_id`, so deleting one step clears the pointer instead of destroying the pattern's progress. `pattern_seed_state.pattern_id` (version 2), so the ledger row **outlives the pattern it created**: if a cascade removed it, the next launch would see an unledgered slug and resurrect a bundled pattern the maker deliberately deleted. `ON UPDATE` is omitted because identifiers are immutable. |
 | Ownership | Two different marks for two different jobs. `stitch.ownership` (`seed`/`user`) with `stitch.seed_version` and `stitch.user_modified_at` governs **seed write authority**: a stitch release may insert or update only rows where `ownership = 'seed'` and `user_modified_at IS NULL`. `pattern.origin` (`bundled`/`user`) records **provenance only** and grants the seed nothing, because a bundled pattern is fully maker-owned from the instant it lands - it is freely editable, reorderable, and deletable, so there is no `user_modified_at` on `pattern` and nothing ever asks whether the maker has edited one. A maker-created pattern is always written `'user'` explicitly, which makes "a maker can never create a bundled pattern" structural. `imported_guide` and its children stay unmarked and are always maker-owned. |
 | Search | `stitch.search_text` is a stored generated column, `lower(trim(name)) \|\| ' ' \|\| lower(trim(abbreviation))`, indexed, so case- and whitespace-insensitive lookup cannot drift from its source columns. `StitchRepository.searchStitches` matches it with two token-prefix `LIKE ? ESCAPE '\'` clauses — `q%` and `% q%` — so an abbreviation matches as a whole token (`dc` never returns *Half double crochet* through `hdc`), a multi-word name still matches across its space, and the first clause stays index-eligible. `%`, `_`, and `\` a maker typed are escaped at that boundary rather than stripped during normalization, and results are ordered `search_text ASC, id ASC` like browse. No FTS table, no dependency, no migration. |
 | Exclusive owners | `counter.owner_kind` plus paired `CHECK`s guarantee exactly one pattern or one guide owner. `UNIQUE (pattern_id, position)` and `UNIQUE (guide_id, position)` order each owner independently because SQLite treats `NULL`s in a unique index as distinct. |
@@ -350,7 +353,21 @@ stitches, sections 8-11 patterns).
    unreachable in production, so a regression in it would be invisible.
 7. **Upgrade coverage.** Every future schema change appends a migration and ships
    its own populated fixture case that asserts literal maker rows survive.
-   `LATEST_SCHEMA_VERSION` is **3**. Migration 3 (issue #67) rebuilds
+   `LATEST_SCHEMA_VERSION` is **4**. Migration 4 (issue #82) creates
+   `pattern_section`, backfills one section titled `'Steps'` per pattern, and
+   rebuilds `pattern_step` with `section_id`; it is declared
+   `foreignKeys: 'off'` (rule 9, rule 11). Its populated upgrade fixture is the
+   "upgrades a populated version-3 database: every row survives and each pattern
+   gets one "Steps" section" case in `tests/databaseInitialization.test.ts`,
+   which starts from `MIGRATIONS.filter(m => m.version <= 3)` plus
+   `insertPopulatedBaseline` **and** `insertSeedLedgerBaseline` (a bundled
+   pattern, a live and a tombstone ledger row, and a zero-step pattern) and
+   asserts every step row literally, exactly one section per pattern with its
+   pattern's instants and a v4-UUID id, the completion instant and active
+   pointer, both guide steps' full rows, both counters, both ledger rows, the
+   table and index list, no `%_new` table, a clean `foreign_key_check`, and
+   `PRAGMA foreign_keys` back at `1`. The migration-3 cases filter `MIGRATIONS`
+   to `version <= 3` so they stay migration-3 tests. Migration 3 (issue #67) rebuilds
    `pattern_step` and `guide_step` through SQLite's 12-step table-rebuild
    procedure so each carries a named non-empty `CHECK` on `instruction`, and is
    declared `foreignKeys: 'off'` (rule 9). Its populated upgrade fixture is the
@@ -494,6 +511,40 @@ stitches, sections 8-11 patterns).
     Paste the resulting tables into the plan as evidence. They are what make a
     migration claim reviewable rather than hopeful, and they are what let verify
     reproduce the hazard independently instead of taking the diff's word for it.
+
+11. **What migration 4 established for the next migration.** #82 was the first
+    migration to add an ordered child entity *between* an aggregate root and an
+    existing child. Four of its choices are conventions to reuse:
+    - **Ids a frozen migration must generate are generated in SQL.** `migrations.ts`
+      imports nothing, so the injected `newId` is unreachable from a statement
+      list. The backfill builds a v4 UUID from `randomblob`/`random()` inside the
+      `INSERT … SELECT` (re-evaluated per row; measured distinct and
+      format-valid), and runtime writes keep using the injected `newId`.
+    - **A rebuild drops every index its old `UNIQUE` clauses provided — re-create
+      the ones a child key still needs.** The old `UNIQUE (pattern_id, position)`
+      autoindex was the only index on `pattern_step.pattern_id`; without it the
+      pattern-delete cascade and every `WHERE pattern_id = ?` scan the table.
+      Migration 4 adds `pattern_step_pattern_idx` explicitly. Read the query
+      plans (`EXPLAIN QUERY PLAN`) before and after a rebuild.
+    - **`ON DELETE RESTRICT` beside a cascade depends on cascade order, so never
+      rely on one statement.** SQLite runs a parent's `ON DELETE` actions in
+      table-creation order. As migrated, `DELETE FROM pattern` cascades the steps
+      before the sections and succeeds; after any later rebuild of
+      `pattern_section` (which re-creates it after `pattern_step`) the section
+      cascade runs first and `RESTRICT` refuses the delete (measured). So
+      `deletePattern` deletes the pattern's steps first, then the pattern, in one
+      transaction — order-independent — and
+      `tests/repositories.test.ts` R14 pins it by rebuilding `pattern_section`
+      and then deleting a pattern. A future rebuild of a `RESTRICT` parent
+      without `foreignKeys: 'off'` fails loudly instead of destroying rows, which
+      is a side benefit, not a reason to relax rule 9.
+    - **A row moving between two parents is parked at `2 × POSITION_OFFSET`.**
+      `reorderPositions` lifts a parent's rows into
+      `[POSITION_OFFSET, 2 × POSITION_OFFSET)`; a row parked in the target at only
+      `+POSITION_OFFSET` collides with one of them or not depending on the order
+      SQLite scans the rows (a mover with a higher rowid than the target's rows
+      fails — measured, pinned by R7). `POSITION_OFFSET` is exported from
+      `reorderPositions.ts` so the park value is derived from the one constant.
 
 Repositories are built by `createRepositories` over one `RepositoryContext`
 (connection, transaction runner, injected clock, injected identifier generator),
@@ -1116,7 +1167,23 @@ Two further shared conventions, introduced by the pattern editor (issue #5):
   third-party list dependency and works with a screen reader. The persisted
   positions stay contiguous from zero: deleting a row re-compacts the remainder
   so an append at `position = count` can never collide with the
-  `UNIQUE (parent_id, position)` constraint.
+  `UNIQUE (parent_id, position)` constraint. **Pattern sections (issue #82)**
+  use the same controls twice: "Move section up/down" reorders sections, and a
+  step's Move up/down **crosses a section boundary** — up from the top of a
+  section lands at the end of the previous one, down from the bottom lands at
+  the top of the next, empty sections included — so only the pattern's first
+  and last step have a disabled control. One pure rule,
+  `planStepMove` in `src/domain/patterns/patternSections.ts`, decides both the
+  move and each row's enabled state. Step rows are numbered across the whole
+  pattern ("Step 4 of 9"), so the editor and the flat viewer agree. With exactly
+  one section every control keeps its pre-section label ("Add step",
+  "New step instruction", testID `pattern-step-field`); with two or more each
+  carries the section's **ordinal** (never its title, because duplicate titles
+  are ordinary) through `sectionControlLabel`. "Ungroup section" is disabled on
+  the last section — a pattern always keeps one — and needs no confirmation,
+  because it discards nothing. The **New pattern** form stays a flat list;
+  sections are added through Edit pattern (owner decision D6 on #82), and the
+  viewer shows one flat list in reading order until #86 adds headings.
 - **Destructive confirmation uses `CraftConfirmDialog`.** It is the one shared
   accessible confirmation surface: an in-tree overlay (not a React Native
   `Modal`, to stay testable and match the no-portal habit) that announces its
@@ -1232,6 +1299,18 @@ Four conventions introduced by the accessibility pass (issue #14):
   `<CraftAnnouncement accessibilityRole="alert" politeness="assertive">` a
   runtime copy of the banned shape with no `attempt` behind it and no literal
   for the walk to see.
+
+  `CraftAnnouncement` takes an **opt-in** `attempt` of its own (issue #82), for
+  a status line whose identical consecutive messages are reachable — the
+  pattern editor's structural status line, where ungrouping two sections both
+  titled "Arm" into the same neighbour says the same sentence twice. It is the
+  same three-part mechanism as `CraftInlineError`: the attempt reaches
+  `useAnnouncement` (iOS), and **only when provided** it keys the `Text` and
+  forms a `useId`-scoped `nativeID` (Android's remount and its assertable
+  carrier). A caller that omits it — the counter, the viewers — renders exactly
+  as before, with no `key` and no `nativeID`; `tests/CraftCounter.test.tsx` pins
+  that opting-out half. The editor bumps the attempt once per successful
+  structural write and never on a re-read the maker did not cause.
 - **Essential text never clamps.** Step instructions, notes, the counter value
   and controls, and error/empty bodies carry no `numberOfLines`, and nothing in
   `src/` sets `allowFontScaling={false}` or `maxFontSizeMultiplier`, so a large
@@ -1512,7 +1591,7 @@ empty, still-seedable library.
 `DatabaseError('empty-step-instruction')` and the whole-batch rollback for
 `appendImportedGuideSteps` (the empty entry deliberately at index 1, so an
 `INSERT` has already run), for `saveImportedGuide`, `addGuideStep`,
-`updateGuideStep`, `createPattern`, `addStep`, and `editStep` — plus the mapper's
+`updateGuideStep`, `createPattern`, `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
 negative branch, where a different constraint failure must **not** be reported as
 an empty instruction. `expoSqliteAdapter` proves the constraint name survives the
 `expo-sqlite` seam, which is what justifies matching it with `includes`.

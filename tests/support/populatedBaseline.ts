@@ -11,12 +11,16 @@ import type { SqliteConnection } from '@/data/sqlite/sqliteConnection';
  *
  * Every insert names its columns, so this helper is valid unchanged against
  * versions 1, 2, and 3 — extend it rather than forking it per version
- * (architecture §7 rule 8).
+ * (architecture §7 rule 8). From version 4 a step must name its section, so the
+ * one step insert reads `PRAGMA table_info(pattern_step)` and, when
+ * `section_id` exists, first writes each pattern's one "Steps" section with the
+ * literal id below (issue #82).
  */
 export const BASELINE = {
   patterns: [
     {
       id: 'pattern-sunrise',
+      sectionId: 'section-sunrise',
       title: 'Sunrise Blanket',
       notes: 'Hook 5.0 mm, cotton yarn',
       createdAt: 1_699_000_000_000,
@@ -37,6 +41,7 @@ export const BASELINE = {
     },
     {
       id: 'pattern-hedgehog',
+      sectionId: 'section-hedgehog',
       title: 'Tiny Hedgehog',
       notes: null,
       createdAt: 1_699_000_500_000,
@@ -110,7 +115,141 @@ export const BASELINE = {
     createdAt: 1_699_000_800_000,
     updatedAt: 1_699_000_900_000,
   },
+  /**
+   * The seed-ledger shapes a migration must carry across (issue #82): a bundled
+   * pattern with a live ledger row, a tombstone ledger row whose pattern the
+   * maker deleted (`pattern_id IS NULL`), and a zero-step maker pattern. Inserted
+   * by `insertSeedLedgerBaseline`, which needs version 2 or later.
+   */
+  seedLedger: {
+    bundled: {
+      id: 'pattern-bundled-scarf',
+      sectionId: 'section-bundled-scarf',
+      title: 'Simple Scarf',
+      notes: 'A bundled starter',
+      createdAt: 1_698_000_000_000,
+      updatedAt: 1_698_000_000_000,
+      steps: [
+        { id: 'step-scarf-0', position: 0, instruction: 'Chain 20' },
+        { id: 'step-scarf-1', position: 1, instruction: 'Half double crochet across' },
+      ],
+    },
+    liveRow: {
+      slug: 'simple-scarf',
+      patternId: 'pattern-bundled-scarf',
+      seedVersion: 1,
+      seededAt: 1_698_000_000_500,
+    },
+    tombstoneRow: {
+      slug: 'granny-square',
+      seedVersion: 1,
+      seededAt: 1_698_000_000_500,
+    },
+    empty: {
+      id: 'pattern-empty',
+      sectionId: 'section-empty',
+      title: 'Not started yet',
+      createdAt: 1_699_001_000_000,
+      updatedAt: 1_699_001_100_000,
+    },
+  },
 } as const;
+
+/** True once `pattern_step` carries a section key (schema version 4). */
+function stepsHaveSections(connection: SqliteConnection): boolean {
+  return connection
+    .all<{ readonly name: string }>('PRAGMA table_info(pattern_step)')
+    .some((column) => column.name === 'section_id');
+}
+
+interface BaselineStepsOwner {
+  readonly id: string;
+  readonly sectionId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly steps: readonly {
+    readonly id: string;
+    readonly position: number;
+    readonly instruction: string;
+  }[];
+}
+
+/**
+ * The one version-aware step insert: before version 4 it names the six
+ * original columns; from version 4 it writes the pattern's "Steps" section
+ * first and names `section_id` too.
+ */
+function insertBaselineSteps(
+  connection: SqliteConnection,
+  owner: BaselineStepsOwner,
+): void {
+  if (!stepsHaveSections(connection)) {
+    for (const step of owner.steps) {
+      connection.run(
+        'INSERT INTO pattern_step (id, pattern_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          step.id,
+          owner.id,
+          step.position,
+          step.instruction,
+          owner.createdAt,
+          owner.updatedAt,
+        ],
+      );
+    }
+
+    return;
+  }
+
+  connection.run(
+    'INSERT INTO pattern_section (id, pattern_id, position, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [owner.sectionId, owner.id, 0, 'Steps', owner.createdAt, owner.updatedAt],
+  );
+  for (const step of owner.steps) {
+    connection.run(
+      'INSERT INTO pattern_step (id, pattern_id, section_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        step.id,
+        owner.id,
+        owner.sectionId,
+        step.position,
+        step.instruction,
+        owner.createdAt,
+        owner.updatedAt,
+      ],
+    );
+  }
+}
+
+/**
+ * Adds `BASELINE.seedLedger` — a bundled pattern with two steps and its live
+ * ledger row, a tombstone ledger row, and a zero-step pattern — to a database
+ * at version 2 or later.
+ */
+export function insertSeedLedgerBaseline(connection: SqliteConnection): void {
+  const { bundled, empty, liveRow, tombstoneRow } = BASELINE.seedLedger;
+
+  connection.run(
+    "INSERT INTO pattern (id, title, notes, created_at, updated_at, origin) VALUES (?, ?, ?, ?, ?, 'bundled')",
+    [bundled.id, bundled.title, bundled.notes, bundled.createdAt, bundled.updatedAt],
+  );
+  insertBaselineSteps(connection, bundled);
+
+  connection.run(
+    "INSERT INTO pattern (id, title, notes, created_at, updated_at, origin) VALUES (?, ?, NULL, ?, ?, 'user')",
+    [empty.id, empty.title, empty.createdAt, empty.updatedAt],
+  );
+  insertBaselineSteps(connection, { ...empty, steps: [] });
+
+  connection.run(
+    'INSERT INTO pattern_seed_state (slug, pattern_id, seed_version, seeded_at) VALUES (?, ?, ?, ?)',
+    [liveRow.slug, liveRow.patternId, liveRow.seedVersion, liveRow.seededAt],
+  );
+  connection.run(
+    'INSERT INTO pattern_seed_state (slug, pattern_id, seed_version, seeded_at) VALUES (?, NULL, ?, ?)',
+    [tombstoneRow.slug, tombstoneRow.seedVersion, tombstoneRow.seededAt],
+  );
+}
 
 export function insertPopulatedBaseline(connection: SqliteConnection): void {
   for (const pattern of BASELINE.patterns) {
@@ -125,19 +264,7 @@ export function insertPopulatedBaseline(connection: SqliteConnection): void {
       ],
     );
 
-    for (const step of pattern.steps) {
-      connection.run(
-        'INSERT INTO pattern_step (id, pattern_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [
-          step.id,
-          pattern.id,
-          step.position,
-          step.instruction,
-          pattern.createdAt,
-          pattern.updatedAt,
-        ],
-      );
-    }
+    insertBaselineSteps(connection, pattern);
   }
 
   connection.run(

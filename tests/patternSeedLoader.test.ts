@@ -15,6 +15,7 @@ import {
 
 import { BASELINE, insertPopulatedBaseline } from './support/populatedBaseline';
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+import { firstSectionId } from './support/patternSections';
 
 const WHOLE_LIBRARY = { limit: 200, offset: 0 } as const;
 
@@ -381,7 +382,7 @@ describe('bundled pattern seed loader', () => {
       patterns.getPatternWithSteps(scarfId)?.steps.map((step) => step.id) ?? [];
 
     patterns.updatePattern({ id: scarfId, title: 'My Winter Scarf' });
-    patterns.reorderSteps(scarfId, [
+    patterns.reorderSectionSteps(firstSectionId(patterns, scarfId), [
       originalSteps[5] as string,
       ...originalSteps.slice(0, 5),
     ]);
