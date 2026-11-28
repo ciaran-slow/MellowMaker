@@ -34,9 +34,11 @@ import {
  * observe that a field ends up above the keyboard's top edge, so no assertion
  * here claims to: these cases pin the *structure* (the one shared rule reaches
  * every scroll container and every editor route) and the *growth report* (it
- * fires with the exact delta when a focused multiline field's box grows, and
- * never otherwise). Where the caret actually lands on glass is the owner's
- * device check — the acceptance criterion for this issue — scripted in
+ * fires with the exact delta when a focused multiline field's text height
+ * grows, and never otherwise) and the *Add-step hold* (it scrolls by exactly
+ * how far a held field moved down, and never otherwise). Where the caret
+ * actually lands on glass is the owner's device check — the acceptance
+ * criterion for this issue — scripted in
  * `docs/runbooks/deferred-smokes/081-issue-81.md`.
  */
 

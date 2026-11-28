@@ -34,11 +34,13 @@ import tokens from '@/ui/theme/tokens.json';
  * instead of moving the expectation along with it.
  *
  * Issue #81 applied the same reasoning to the *multiline* branch, which had kept
- * its minimum as a `min-h-touch` class: that 48 is now also the floor the
- * keyboard growth compensation clamps to, so leaving it class-expressed would
- * have made the arithmetic's own floor unassertable. Both branches now express
- * their minimum inline, and both `className` assertions stay — they are what
- * catches a class coming back beside the style.
+ * its minimum as a `min-h-touch` class. The keyboard growth compensation
+ * depends on that 48 together with the one body line of `paddingBottom` beside
+ * it (one line is 24 + 24 = 48, so the wrap to line two grows the box and iOS
+ * reports it — PR #84 verify, D-1), and a class-expressed minimum would have
+ * left that arithmetic unassertable. Both branches now express their minimum
+ * inline, and both `className` assertions stay — they are what catches a class
+ * coming back beside the style.
  */
 
 const repoRoot = path.resolve(__dirname, '..');
