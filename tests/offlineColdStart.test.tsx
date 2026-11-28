@@ -13,6 +13,7 @@ import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
 import { BASELINE, insertPopulatedBaseline } from './support/populatedBaseline';
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+import { firstSectionId } from './support/patternSections';
 
 /**
  * AC1 / FR-DA-04 / NFR-01: the offline-first core boundary.
@@ -139,9 +140,15 @@ describe('offline cold start — core reads and writes never touch the network',
       (typeof created.steps)[number],
       (typeof created.steps)[number],
     ];
-    const stepC = patterns.addStep(created.pattern.id, 'C');
+    const stepC = patterns.addStepToSection(
+      firstSectionId(patterns, created.pattern.id),
+      'C',
+    );
 
-    patterns.reorderSteps(created.pattern.id, [stepC.id, stepA.id, stepB.id]);
+    patterns.reorderSectionSteps(
+      firstSectionId(patterns, created.pattern.id),
+      [stepC.id, stepA.id, stepB.id],
+    );
 
     const reread = patterns.getPatternWithSteps(created.pattern.id);
     expect(reread?.steps.map((step) => step.instruction)).toStrictEqual([

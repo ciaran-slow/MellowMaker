@@ -14,10 +14,15 @@ import type {
   SqlValue,
 } from '@/data/sqlite/sqliteConnection';
 
-import { BASELINE, insertPopulatedBaseline } from './support/populatedBaseline';
+import {
+  BASELINE,
+  insertPopulatedBaseline,
+  insertSeedLedgerBaseline,
+} from './support/populatedBaseline';
 import { createNodeSqliteConnection } from './support/sqliteHarness';
 
-const EXPECTED_TABLES = [
+/** The tables at version 3 — what the migration-3 cases build and keep. */
+const EXPECTED_TABLES_V3 = [
   'counter',
   'guide_step',
   'imported_guide',
@@ -30,8 +35,30 @@ const EXPECTED_TABLES = [
   'stitch_instruction',
 ];
 
+/** The tables at the latest version: version 3 plus `pattern_section` (issue #82). */
+const EXPECTED_TABLES = [
+  'counter',
+  'guide_step',
+  'imported_guide',
+  'pattern',
+  'pattern_progress',
+  'pattern_section',
+  'pattern_seed_state',
+  'pattern_step',
+  'pattern_step_progress',
+  'stitch',
+  'stitch_instruction',
+];
+
+const EXPECTED_INDEXES_V3 = [
+  'pattern_recent_idx',
+  'pattern_step_progress_pattern_idx',
+  'stitch_search_text_idx',
+];
+
 const EXPECTED_INDEXES = [
   'pattern_recent_idx',
+  'pattern_step_pattern_idx',
   'pattern_step_progress_pattern_idx',
   'stitch_search_text_idx',
 ];
@@ -79,14 +106,17 @@ const ORPHANING_REBUILD_MIGRATION: Migration = {
     `CREATE TABLE pattern_step_new (
       id TEXT PRIMARY KEY,
       pattern_id TEXT NOT NULL REFERENCES pattern(id) ON DELETE CASCADE,
+      section_id TEXT NOT NULL,
       position INTEGER NOT NULL CHECK (position >= 0),
       instruction TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      UNIQUE (pattern_id, position)
+      UNIQUE (section_id, position),
+      FOREIGN KEY (section_id, pattern_id)
+        REFERENCES pattern_section(id, pattern_id) ON DELETE RESTRICT
     )`,
-    `INSERT INTO pattern_step_new (id, pattern_id, position, instruction, created_at, updated_at)
-       SELECT id, pattern_id, position, instruction, created_at, updated_at
+    `INSERT INTO pattern_step_new (id, pattern_id, section_id, position, instruction, created_at, updated_at)
+       SELECT id, pattern_id, section_id, position, instruction, created_at, updated_at
        FROM pattern_step WHERE id <> 'step-sunrise-0'`,
     'DROP TABLE pattern_step',
     'ALTER TABLE pattern_step_new RENAME TO pattern_step',
@@ -190,7 +220,7 @@ describe('database initialization', () => {
 
     expect(LATEST_SCHEMA_VERSION).toBe(highest);
     expect(MIGRATIONS.map((migration) => migration.version)).toStrictEqual([
-      1, 2, 3,
+      1, 2, 3, 4,
     ]);
   });
 
@@ -200,10 +230,10 @@ describe('database initialization', () => {
     const result = initializeDatabase(connection);
 
     expect(result).toStrictEqual({
-      schemaVersion: 3,
-      appliedMigrations: [1, 2, 3],
+      schemaVersion: 4,
+      appliedMigrations: [1, 2, 3, 4],
     });
-    expect(schemaVersionOf(connection)).toBe(3);
+    expect(schemaVersionOf(connection)).toBe(4);
     expect(objectNames(connection, 'table')).toStrictEqual(EXPECTED_TABLES);
     expect(objectNames(connection, 'index')).toEqual(
       expect.arrayContaining(EXPECTED_INDEXES),
@@ -217,7 +247,7 @@ describe('database initialization', () => {
 
     const reopened = initializeDatabase(connection);
 
-    expect(reopened).toStrictEqual({ schemaVersion: 3, appliedMigrations: [] });
+    expect(reopened).toStrictEqual({ schemaVersion: 4, appliedMigrations: [] });
     expect(
       connection.first<{ readonly title: string }>(
         'SELECT title FROM pattern WHERE id = ?',
@@ -232,8 +262,8 @@ describe('database initialization', () => {
     });
 
     expect(applied).toStrictEqual({
-      schemaVersion: 4,
-      appliedMigrations: [1, 2, 3, 4],
+      schemaVersion: 5,
+      appliedMigrations: [1, 2, 3, 4, 5],
     });
     expect(
       connection
@@ -250,8 +280,8 @@ describe('database initialization', () => {
       migrations: [...MIGRATIONS, ADD_COLUMN_MIGRATION],
     });
 
-    expect(upgraded).toStrictEqual({ schemaVersion: 4, appliedMigrations: [4] });
-    expect(schemaVersionOf(connection)).toBe(4);
+    expect(upgraded).toStrictEqual({ schemaVersion: 5, appliedMigrations: [5] });
+    expect(schemaVersionOf(connection)).toBe(5);
     expect(
       connection
         .all<{ readonly name: string }>('PRAGMA table_info(pattern)')
@@ -326,8 +356,8 @@ describe('database initialization', () => {
   it('upgrades a populated version-1 database to the latest version without losing maker data', () => {
     // The fixture starts on a real shipped schema rather than a synthetic one.
     // `insertPopulatedBaseline` names its columns explicitly, so it is valid
-    // against versions 1, 2, and 3 alike. Running the whole production list from
-    // version 1 is what exercises the two-hop v1 -> v3 path.
+    // against versions 1 through 4 alike. Running the whole production list from
+    // version 1 is what exercises the three-hop v1 -> v4 path.
     initializeDatabase(connection, {
       migrations: MIGRATIONS.filter((migration) => migration.version === 1),
     });
@@ -336,10 +366,10 @@ describe('database initialization', () => {
     const upgraded = initializeDatabase(connection);
 
     expect(upgraded).toStrictEqual({
-      schemaVersion: 3,
-      appliedMigrations: [2, 3],
+      schemaVersion: 4,
+      appliedMigrations: [2, 3, 4],
     });
-    expect(schemaVersionOf(connection)).toBe(3);
+    expect(schemaVersionOf(connection)).toBe(4);
     expect(objectNames(connection, 'table')).toStrictEqual(EXPECTED_TABLES);
 
     expect(
@@ -430,11 +460,21 @@ describe('database initialization', () => {
       });
     }
 
+    /**
+     * Applies migration 3 and nothing after it, so these cases stay migration-3
+     * tests rather than silently becoming 3+4 tests once migration 4 exists.
+     */
+    function upgradeToVersionThree(target: SqliteConnection = connection) {
+      return initializeDatabase(target, {
+        migrations: MIGRATIONS.filter((migration) => migration.version <= 3),
+      });
+    }
+
     it('upgrades a populated version-2 database without losing a row, an instant, or a pointer', () => {
       initializeAtVersionTwo();
       insertPopulatedBaseline(connection);
 
-      const upgraded = initializeDatabase(connection);
+      const upgraded = upgradeToVersionThree();
 
       expect(upgraded).toStrictEqual({
         schemaVersion: 3,
@@ -557,9 +597,9 @@ describe('database initialization', () => {
 
       // Steps 3, 8, and 9 of the rebuild are no-ops here, and the rename left
       // nothing behind.
-      expect(objectNames(connection, 'table')).toStrictEqual(EXPECTED_TABLES);
+      expect(objectNames(connection, 'table')).toStrictEqual(EXPECTED_TABLES_V3);
       expect(objectNames(connection, 'index')).toEqual(
-        expect.arrayContaining(EXPECTED_INDEXES),
+        expect.arrayContaining(EXPECTED_INDEXES_V3),
       );
       expect(
         objectNames(connection, 'table').filter((name) =>
@@ -621,7 +661,7 @@ describe('database initialization', () => {
           );
         }
 
-        expect(initializeDatabase(connection)).toStrictEqual({
+        expect(upgradeToVersionThree()).toStrictEqual({
           schemaVersion: 3,
           appliedMigrations: [3],
         });
@@ -836,9 +876,7 @@ describe('database initialization', () => {
     });
 
     it('issues both pragmas for a migration that does ask for it', () => {
-      initializeDatabase(connection, {
-        migrations: MIGRATIONS.filter((migration) => migration.version <= 2),
-      });
+      initializeAtVersionTwo();
 
       const issued: string[] = [];
       const recording: SqliteConnection = {
@@ -854,7 +892,7 @@ describe('database initialization', () => {
         },
       };
 
-      initializeDatabase(recording);
+      upgradeToVersionThree(recording);
 
       expect(issued).toContain('PRAGMA foreign_keys = OFF');
       expect(issued).toContain('PRAGMA foreign_key_check');
@@ -887,7 +925,7 @@ describe('database initialization', () => {
               connection.execute(sql);
             },
           },
-          { migrations: MIGRATIONS.filter((m) => m.version >= 3) },
+          { migrations: MIGRATIONS.filter((m) => m.version === 3) },
         );
       });
 
@@ -898,9 +936,9 @@ describe('database initialization', () => {
     it('applies nothing on the next launch after the rebuild', () => {
       initializeAtVersionTwo();
       insertPopulatedBaseline(connection);
-      initializeDatabase(connection);
+      upgradeToVersionThree();
 
-      expect(initializeDatabase(connection)).toStrictEqual({
+      expect(upgradeToVersionThree()).toStrictEqual({
         schemaVersion: 3,
         appliedMigrations: [],
       });
@@ -917,6 +955,315 @@ describe('database initialization', () => {
       expect(foreignKeysEnabled(connection)).toBe(1);
     });
   });
+
+  describe('migration 4 — pattern sections (issue #82)', () => {
+    // Written out here rather than imported: a migration's literals are frozen,
+    // and a test that re-derived them from the domain could not notice a change.
+    const DEFAULT_TITLE = 'Steps';
+    const V4_UUID =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+    /** Brings a fresh connection to the schema migration 4 upgrades *from*. */
+    function initializeAtVersionThree(): void {
+      initializeDatabase(connection, {
+        migrations: MIGRATIONS.filter((migration) => migration.version <= 3),
+      });
+    }
+
+    function countOf(table: string): number {
+      return (
+        connection.first<{ readonly total: number }>(
+          `SELECT COUNT(*) AS total FROM ${table}`,
+        )?.total ?? -1
+      );
+    }
+
+    it('upgrades a populated version-3 database: every row survives and each pattern gets one "Steps" section', () => {
+      initializeAtVersionThree();
+      insertPopulatedBaseline(connection);
+      insertSeedLedgerBaseline(connection);
+
+      expect(initializeDatabase(connection)).toEqual({
+        schemaVersion: 4,
+        appliedMigrations: [4],
+      });
+      expect(schemaVersionOf(connection)).toBe(4);
+
+      // Every step, byte for byte, in its pattern's order. (`toEqual`, because
+      // `node:sqlite` rows have a null prototype.)
+      expect(
+        connection.all(
+          'SELECT id, pattern_id, position, instruction, created_at, updated_at FROM pattern_step ORDER BY pattern_id ASC, position ASC',
+        ),
+      ).toEqual([
+        {
+          id: 'step-scarf-0',
+          pattern_id: 'pattern-bundled-scarf',
+          position: 0,
+          instruction: 'Chain 20',
+          created_at: 1_698_000_000_000,
+          updated_at: 1_698_000_000_000,
+        },
+        {
+          id: 'step-scarf-1',
+          pattern_id: 'pattern-bundled-scarf',
+          position: 1,
+          instruction: 'Half double crochet across',
+          created_at: 1_698_000_000_000,
+          updated_at: 1_698_000_000_000,
+        },
+        {
+          id: 'step-hedgehog-0',
+          pattern_id: 'pattern-hedgehog',
+          position: 0,
+          instruction: 'Magic ring, 6 sc',
+          created_at: 1_699_000_500_000,
+          updated_at: 1_699_000_600_000,
+        },
+        {
+          id: 'step-hedgehog-1',
+          pattern_id: 'pattern-hedgehog',
+          position: 1,
+          instruction: 'Increase to 12 sc',
+          created_at: 1_699_000_500_000,
+          updated_at: 1_699_000_600_000,
+        },
+        {
+          id: 'step-sunrise-0',
+          pattern_id: 'pattern-sunrise',
+          position: 0,
+          instruction: 'Chain 41',
+          created_at: 1_699_000_000_000,
+          updated_at: 1_699_000_100_000,
+        },
+        {
+          id: 'step-sunrise-1',
+          pattern_id: 'pattern-sunrise',
+          position: 1,
+          instruction: 'Single crochet in each chain across',
+          created_at: 1_699_000_000_000,
+          updated_at: 1_699_000_100_000,
+        },
+        {
+          id: 'step-sunrise-2',
+          pattern_id: 'pattern-sunrise',
+          position: 2,
+          instruction: 'Chain 1, turn, and repeat until 40 rows',
+          created_at: 1_699_000_000_000,
+          updated_at: 1_699_000_100_000,
+        },
+      ]);
+
+      // Exactly one section per pattern — the zero-step pattern included — at
+      // position 0, titled "Steps", inheriting its pattern's instants.
+      const sections = connection.all<{
+        readonly id: string;
+        readonly pattern_id: string;
+        readonly position: number;
+        readonly title: string;
+        readonly created_at: number;
+        readonly updated_at: number;
+      }>(
+        'SELECT id, pattern_id, position, title, created_at, updated_at FROM pattern_section ORDER BY pattern_id ASC',
+      );
+      expect(
+        sections.map((section) => [
+          section.pattern_id,
+          section.position,
+          section.title,
+          section.created_at,
+          section.updated_at,
+        ]),
+      ).toEqual([
+        ['pattern-bundled-scarf', 0, DEFAULT_TITLE, 1_698_000_000_000, 1_698_000_000_000],
+        ['pattern-empty', 0, DEFAULT_TITLE, 1_699_001_000_000, 1_699_001_100_000],
+        ['pattern-hedgehog', 0, DEFAULT_TITLE, 1_699_000_500_000, 1_699_000_600_000],
+        ['pattern-sunrise', 0, DEFAULT_TITLE, 1_699_000_000_000, 1_699_000_100_000],
+      ]);
+      for (const section of sections) {
+        expect(section.id).toMatch(V4_UUID);
+      }
+      expect(new Set(sections.map((section) => section.id)).size).toBe(4);
+
+      // Every step sits in its own pattern's section.
+      expect(
+        connection.first<{ readonly misplaced: number }>(
+          `SELECT COUNT(*) AS misplaced FROM pattern_step AS step
+             LEFT JOIN pattern_section AS section ON section.id = step.section_id
+             WHERE section.pattern_id IS NOT step.pattern_id`,
+        )?.misplaced,
+      ).toBe(0);
+
+      // The two values a build that forgets `foreignKeys: 'off'` destroys while
+      // still committing version 4 with no error raised (measured in the plan).
+      expect(
+        connection.all(
+          'SELECT step_id, pattern_id, completed_at FROM pattern_step_progress',
+        ),
+      ).toEqual([
+        {
+          step_id: 'step-sunrise-0',
+          pattern_id: 'pattern-sunrise',
+          completed_at: 1_699_000_200_000,
+        },
+      ]);
+      expect(
+        connection.all('SELECT pattern_id, active_step_id FROM pattern_progress'),
+      ).toEqual([
+        { pattern_id: 'pattern-sunrise', active_step_id: 'step-sunrise-1' },
+      ]);
+
+      // Guide steps, counters, provenance and the seed ledger are untouched.
+      expect(
+        connection.all(
+          'SELECT id, guide_id, position, instruction, video_offset_ms, transcript_excerpt, note, completed_at, origin, user_modified_at FROM guide_step ORDER BY position ASC',
+        ),
+      ).toEqual([
+        {
+          id: 'guide-step-magic-ring',
+          guide_id: 'guide-granny-square',
+          position: 0,
+          instruction: 'Make a magic ring and chain three',
+          video_offset_ms: 42_000,
+          transcript_excerpt: 'start with a magic ring, then chain three',
+          note: 'Keep the ring loose so it can be pulled tight later',
+          completed_at: null,
+          origin: 'import',
+          user_modified_at: null,
+        },
+        {
+          id: 'guide-step-first-round',
+          guide_id: 'guide-granny-square',
+          position: 1,
+          instruction: 'Chain three and work eleven double crochets into the ring',
+          video_offset_ms: 96_000,
+          transcript_excerpt: 'now chain three, that counts as your first double',
+          note: null,
+          completed_at: null,
+          origin: 'import',
+          user_modified_at: null,
+        },
+      ]);
+      expect(
+        connection.all('SELECT id, value FROM counter ORDER BY id ASC'),
+      ).toEqual([
+        { id: 'counter-granny-rounds', value: 3 },
+        { id: 'counter-sunrise-rows', value: 7 },
+      ]);
+      expect(
+        connection.all('SELECT id, origin FROM pattern ORDER BY id ASC'),
+      ).toEqual([
+        { id: 'pattern-bundled-scarf', origin: 'bundled' },
+        { id: 'pattern-empty', origin: 'user' },
+        { id: 'pattern-hedgehog', origin: 'user' },
+        { id: 'pattern-sunrise', origin: 'user' },
+      ]);
+      expect(
+        connection.all(
+          'SELECT slug, pattern_id, seed_version, seeded_at FROM pattern_seed_state ORDER BY slug ASC',
+        ),
+      ).toEqual([
+        {
+          slug: 'granny-square',
+          pattern_id: null,
+          seed_version: 1,
+          seeded_at: 1_698_000_000_500,
+        },
+        {
+          slug: 'simple-scarf',
+          pattern_id: 'pattern-bundled-scarf',
+          seed_version: 1,
+          seeded_at: 1_698_000_000_500,
+        },
+      ]);
+
+      expect(objectNames(connection, 'table')).toEqual(EXPECTED_TABLES);
+      expect(objectNames(connection, 'index')).toEqual(
+        expect.arrayContaining(EXPECTED_INDEXES),
+      );
+      expect(
+        objectNames(connection, 'table').filter((name) =>
+          name.endsWith('_new'),
+        ),
+      ).toEqual([]);
+      expect(
+        connection.all('PRAGMA foreign_key_check'),
+      ).toEqual([]);
+      expect(foreignKeysEnabled(connection)).toBe(1);
+    });
+
+    it('applies nothing on the next launch after the upgrade', () => {
+      initializeAtVersionThree();
+      insertPopulatedBaseline(connection);
+      insertSeedLedgerBaseline(connection);
+      initializeDatabase(connection);
+
+      expect(initializeDatabase(connection)).toStrictEqual({
+        schemaVersion: 4,
+        appliedMigrations: [],
+      });
+      expect(countOf('pattern_section')).toBe(4);
+      expect(countOf('pattern_step')).toBe(7);
+      expect(countOf('pattern_step_progress')).toBe(1);
+      expect(countOf('pattern_seed_state')).toBe(2);
+    });
+
+    it('builds the composite section key on a fresh install, so a step cannot name another pattern’s section', () => {
+      initializeDatabase(connection);
+      insertPopulatedBaseline(connection);
+
+      const insertStep = (id: string, patternId: string, sectionId: string) => {
+        connection.run(
+          "INSERT INTO pattern_step (id, pattern_id, section_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, 9, 'Probe', 1, 1)",
+          [id, patternId, sectionId],
+        );
+      };
+
+      // The same pattern's section is accepted.
+      insertStep('step-probe-own', 'pattern-sunrise', 'section-sunrise');
+      expect(countOf('pattern_step')).toBe(6);
+
+      // Another pattern's section, or no section at all, is refused.
+      expect(() => {
+        insertStep('step-probe-foreign', 'pattern-sunrise', 'section-hedgehog');
+      }).toThrow(/FOREIGN KEY/);
+      expect(() => {
+        insertStep('step-probe-missing', 'pattern-sunrise', 'section-missing');
+      }).toThrow(/FOREIGN KEY/);
+      expect(countOf('pattern_step')).toBe(6);
+    });
+
+    it('issues the disable pragma before its own transaction begins', () => {
+      initializeAtVersionThree();
+
+      const issued: string[] = [];
+      const recording: SqliteConnection = {
+        ...connection,
+        execute(sql) {
+          issued.push(sql);
+          connection.execute(sql);
+        },
+        all<Row>(sql: string, params?: readonly SqlValue[]) {
+          issued.push(sql);
+
+          return connection.all<Row>(sql, params);
+        },
+      };
+
+      expect(initializeDatabase(recording).appliedMigrations).toStrictEqual([
+        4,
+      ]);
+      expect(issued.indexOf('PRAGMA foreign_keys = OFF')).toBeGreaterThan(-1);
+      expect(issued.indexOf('PRAGMA foreign_keys = OFF')).toBeLessThan(
+        issued.indexOf('BEGIN IMMEDIATE'),
+      );
+      expect(issued).toContain('PRAGMA foreign_key_check');
+      expect(issued.lastIndexOf('PRAGMA foreign_keys = ON')).toBeGreaterThan(
+        issued.indexOf('COMMIT'),
+      );
+    });
+  });
+
 
   it('seeds the upgraded database below the maker\u2019s existing work', () => {
     initializeDatabase(connection, {
@@ -977,13 +1324,13 @@ describe('database initialization', () => {
     expect(failure).toBeInstanceOf(DatabaseError);
     const databaseError = failure as DatabaseError;
     expect(databaseError.code).toBe('migration-failed');
-    expect(databaseError.failedVersion).toBe(4);
-    expect(databaseError.schemaVersion).toBe(3);
+    expect(databaseError.failedVersion).toBe(5);
+    expect(databaseError.schemaVersion).toBe(4);
     expect(databaseError.cause).toBeDefined();
     expect(databaseError.message).not.toContain('Sunrise Blanket');
 
     // Neither the recorded version nor the migration's first statement survived.
-    expect(schemaVersionOf(connection)).toBe(3);
+    expect(schemaVersionOf(connection)).toBe(4);
     expect(objectNames(connection, 'table')).toStrictEqual(EXPECTED_TABLES);
 
     expect(
@@ -1025,7 +1372,7 @@ describe('database initialization', () => {
 
     // Retrying after the failure resumes from the last good version.
     expect(initializeDatabase(connection)).toStrictEqual({
-      schemaVersion: 3,
+      schemaVersion: 4,
       appliedMigrations: [],
     });
   });
@@ -1044,7 +1391,7 @@ describe('database initialization', () => {
     // A schema that outlived its unrecorded version would replay the migration
     // on the next launch and fail forever on the table it already created.
     expect(objectNames(connection, 'table')).toStrictEqual(EXPECTED_TABLES);
-    expect(schemaVersionOf(connection)).toBe(3);
+    expect(schemaVersionOf(connection)).toBe(4);
   });
 
   it('refuses a database newer than the app and changes nothing', () => {

@@ -11,6 +11,7 @@ import { guidePatternSnapshot } from '@/domain/guides/guidePatternSnapshot';
 import { applyBundledStitchSeed } from '@/data/seed/stitchSeed';
 import { createRepositories } from '@/data/sqlite/createRepositories';
 import { initializeDatabase } from '@/data/sqlite/initializeDatabase';
+import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '@/data/sqlite/migrations';
 import type { SqliteConnection } from '@/data/sqlite/sqliteConnection';
 
 import {
@@ -18,6 +19,7 @@ import {
   insertPopulatedBaseline,
 } from './support/populatedBaseline';
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+import { firstSectionId } from './support/patternSections';
 
 /**
  * Delegates every call but fails the nth statement containing `sqlFragment`, the
@@ -211,7 +213,10 @@ describe('SQLite repositories', () => {
         bravo?.id ?? '',
       ];
 
-      database.repositories.patterns.reorderSteps(created.pattern.id, requested);
+      database.repositories.patterns.reorderSectionSteps(
+        firstSectionId(database.repositories.patterns, created.pattern.id),
+        requested,
+      );
 
       const afterFirst = database.repositories.patterns.getPatternWithSteps(
         created.pattern.id,
@@ -225,7 +230,10 @@ describe('SQLite repositories', () => {
         ['Bravo', 3],
       ]);
 
-      database.repositories.patterns.reorderSteps(created.pattern.id, requested);
+      database.repositories.patterns.reorderSectionSteps(
+        firstSectionId(database.repositories.patterns, created.pattern.id),
+        requested,
+      );
 
       expect(
         database.repositories.patterns
@@ -242,15 +250,16 @@ describe('SQLite repositories', () => {
       const [alpha] = created.steps;
 
       expect(() =>
-        database.repositories.patterns.reorderSteps(created.pattern.id, [
-          alpha?.id ?? '',
-        ]),
+        database.repositories.patterns.reorderSectionSteps(
+          firstSectionId(database.repositories.patterns, created.pattern.id),
+          [alpha?.id ?? ''],
+        ),
       ).toThrow(/exactly once/);
       expect(() =>
-        database.repositories.patterns.reorderSteps(created.pattern.id, [
-          alpha?.id ?? '',
-          alpha?.id ?? '',
-        ]),
+        database.repositories.patterns.reorderSectionSteps(
+          firstSectionId(database.repositories.patterns, created.pattern.id),
+          [alpha?.id ?? '', alpha?.id ?? ''],
+        ),
       ).toThrow(/exactly once/);
 
       expect(
@@ -314,7 +323,10 @@ describe('SQLite repositories', () => {
         steps: ['One', 'Two', 'Three'],
       });
 
-      const added = patterns.addStep(created.pattern.id, 'Four');
+      const added = patterns.addStepToSection(
+        firstSectionId(patterns, created.pattern.id),
+        'Four',
+      );
       expect(added.position).toBe(3);
       expect(added.instruction).toBe('Four');
 
@@ -372,7 +384,10 @@ describe('SQLite repositories', () => {
 
       // A gap-leaving delete would leave positions [0, 2, 3]; appending at
       // count 3 would then collide with D's stale position 3.
-      const added = patterns.addStep(created.pattern.id, 'E');
+      const added = patterns.addStepToSection(
+        firstSectionId(patterns, created.pattern.id),
+        'E',
+      );
       expect(added.position).toBe(3);
       expect(
         patterns
@@ -447,18 +462,20 @@ describe('SQLite repositories', () => {
         title: 'Final',
         notes: 'version two',
       });
-      patterns.addStep(created.pattern.id, 'Four');
+      patterns.addStepToSection(
+        firstSectionId(patterns, created.pattern.id),
+        'Four',
+      );
       patterns.editStep(first?.id ?? '', 'One edited');
       patterns.deleteStep(second?.id ?? '');
 
       // Remaining: One edited(0), Three(1), Four(2). Reorder to Four first.
       const current =
         patterns.getPatternWithSteps(created.pattern.id)?.steps ?? [];
-      patterns.reorderSteps(created.pattern.id, [
-        current[2]?.id ?? '',
-        current[0]?.id ?? '',
-        current[1]?.id ?? '',
-      ]);
+      patterns.reorderSectionSteps(
+        firstSectionId(patterns, created.pattern.id),
+        [current[2]?.id ?? '', current[0]?.id ?? '', current[1]?.id ?? ''],
+      );
 
       // Reopening applies no migration and reads the exact final state.
       expect(initializeDatabase(database.connection).appliedMigrations).toEqual(
@@ -490,7 +507,7 @@ describe('SQLite repositories', () => {
       const [sunriseStep0, sunriseStep1, sunriseStep2] = sunrise.steps;
 
       // Reorder Sunrise's three steps; the completed first step stays completed.
-      patterns.reorderSteps(sunrise.id, [
+      patterns.reorderSectionSteps(firstSectionId(patterns, sunrise.id), [
         sunriseStep2.id,
         sunriseStep0.id,
         sunriseStep1.id,
@@ -573,7 +590,10 @@ describe('SQLite repositories', () => {
       expect(seeded?.steps).toHaveLength(7);
 
       // Edit: append, rewrite, delete (positions re-compact), reorder.
-      const appended = patterns.addStep(grannySquareId, 'Block it damp');
+      const appended = patterns.addStepToSection(
+        firstSectionId(patterns, grannySquareId),
+        'Block it damp',
+      );
       expect(appended.position).toBe(7);
       patterns.editStep(seeded?.steps[0]?.id ?? '', 'Chain 4 and join');
       patterns.deleteStep(seeded?.steps[1]?.id ?? '');
@@ -584,7 +604,7 @@ describe('SQLite repositories', () => {
         0, 1, 2, 3, 4, 5, 6,
       ]);
 
-      patterns.reorderSteps(grannySquareId, [
+      patterns.reorderSectionSteps(firstSectionId(patterns, grannySquareId), [
         afterDelete[6]?.id ?? '',
         ...afterDelete.slice(0, 6).map((step) => step.id),
       ]);
@@ -708,7 +728,7 @@ describe('SQLite repositories', () => {
         },
       );
 
-      it('refuses addStep and editStep, leaving the stored steps untouched', () => {
+      it('refuses addStepToSection and editStep, leaving the stored steps untouched', () => {
         const created = database.repositories.patterns.createPattern({
           title: 'Tiny Hedgehog',
           steps: ['Magic ring, 6 sc', 'Increase to 12 sc'],
@@ -718,8 +738,8 @@ describe('SQLite repositories', () => {
         expect(
           (
             captureFailure(() =>
-              database.repositories.patterns.addStep(
-                created.pattern.id,
+              database.repositories.patterns.addStepToSection(
+                firstSectionId(database.repositories.patterns, created.pattern.id),
                 '   ',
               ),
             ) as DatabaseError
@@ -742,6 +762,525 @@ describe('SQLite repositories', () => {
           [1, 'Increase to 12 sc'],
         ]);
       });
+    });
+  });
+
+  /**
+   * Issue #82: named, ordered sections. Multi-section fixtures are built
+   * through the repository's own writes (`addSection`, `addStepToSection`) and
+   * every expectation is a literal `[instruction, section position, step
+   * position]` triple, so nothing is derived from the constants under test.
+   */
+  describe('pattern sections (issue #82)', () => {
+    type Layout = readonly (readonly [string, number, number])[];
+
+    /** Reading order as `[instruction, section position, step position]`. */
+    function layout(patternId: string): Layout {
+      const read = database.repositories.patterns.getPatternWithSteps(patternId);
+      const sectionPosition = new Map(
+        (read?.sections ?? []).map((section) => [section.id, section.position]),
+      );
+
+      return (read?.steps ?? []).map((step) => [
+        step.instruction,
+        sectionPosition.get(step.sectionId) ?? -1,
+        step.position,
+      ]);
+    }
+
+    function sectionTitles(patternId: string): readonly (readonly [string, number])[] {
+      return (
+        database.repositories.patterns.getPatternWithSteps(patternId)?.sections ??
+        []
+      ).map((section) => [section.title, section.position]);
+    }
+
+    function stepId(patternId: string, instruction: string): string {
+      const found = database.repositories.patterns
+        .getPatternWithSteps(patternId)
+        ?.steps.find((step) => step.instruction === instruction);
+      if (found === undefined) {
+        throw new Error(`No step reads ${instruction}.`);
+      }
+
+      return found.id;
+    }
+
+    /** A pattern with section A [a0, a1, a2] and section B [b0, b1]. */
+    function twoSections() {
+      const { patterns } = database.repositories;
+      const created = patterns.createPattern({
+        title: 'Hedgehog',
+        steps: ['a0', 'a1', 'a2'],
+      });
+      const sectionA = created.sections[0];
+      if (sectionA === undefined) {
+        throw new Error('createPattern wrote no section.');
+      }
+      patterns.renameSection(sectionA.id, 'A');
+      const sectionB = patterns.addSection(created.pattern.id, 'B');
+      patterns.addStepToSection(sectionB.id, 'b0');
+      patterns.addStepToSection(sectionB.id, 'b1');
+
+      return {
+        patternId: created.pattern.id,
+        sectionA: sectionA.id,
+        sectionB: sectionB.id,
+      };
+    }
+
+    const TWO_SECTIONS: Layout = [
+      ['a0', 0, 0],
+      ['a1', 0, 1],
+      ['a2', 0, 2],
+      ['b0', 1, 0],
+      ['b1', 1, 1],
+    ];
+
+    function countRows(sql: string, params: readonly string[] = []): number {
+      return (
+        database.connection.first<{ readonly total: number }>(sql, params)
+          ?.total ?? -1
+      );
+    }
+
+    it('R1: createPattern writes one "Steps" section at 0 holding every step, inside its transaction', () => {
+      const created = database.repositories.patterns.createPattern({
+        title: 'Sunrise',
+        steps: ['Chain 41', 'Single crochet across'],
+      });
+
+      expect(
+        created.sections.map((section) => [section.title, section.position]),
+      ).toStrictEqual([['Steps', 0]]);
+      expect(layout(created.pattern.id)).toStrictEqual([
+        ['Chain 41', 0, 0],
+        ['Single crochet across', 0, 1],
+      ]);
+
+      const failing = createRepositories({
+        connection: failingAt(database.connection, 'INSERT INTO pattern_step', 3),
+        now: database.now,
+        newId: database.newId,
+      });
+      expect(() =>
+        failing.patterns.createPattern({
+          title: 'Doomed',
+          steps: ['One', 'Two', 'Three'],
+        }),
+      ).toThrow('simulated write failure');
+      expect(countRows('SELECT COUNT(*) AS total FROM pattern_section')).toBe(1);
+      expect(countRows('SELECT COUNT(*) AS total FROM pattern')).toBe(1);
+    });
+
+    it('R2: appends sections at contiguous positions and reorders them idempotently', () => {
+      const { patterns } = database.repositories;
+      const created = patterns.createPattern({ title: 'Doll', steps: [] });
+      const a = created.sections[0]?.id ?? '';
+      const b = patterns.addSection(created.pattern.id, 'Body');
+      const c = patterns.addSection(created.pattern.id, 'Arms');
+
+      expect(b.position).toBe(1);
+      expect(c.position).toBe(2);
+      expect(sectionTitles(created.pattern.id)).toStrictEqual([
+        ['Steps', 0],
+        ['Body', 1],
+        ['Arms', 2],
+      ]);
+
+      patterns.reorderSections(created.pattern.id, [c.id, a, b.id]);
+      expect(sectionTitles(created.pattern.id)).toStrictEqual([
+        ['Arms', 0],
+        ['Steps', 1],
+        ['Body', 2],
+      ]);
+
+      patterns.reorderSections(created.pattern.id, [c.id, a, b.id]);
+      expect(sectionTitles(created.pattern.id)).toStrictEqual([
+        ['Arms', 0],
+        ['Steps', 1],
+        ['Body', 2],
+      ]);
+    });
+
+    it('R3: refuses a section reorder that does not list the pattern’s sections once each', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionA, sectionB } = twoSections();
+      const other = patterns.createPattern({ title: 'Other', steps: [] });
+      const foreign = other.sections[0]?.id ?? '';
+
+      for (const request of [
+        [sectionA],
+        [sectionA, sectionA],
+        [sectionA, foreign],
+        [sectionB, sectionA, foreign],
+      ]) {
+        expect(() => {
+          patterns.reorderSections(patternId, request);
+        }).toThrow(/exactly once/);
+      }
+      expect(sectionTitles(patternId)).toStrictEqual([
+        ['A', 0],
+        ['B', 1],
+      ]);
+    });
+
+    it('R4: reorders steps within one section and leaves the other section alone', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionB } = twoSections();
+
+      patterns.reorderSectionSteps(sectionB, [
+        stepId(patternId, 'b1'),
+        stepId(patternId, 'b0'),
+      ]);
+
+      expect(layout(patternId)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a1', 0, 1],
+        ['a2', 0, 2],
+        ['b1', 1, 0],
+        ['b0', 1, 1],
+      ]);
+      expect(() => {
+        patterns.reorderSectionSteps(sectionB, [stepId(patternId, 'a0')]);
+      }).toThrow(/exactly once/);
+    });
+
+    it('R5: deleting a step compacts only its own section, and a later append fits', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionA } = twoSections();
+
+      patterns.deleteStep(stepId(patternId, 'a1'));
+      expect(layout(patternId)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a2', 0, 1],
+        ['b0', 1, 0],
+        ['b1', 1, 1],
+      ]);
+
+      expect(patterns.addStepToSection(sectionA, 'a3').position).toBe(2);
+      expect(layout(patternId)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a2', 0, 1],
+        ['a3', 0, 2],
+        ['b0', 1, 0],
+        ['b1', 1, 1],
+      ]);
+    });
+
+    it('R6: moves a step into another section at an index, compacting both sections', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionA, sectionB } = twoSections();
+
+      patterns.moveStepToSection(stepId(patternId, 'a1'), sectionB, 1);
+
+      expect(layout(patternId)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a2', 0, 1],
+        ['b0', 1, 0],
+        ['a1', 1, 1],
+        ['b1', 1, 2],
+      ]);
+      // A source left at 0, 2 would make this append collide at position 2.
+      expect(patterns.addStepToSection(sectionA, 'a3').position).toBe(2);
+    });
+
+    it('R7: moves a step created after the target’s steps (a high rowid) without a UNIQUE collision', () => {
+      const { patterns } = database.repositories;
+      const created = patterns.createPattern({ title: 'Late', steps: ['a0', 'a1'] });
+      const sectionA = created.sections[0]?.id ?? '';
+      const sectionB = patterns.addSection(created.pattern.id, 'B').id;
+      patterns.addStepToSection(sectionB, 'b0');
+      patterns.addStepToSection(sectionB, 'b1');
+      patterns.addStepToSection(sectionB, 'b2');
+      // Position 2 in A, inserted last: parked at only +POSITION_OFFSET it lands
+      // exactly where b2 is lifted to, and is scanned after it.
+      patterns.addStepToSection(sectionA, 'a_late');
+
+      patterns.moveStepToSection(stepId(created.pattern.id, 'a_late'), sectionB, 0);
+
+      expect(layout(created.pattern.id)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a1', 0, 1],
+        ['a_late', 1, 0],
+        ['b0', 1, 1],
+        ['b1', 1, 2],
+        ['b2', 1, 3],
+      ]);
+    });
+
+    it('R8: refuses to move a step into another pattern’s section, or out of range, and changes nothing', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionB } = twoSections();
+      const other = patterns.createPattern({ title: 'Other', steps: ['x'] });
+
+      expect(() => {
+        patterns.moveStepToSection(
+          stepId(patternId, 'a0'),
+          other.sections[0]?.id ?? '',
+          0,
+        );
+      }).toThrow(/own pattern/);
+      expect(() => {
+        patterns.moveStepToSection(stepId(patternId, 'a0'), sectionB, 3);
+      }).toThrow(/outside/);
+      expect(() => {
+        patterns.moveStepToSection(stepId(patternId, 'a0'), 'no-such-section', 0);
+      }).toThrow(/existing/);
+
+      expect(layout(patternId)).toStrictEqual(TWO_SECTIONS);
+      expect(layout(other.pattern.id)).toStrictEqual([['x', 0, 0]]);
+    });
+
+    it('R9: a moved or ungrouped step keeps its completion and the active pointer', () => {
+      const { patterns, progress } = database.repositories;
+      const { patternId, sectionB } = twoSections();
+      const a1 = stepId(patternId, 'a1');
+      progress.setStepCompleted(a1, true);
+      progress.setActiveStep(patternId, a1);
+
+      patterns.moveStepToSection(a1, sectionB, 1);
+      expect(progress.getProgress(patternId)).toStrictEqual({
+        patternId,
+        activeStepId: a1,
+        completedStepIds: [a1],
+      });
+
+      patterns.ungroupSection(sectionB);
+      expect(progress.getProgress(patternId)).toStrictEqual({
+        patternId,
+        activeStepId: a1,
+        completedStepIds: [a1],
+      });
+    });
+
+    it('R10: ungrouping a later section appends its steps to the previous one, reading order unchanged', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionB } = twoSections();
+      const idsBefore = patterns
+        .getPatternWithSteps(patternId)
+        ?.steps.map((step) => step.id);
+
+      patterns.ungroupSection(sectionB);
+
+      expect(sectionTitles(patternId)).toStrictEqual([['A', 0]]);
+      expect(layout(patternId)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a1', 0, 1],
+        ['a2', 0, 2],
+        ['b0', 0, 3],
+        ['b1', 0, 4],
+      ]);
+      expect(
+        patterns.getPatternWithSteps(patternId)?.steps.map((step) => step.id),
+      ).toStrictEqual(idsBefore);
+    });
+
+    it('R11: ungrouping the first section prepends its steps to the next one, which becomes first', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionA } = twoSections();
+
+      patterns.ungroupSection(sectionA);
+
+      expect(sectionTitles(patternId)).toStrictEqual([['B', 0]]);
+      expect(layout(patternId)).toStrictEqual([
+        ['a0', 0, 0],
+        ['a1', 0, 1],
+        ['a2', 0, 2],
+        ['b0', 0, 3],
+        ['b1', 0, 4],
+      ]);
+    });
+
+    it('R12: refuses to ungroup a pattern’s only section, even an empty one', () => {
+      const { patterns } = database.repositories;
+      const created = patterns.createPattern({ title: 'Empty', steps: [] });
+      const only = created.sections[0]?.id ?? '';
+
+      expect(() => {
+        patterns.ungroupSection(only);
+      }).toThrow('A pattern keeps at least one section.');
+      expect(sectionTitles(created.pattern.id)).toStrictEqual([['Steps', 0]]);
+    });
+
+    it('R13: the schema refuses to delete a section that still holds steps', () => {
+      const { patternId, sectionB } = twoSections();
+
+      expect(() => {
+        database.connection.run('DELETE FROM pattern_section WHERE id = ?', [
+          sectionB,
+        ]);
+      }).toThrow(/FOREIGN KEY/);
+      expect(layout(patternId)).toStrictEqual(TWO_SECTIONS);
+    });
+
+    it('R14: deletePattern removes the whole aggregate even after pattern_section is rebuilt', () => {
+      const { patterns, progress, counters } = database.repositories;
+      const { patternId } = twoSections();
+      const keeper = patterns.createPattern({ title: 'Keeper', steps: ['k0'] });
+      progress.setStepCompleted(stepId(patternId, 'b0'), true);
+      progress.setActiveStep(patternId, stepId(patternId, 'a1'));
+      counters.getOrCreatePrimaryCounter({ kind: 'pattern', id: patternId });
+
+      // A later migration that rebuilds `pattern_section` (foreign keys off, as
+      // rule 9 requires) creates it after `pattern_step`, which flips the order
+      // SQLite runs the pattern's cascades in.
+      expect(
+        initializeDatabase(database.connection, {
+          migrations: [
+            ...MIGRATIONS,
+            {
+              version: LATEST_SCHEMA_VERSION + 1,
+              foreignKeys: 'off',
+              statements: [
+                `CREATE TABLE pattern_section_new (
+                  id TEXT PRIMARY KEY,
+                  pattern_id TEXT NOT NULL REFERENCES pattern(id) ON DELETE CASCADE,
+                  position INTEGER NOT NULL CHECK (position >= 0),
+                  title TEXT NOT NULL,
+                  created_at INTEGER NOT NULL,
+                  updated_at INTEGER NOT NULL,
+                  UNIQUE (pattern_id, position),
+                  UNIQUE (id, pattern_id)
+                )`,
+                'INSERT INTO pattern_section_new SELECT id, pattern_id, position, title, created_at, updated_at FROM pattern_section',
+                'DROP TABLE pattern_section',
+                'ALTER TABLE pattern_section_new RENAME TO pattern_section',
+              ],
+            },
+          ],
+        }).appliedMigrations,
+      ).toStrictEqual([LATEST_SCHEMA_VERSION + 1]);
+
+      patterns.deletePattern(patternId);
+
+      expect(patterns.getPatternWithSteps(patternId)).toBeUndefined();
+      for (const table of [
+        'pattern_section',
+        'pattern_step',
+        'pattern_step_progress',
+        'pattern_progress',
+        'counter',
+      ]) {
+        expect(
+          countRows(`SELECT COUNT(*) AS total FROM ${table} WHERE pattern_id = ?`, [
+            patternId,
+          ]),
+        ).toBe(0);
+      }
+      expect(layout(keeper.pattern.id)).toStrictEqual([['k0', 0, 0]]);
+    });
+
+    it('R15: lists completed steps in reading order across sections', () => {
+      const { patterns, progress } = database.repositories;
+      const created = patterns.createPattern({ title: 'Doll', steps: ['s0', 's1'] });
+      const body = patterns.addSection(created.pattern.id, 'Body');
+      patterns.addStepToSection(body.id, 's2');
+      const [s0, s1, s2] = ['s0', 's1', 's2'].map((instruction) =>
+        stepId(created.pattern.id, instruction),
+      );
+      for (const id of [s2, s1, s0]) {
+        progress.setStepCompleted(id ?? '', true);
+      }
+
+      // Ordering by step position alone interleaves the sections: s0, s2, s1.
+      expect(progress.getProgress(created.pattern.id).completedStepIds).toStrictEqual([
+        s0,
+        s1,
+        s2,
+      ]);
+    });
+
+    it('R16: reads steps in reading order after the sections are reordered', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionA, sectionB } = twoSections();
+
+      patterns.reorderSections(patternId, [sectionB, sectionA]);
+
+      expect(layout(patternId)).toStrictEqual([
+        ['b0', 0, 0],
+        ['b1', 0, 1],
+        ['a0', 1, 0],
+        ['a1', 1, 1],
+        ['a2', 1, 2],
+      ]);
+    });
+
+    it('R17: addStepToSection refuses an unknown section and a blank instruction, writing nothing', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionA } = twoSections();
+
+      expect(() =>
+        patterns.addStepToSection('no-such-section', 'Chain 6'),
+      ).toThrow(/No section/);
+      expect(
+        (
+          captureFailure(() =>
+            patterns.addStepToSection(sectionA, '\t'),
+          ) as DatabaseError
+        ).code,
+      ).toBe('empty-step-instruction');
+      expect(layout(patternId)).toStrictEqual(TWO_SECTIONS);
+    });
+
+    it('R18: renames a section, ignores a stale id, and reads the same sections after a reopen', () => {
+      const { patterns } = database.repositories;
+      const { patternId, sectionB } = twoSections();
+
+      patterns.renameSection(sectionB, 'Body');
+      patterns.renameSection('no-such-section', 'Ghost');
+      expect(() => patterns.addSection('no-such-pattern', 'Ghost')).toThrow(
+        /No pattern/,
+      );
+
+      const reopened = createRepositories({
+        connection: database.connection,
+        now: database.now,
+        newId: database.newId,
+      });
+      expect(
+        reopened.patterns
+          .getPatternWithSteps(patternId)
+          ?.sections.map((section) => [section.title, section.position]),
+      ).toStrictEqual([
+        ['A', 0],
+        ['Body', 1],
+      ]);
+      expect(layout(patternId)).toStrictEqual(TWO_SECTIONS);
+    });
+
+    it('R19: a seeded starter gets one "Steps" section at its seed instant; a ledgered slug gets none', () => {
+      const { patterns } = database.repositories;
+      database.connection.run(
+        'INSERT INTO pattern_seed_state (slug, pattern_id, seed_version, seeded_at) VALUES (?, NULL, 1, 1)',
+        ['already-seeded'],
+      );
+
+      expect(
+        patterns.insertSeededPatterns(2, [
+          { slug: 'already-seeded', title: 'Ghost', notes: '', steps: ['g0'] },
+          { slug: 'new-starter', title: 'Coaster', notes: 'Cotton', steps: ['c0', 'c1'] },
+        ]),
+      ).toStrictEqual({ inserted: 1, skipped: 1 });
+
+      const coaster = patterns.listPatterns()[0];
+      const read = patterns.getPatternWithSteps(coaster?.id ?? '');
+      expect(read?.pattern.title).toBe('Coaster');
+      expect(
+        read?.sections.map((section) => [
+          section.title,
+          section.position,
+          section.createdAt,
+          section.updatedAt,
+        ]),
+      ).toStrictEqual([
+        ['Steps', 0, read?.pattern.createdAt, read?.pattern.createdAt],
+      ]);
+      expect(layout(coaster?.id ?? '')).toStrictEqual([
+        ['c0', 0, 0],
+        ['c1', 0, 1],
+      ]);
+      expect(countRows('SELECT COUNT(*) AS total FROM pattern_section')).toBe(1);
     });
   });
 
@@ -1332,6 +1871,26 @@ describe('SQLite repositories', () => {
           'Fasten off',
         ]);
         expect(created.steps.map((step) => step.position)).toStrictEqual([0, 1, 2]);
+      });
+
+      it('R20: lands every step in the saved pattern\u2019s one "Steps" section (issue #82)', () => {
+        const guide = seedGuide(['Magic ring', 'Chain 12', 'Fasten off']);
+        const created = convert(guide.guide.id);
+
+        expect(
+          created.sections.map((section) => [section.title, section.position]),
+        ).toStrictEqual([['Steps', 0]]);
+        expect(
+          created.steps.map((step) => [
+            step.instruction,
+            step.sectionId === created.sections[0]?.id,
+            step.position,
+          ]),
+        ).toStrictEqual([
+          ['Magic ring', true, 0],
+          ['Chain 12', true, 1],
+          ['Fasten off', true, 2],
+        ]);
       });
 
       it('survives deleting the guide, pattern steps included', () => {

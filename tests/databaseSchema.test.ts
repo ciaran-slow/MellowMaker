@@ -12,8 +12,11 @@ const INSERT_PATTERN_WITHOUT_ORIGIN =
   'INSERT INTO pattern (id, title, notes, created_at, updated_at) VALUES (?, ?, ?, 1, 1)';
 const INSERT_SEED_LEDGER_ROW =
   'INSERT INTO pattern_seed_state (slug, pattern_id, seed_version, seeded_at) VALUES (?, ?, 1, 1)';
+const INSERT_SECTION =
+  "INSERT INTO pattern_section (id, pattern_id, position, title, created_at, updated_at) VALUES (?, ?, ?, 'Steps', 1, 1)";
+/** Parameters: id, pattern_id, section_id, position, instruction. */
 const INSERT_STEP =
-  'INSERT INTO pattern_step (id, pattern_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)';
+  'INSERT INTO pattern_step (id, pattern_id, section_id, position, instruction, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)';
 const INSERT_STEP_PROGRESS =
   'INSERT INTO pattern_step_progress (step_id, pattern_id, completed_at, updated_at) VALUES (?, ?, ?, 1)';
 const INSERT_PATTERN_PROGRESS =
@@ -47,8 +50,9 @@ describe('PRD0 schema behaviour', () => {
       'Cotton',
       'user',
     ]);
-    connection.run(INSERT_STEP, ['step-a0', 'pattern-a', 0, 'Chain 41']);
-    connection.run(INSERT_STEP, ['step-a1', 'pattern-a', 1, 'Single crochet']);
+    connection.run(INSERT_SECTION, ['section-a', 'pattern-a', 0]);
+    connection.run(INSERT_STEP, ['step-a0', 'pattern-a', 'section-a', 0, 'Chain 41']);
+    connection.run(INSERT_STEP, ['step-a1', 'pattern-a', 'section-a', 1, 'Single crochet']);
     connection.run(INSERT_STEP_PROGRESS, ['step-a0', 'pattern-a', 1_000]);
     connection.run(INSERT_PATTERN_PROGRESS, ['pattern-a', 'step-a1']);
     connection.run(INSERT_COUNTER, [
@@ -91,9 +95,27 @@ describe('PRD0 schema behaviour', () => {
 
   describe('foreign keys', () => {
     it('rejects every child row whose parent does not exist', () => {
+      // Both halves of the composite section key must reach the FOREIGN KEY
+      // check rather than stopping at `NOT NULL`: a real section with a missing
+      // pattern, and a real pattern with a missing section.
       expect(() =>
-        connection.run(INSERT_STEP, ['orphan', 'missing-pattern', 0, 'Chain 1']),
-      ).toThrow();
+        connection.run(INSERT_STEP, [
+          'orphan',
+          'missing-pattern',
+          'section-a',
+          5,
+          'Chain 1',
+        ]),
+      ).toThrow(/FOREIGN KEY/);
+      expect(() =>
+        connection.run(INSERT_STEP, [
+          'orphan',
+          'pattern-a',
+          'missing-section',
+          5,
+          'Chain 1',
+        ]),
+      ).toThrow(/FOREIGN KEY/);
       expect(() =>
         connection.run(INSERT_GUIDE_STEP, [
           'orphan',
@@ -240,10 +262,10 @@ describe('PRD0 schema behaviour', () => {
   describe('constraints', () => {
     it('keeps positions unique per parent and never negative', () => {
       expect(() =>
-        connection.run(INSERT_STEP, ['step-a2', 'pattern-a', 1, 'Duplicate']),
+        connection.run(INSERT_STEP, ['step-a2', 'pattern-a', 'section-a', 1, 'Duplicate']),
       ).toThrow();
       expect(() =>
-        connection.run(INSERT_STEP, ['step-a3', 'pattern-a', -1, 'Negative']),
+        connection.run(INSERT_STEP, ['step-a3', 'pattern-a', 'section-a', -1, 'Negative']),
       ).toThrow();
       expect(() =>
         connection.run(INSERT_GUIDE_STEP, [
@@ -449,8 +471,10 @@ describe('PRD0 schema behaviour', () => {
         ['a byte-order mark', '﻿'],
       ];
 
-      it('runs these cases against the rebuilt version-3 tables', () => {
-        expect(database.schemaVersion).toBe(3);
+      it('runs these cases against the latest tables, which keep the version-3 floor', () => {
+        // Version 4 rebuilt `pattern_step` again and re-declared the constraint
+        // byte-identically (issue #82).
+        expect(database.schemaVersion).toBe(4);
       });
 
       it.each(EMPTY_SHAPES)(
@@ -460,6 +484,7 @@ describe('PRD0 schema behaviour', () => {
             connection.run(INSERT_STEP, [
               'step-empty',
               'pattern-a',
+              'section-a',
               9,
               instruction,
             ]),
@@ -493,7 +518,7 @@ describe('PRD0 schema behaviour', () => {
         ['a single dash', '-'],
         ['a zero-width space', '​'],
       ])('accepts a step instruction that is %s', (_label, instruction) => {
-        connection.run(INSERT_STEP, ['step-ok', 'pattern-a', 9, instruction]);
+        connection.run(INSERT_STEP, ['step-ok', 'pattern-a', 'section-a', 9, instruction]);
         connection.run(INSERT_GUIDE_STEP, [
           'guide-step-ok',
           'guide-a',
@@ -550,7 +575,7 @@ describe('PRD0 schema behaviour', () => {
 
       it('still refuses a NULL instruction, which NOT NULL owns', () => {
         expect(() =>
-          connection.run(INSERT_STEP, ['step-null', 'pattern-a', 9, null]),
+          connection.run(INSERT_STEP, ['step-null', 'pattern-a', 'section-a', 9, null]),
         ).toThrow(/NOT NULL/);
       });
 
