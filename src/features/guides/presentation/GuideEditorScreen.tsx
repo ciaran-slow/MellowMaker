@@ -29,6 +29,7 @@ import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useHoldFocusedField } from '@/ui/components/screenLayout';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that change";
@@ -347,6 +348,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   // of the same rejection is spoken again (issue #66). Both errors come from
   // the same submit and share the one counter.
   const [attempt, setAttempt] = useState(0);
+  const holdFocusedField = useHoldFocusedField();
 
   function submit() {
     setAttempt((n) => n + 1);
@@ -362,6 +364,10 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
 
     const transcriptValue = normalizeTranscriptExcerpt(transcript);
     const noteValue = normalizeMakerNote(note);
+    // The new row lands above this card, whose focused field keeps focus and
+    // the keyboard (the tap is handled — `keyboardAwareScrollProps`); see
+    // `holdFocusedField`.
+    holdFocusedField();
     onAdd({
       instruction: instructionResult.value,
       ...(timestampResult.value === undefined

@@ -105,11 +105,11 @@ describe('CraftTextField layout contract (issue #42)', () => {
 
     expect(input.props.textAlignVertical).toBe('top');
     // Issue #81 moved this 48 off `min-h-touch` and onto an inline token style,
-    // for the #42 reason above and for one more: it is now the floor the growth
-    // compensation clamps to (`tests/keyboardAvoidance.test.tsx`), so the value
-    // the arithmetic uses and the value the field renders must be one assertable
-    // thing rather than a class this harness cannot see.
-    expect(input).toHaveStyle({ minHeight: 48 });
+    // for the #42 reason above, beside the one body line of bottom padding that
+    // makes a single line meet it exactly (24 + 24) and lets the first wrap grow
+    // the box (`tests/keyboardAvoidance.test.tsx`, D-1). Both must be one
+    // assertable style rather than a class this harness cannot see.
+    expect(input).toHaveStyle({ minHeight: 48, paddingBottom: 24 });
     expect(input.props.className).not.toMatch(/\bmin-h-/);
     expect(
       StyleSheet.flatten(input.props.style as StyleProp<TextStyle>)?.paddingVertical,
