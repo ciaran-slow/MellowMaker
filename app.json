@@ -3,14 +3,19 @@
     "name": "MellowMaker",
     "slug": "mellowmaker",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "scheme": "mellowmaker",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ciaranslow.mellowmaker"
     },
     "android": {
+      "package": "com.ciaranslow.mellowmaker",
       "adaptiveIcon": {
         "backgroundColor": "#F9F8F6",
         "foregroundImage": "./assets/android-icon-foreground.png",

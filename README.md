@@ -12,7 +12,7 @@ A bright, offline-first crochet companion for iOS and Android, built with React 
 
 ## Privacy by design
 
-The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. Nothing is sent off the device.
+The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. None of your patterns, notes, progress or pasted text is sent off the device. An installed build does check Expo's update service at launch for a newer version of the app's own code; that request carries the app and platform version, never your content.
 
 ## Status
 
@@ -56,6 +56,20 @@ npm start          # then open on a simulator or device with Expo
 | `npm run lint` | ESLint plus architecture-boundary checks |
 | `npm run check:provenance` | Check bundled content provenance |
 | `npm run test:smoke:<flow>` | Maestro end-to-end flows (dictionary, patterns, counter, guides, offline, accessibility and more). Set `APP_ID` to your installed build. |
+
+## Sharing a test build
+
+Friends and family can install an Android APK from a link, with no Play Store account, and then receive JS and UI fixes over the air.
+
+```sh
+eas login
+eas init                                         # once: links this folder to an Expo project
+eas update:configure                             # once: writes the update URL into app.json
+eas build --profile preview --platform android   # prints an install link and QR code
+eas update --branch preview --message "What changed"
+```
+
+An update reaches a phone on the second launch after it is published: the first launch downloads it, the next one runs it. An update can only change JavaScript and assets. Adding or upgrading a native module needs a new build, and `version` in `app.json` must be bumped first so older installs do not receive code they cannot run.
 
 ## Docs
 
