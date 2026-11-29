@@ -39,9 +39,23 @@ async function pressSystemBack(): Promise<void> {
 }
 
 let exitApp: jest.SpyInstance;
+/** What each `hardwareBackPress` listener returned, in the order it ran. */
+let listenerResults: (boolean | null | undefined)[];
 
 beforeEach(() => {
   exitApp = jest.spyOn(BackHandler, 'exitApp').mockImplementation(() => {});
+  listenerResults = [];
+  const addEventListener = BackHandler.addEventListener.bind(BackHandler);
+  jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockImplementation((eventName, handler) =>
+      addEventListener(eventName, () => {
+        const consumed = handler();
+        listenerResults.push(consumed);
+
+        return consumed;
+      }),
+    );
 });
 
 afterEach(() => {
@@ -94,6 +108,12 @@ describe('Android system back on a child screen lands where its back control doe
     });
     expect(screen.getByRole('button', { name: 'New pattern' })).toBeOnTheScreen();
     expect(exitApp).not.toHaveBeenCalled();
+    // The screen's listener consumed the press, so expo-router's container
+    // listener never also dispatched its `GO_BACK` (to Stitches). The final
+    // pathname cannot show this — in this harness the screen's queued navigate
+    // lands after the container's synchronous `GO_BACK` either way — so the
+    // listener results are what pin it.
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('pattern viewer opened by deep link → the pattern library (runs before the router container)', async () => {
@@ -109,6 +129,33 @@ describe('Android system back on a child screen lands where its back control doe
     await waitFor(() => {
       expect(result.getPathname()).toBe('/patterns');
     });
+    expect(exitApp).not.toHaveBeenCalled();
+  });
+
+  it('pattern viewer reached by the post-create replace → the library', async () => {
+    // Every arrival lands the same: the destination is the route's parent, not
+    // whatever the create's `router.replace` left in the tab history.
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'New pattern' }),
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pattern title'),
+      'Meadow Wrap',
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Create pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Meadow Wrap' });
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    expect(await screen.findByLabelText('Meadow Wrap')).toBeOnTheScreen();
     expect(exitApp).not.toHaveBeenCalled();
   });
 
