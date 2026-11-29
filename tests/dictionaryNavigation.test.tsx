@@ -54,8 +54,11 @@ describe('dictionary navigation', () => {
 
     expect(await screen.findByText('Abbreviation sc')).toBeOnTheScreen();
 
-    // Nothing precedes a deep link, so the control must fall back to the list
-    // instead of doing nothing.
+    // Nothing precedes a deep link; the control navigates to its parent route
+    // (architecture §10), so it still reaches the list. This case is a control,
+    // not a falsifier for issue #73: Stitches is the navigator's first route, so
+    // the old `router.back()` landed here too. `backControlConvention` is what
+    // pins this screen's control.
     await fireEvent.press(
       screen.getByRole('button', { name: 'Back to stitches' }),
     );

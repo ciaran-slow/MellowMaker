@@ -11,6 +11,7 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+const mockNavigate = jest.fn();
 
 // The editor is rendered outside a navigator here, so navigation is captured
 // rather than performed; the navigation suite drives the real router.
@@ -19,9 +20,12 @@ jest.mock('expo-router', () => ({
     push: mockPush,
     replace: mockReplace,
     back: mockBack,
-    canGoBack: () => true,
+    navigate: mockNavigate,
   }),
   useLocalSearchParams: () => ({}),
+  // `useBackToParent` scopes its Android system-back listener to focus; the
+  // router-level suites drive that, so here focus is never simulated.
+  useFocusEffect: () => {},
 }));
 
 const safeAreaMetrics = {
@@ -47,6 +51,7 @@ describe('PatternEditorScreen', () => {
     mockPush.mockClear();
     mockReplace.mockClear();
     mockBack.mockClear();
+    mockNavigate.mockClear();
     database = createTestDatabase();
     repositories = database.repositories;
   });
@@ -314,6 +319,77 @@ describe('PatternEditorScreen', () => {
 
       expect(announce).not.toHaveBeenCalled();
       expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+    });
+  });
+
+  // Issue #73: a back control navigates to its route's parent (architecture
+  // §10). The screen serves two routes, so it names and reaches two parents.
+  describe('back control (issue #73)', () => {
+    it('on /patterns/new is named Back to patterns and navigates to the library', async () => {
+      await render(tree(repositories));
+      await screen.findByRole('header', { name: 'New pattern' });
+
+      expect(
+        screen.queryByRole('button', { name: 'Back to pattern' }),
+      ).not.toBeOnTheScreen();
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith('/patterns');
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('on /patterns/[patternId]/edit is named Back to pattern and navigates to that viewer', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Edit pattern' });
+
+      expect(
+        screen.queryByRole('button', { name: 'Back to patterns' }),
+      ).not.toBeOnTheScreen();
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/patterns/[patternId]',
+        params: { patternId: created.pattern.id },
+      });
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('names its parent from the route, not the load state: a failed read still reads Back to pattern', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+      jest
+        .spyOn(repositories.patterns, 'getPatternWithSteps')
+        .mockImplementation(() => {
+          throw new Error('read failed');
+        });
+      await render(tree(repositories, created.pattern.id));
+      expect(await screen.findByRole('alert')).toBeOnTheScreen();
+      expect(
+        screen.queryByRole('header', { name: 'Edit pattern' }),
+      ).not.toBeOnTheScreen();
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/patterns/[patternId]',
+        params: { patternId: created.pattern.id },
+      });
     });
   });
 });

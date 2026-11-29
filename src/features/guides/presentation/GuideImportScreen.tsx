@@ -23,12 +23,12 @@ import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const DUPLICATE_TITLE = 'You already imported this guide';
 
 export function GuideImportScreen() {
-  const router = useRouter();
   const guideImport = useGuideImport();
   const { phase } = guideImport;
 
@@ -53,13 +53,9 @@ export function GuideImportScreen() {
       : undefined,
   );
 
-  function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/guides');
-    }
-  }
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10).
+  const goBack = useBackToParent('/guides');
 
   return (
     <View className="flex-1 bg-background">

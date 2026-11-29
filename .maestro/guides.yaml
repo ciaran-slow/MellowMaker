@@ -39,6 +39,9 @@ appId: ${APP_ID}
 
 # The saved guide persists offline in the library.
 - tapOn: "Back to guides"
+# "Amigurumi Basics" also matches the working view's header, so it cannot tell
+# the library from the guide; "Import from YouTube" is library-only (issue #73).
+- assertVisible: "Import from YouTube"
 - assertVisible: "Amigurumi Basics"
 
 # Re-importing the same video lands on the existing guide (dedup), no duplicate.

@@ -15,14 +15,18 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+const mockNavigate = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: jest.fn(),
     replace: mockReplace,
     back: mockBack,
-    canGoBack: () => true,
+    navigate: mockNavigate,
   }),
+  // `useBackToParent` scopes its Android system-back listener to focus; the
+  // router-level suites drive that, so here focus is never simulated.
+  useFocusEffect: () => {},
 }));
 
 const safeAreaMetrics = {
@@ -63,6 +67,7 @@ describe('GuideImportScreen', () => {
   beforeEach(() => {
     mockReplace.mockClear();
     mockBack.mockClear();
+    mockNavigate.mockClear();
     database = createTestDatabase();
     repositories = database.repositories;
   });
@@ -359,5 +364,19 @@ describe('GuideImportScreen', () => {
       expect(announce).not.toHaveBeenCalled();
       expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
     });
+  });
+
+  it('Back to guides navigates to the guides library and writes nothing (issue #73)', async () => {
+    const gateway = fakeGateway(OK_RESULT);
+    const saveSpy = jest.spyOn(repositories.guides, 'saveImportedGuide');
+    await render(tree(repositories, gateway));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to guides' }));
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('/guides');
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(saveSpy).not.toHaveBeenCalled();
   });
 });

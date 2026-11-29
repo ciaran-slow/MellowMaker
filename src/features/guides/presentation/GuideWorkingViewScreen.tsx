@@ -30,6 +30,7 @@ import {
   useScreenContentInsets,
   type ScreenContentInsets,
 } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const OPEN_FAILED_TITLE = "We couldn't open this guide";
@@ -68,13 +69,10 @@ export function GuideWorkingViewScreen({
     }, [refresh]),
   );
 
-  const goBack = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/guides');
-    }
-  }, [router]);
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10), from every arrival — library row, deep link, or
+  // the post-import replace landing.
+  const goBack = useBackToParent('/guides');
 
   const openEditor = useCallback(() => {
     router.push({
@@ -241,11 +239,12 @@ function GuideWorkingViewReady({
   const { release, resume } = player;
 
   // Release the WebView player on BLUR, not only on unmount (NFR-10 / AC#4).
-  // Guide routes are flat, hidden bottom-tab screens, so navigating away can
-  // leave this view mounted (the `canGoBack()===false` `replace('/guides')`
-  // fallback). `useFocusEffect`'s cleanup runs on blur regardless, so it releases
-  // the player and suppresses stale callbacks on both the unmounting back-history
-  // path and the still-mounted replace path. Focus re-arms and re-mounts it.
+  // Guide routes are flat, hidden bottom-tab screens with no nested Stack and no
+  // `unmountOnBlur`, so no index change unmounts a route: whatever moves away
+  // from this view (the back control, a tab press, a hardware back) leaves it
+  // mounted and only blurred. `useFocusEffect`'s cleanup runs on blur, so it
+  // releases the player and suppresses stale callbacks while the view stays
+  // mounted off-screen. Focus re-arms and re-mounts it.
   useFocusEffect(
     useCallback(() => {
       resume();
