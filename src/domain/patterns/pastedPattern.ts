@@ -161,13 +161,15 @@ const STEP_OPENERS = [
 
 /**
  * A round/row label at the start of a line: `Rnd 1:`, `R1.`, `Round 1 -`,
- * `Row 3:`, `R4–6:`, `Rounds 8 to 9:`. A range counts only when its second
- * number is followed by the terminator, so `Rnd 2 - 6 sc in MR (6)` is round 2
- * with a ` - ` separator, not rounds 2–6. Under owner decision 1 (A) the label
- * only classifies a line; its text is kept as written either way.
+ * `Row 3:`, `R4–6:`, `Rounds 8 to 9:`. The terminator is required after the
+ * last number, so a range counts only when its second number is followed by
+ * one: `Rnd 2 - 6 sc in MR (6)` is round 2 with a ` - ` separator, not rounds
+ * 2–6. Under owner decision 1 (A) the label only *classifies* a line — a step,
+ * never a heading or a title — and its text is kept as written either way, so
+ * whether a range was read changes no output.
  */
 const ROUND_LABEL =
-  /^(?:rounds|round|rnds|rnd|rows|row|r)\s*\d+(?:\s*(?:-|–|—|to|through|thru)\s*\d+(?=\s*[:.)]|\s+[-–—]\s))?(?:\s*[:.)]|\s+[-–—]\s)/i;
+  /^(?:rounds|round|rnds|rnd|rows|row|r)\s*\d+(?:\s*(?:-|–|—|to|through|thru)\s*\d+)?(?:\s*[:.)]|\s+[-–—]\s)/i;
 
 /** Emoji and the joiners/selectors/modifiers that ride with them. */
 const EMOJI =

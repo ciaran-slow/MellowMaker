@@ -273,6 +273,31 @@ Finished size: about 8 cm tall`,
       expect(announce).toHaveBeenCalledWith('Found 4 steps.');
     });
 
+    it('speaks a repeated Save refusal again (the save attempt, issue #66)', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await renderScreen();
+      await pasteAndReview(F1);
+      await fireEvent.changeText(screen.getByLabelText('Pattern title'), ' ');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+
+      const title = 'Give your pattern a name to save it.';
+      expect(announce.mock.calls.map(([text]) => text).filter((t) => t === title)).toHaveLength(2);
+    });
+
+    it('speaks a repeated section-name refusal again (the rename attempt, issue #66)', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await renderScreen();
+      await pasteAndReview(F1);
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section 1' }));
+      await fireEvent.changeText(screen.getByLabelText('Section 1 name'), '');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save section 1 name' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Save section 1 name' }));
+
+      const message = 'Give this section a name.';
+      expect(announce.mock.calls.map(([text]) => text).filter((t) => t === message)).toHaveLength(2);
+    });
+
     it('speaks the same outcome again on a second Review of the same text', async () => {
       jest.replaceProperty(Platform, 'OS', 'ios');
       await renderScreen();

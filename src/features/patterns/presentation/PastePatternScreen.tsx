@@ -92,10 +92,10 @@ export function PastePatternScreen() {
       {/*
         Mounted at screen level in both phases: `useAnnouncement` is silent on
         first render, so a line that only appeared with the review would never
-        be spoken on iOS. Bumped once per Review tap.
+        be spoken on iOS. It reads '' in the input phase, and Review is only
+        reachable from there, so every Review tap is a change and is spoken.
       */}
       <CraftAnnouncement
-        attempt={paste.reviewAttempt}
         className="text-label text-ink"
         message={phase.kind === 'review' ? phase.found : ''}
       />

@@ -346,6 +346,21 @@ describe('negative fixtures (issue #93 §6.1)', () => {
     ).toStrictEqual(['Rnd 1: 6 sc in MR (6)', 'Rnd 2 - 6 sc in MR (6)']);
   });
 
+  it('reads a " - " round label in the front zone as a step, not front matter', () => {
+    // Reaches the label's ` - ` terminator: the lines come before any step or
+    // part, where an unlabelled, opener-less line is front matter. Without the
+    // terminator both would land in the notes and the paste would be refused.
+    expect(
+      parsePastedPattern('Tiny Ball\n\nRound 1 - 6 sc in MR (6)\nRound 2 - inc around (12)'),
+    ).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Tiny Ball',
+        sections: [{ steps: ['Round 1 - 6 sc in MR (6)', 'Round 2 - inc around (12)'] }],
+      },
+    });
+  });
+
   it('keeps an emoji heading such as "## 🧶 Materials" out of the sections', () => {
     const draft = draftOf(parsePastedPattern(F1));
     expect(draft.sections.map((section) => section.name)).not.toContain('Materials');
