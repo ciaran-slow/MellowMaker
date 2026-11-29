@@ -27,6 +27,7 @@ import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftCounter } from '@/ui/components/CraftCounter';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import {
+  keyboardAwareScrollProps,
   useScreenContentInsets,
   type ScreenContentInsets,
 } from '@/ui/components/screenLayout';
@@ -269,6 +270,11 @@ function GuideWorkingViewReady({
 
   return (
     <FlatList
+      // The one keyboard rule for every scroll container (issue #81); the
+      // counter's rename field and "Save name" live inside this surface, so the
+      // single-tap save it used to spell out here is now part of
+      // `keyboardAwareScrollProps` in `screenLayout.ts`.
+      {...keyboardAwareScrollProps}
       accessibilityLabel="Guide steps"
       className="w-full max-w-screen-sm flex-1 self-center"
       contentContainerStyle={{
@@ -315,12 +321,6 @@ function GuideWorkingViewReady({
           </CraftPressable>
         </View>
       }
-      /*
-        The counter's rename opens a text field and a "Save name" button inside
-        this scroll surface; the default `"never"` would spend the first tap
-        dismissing the keyboard, so saving a new name would need two taps.
-      */
-      keyboardShouldPersistTaps="handled"
       renderItem={({ index, item }) => {
         const detail = steps[index];
 

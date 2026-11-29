@@ -25,6 +25,7 @@ import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useHoldFocusedField } from '@/ui/components/screenLayout';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that change";
@@ -490,6 +491,7 @@ function AddStepField({ onAdd }: AddStepFieldProps) {
   // of the same rejection is spoken again (issue #66). Both `onPress` and
   // `onSubmitEditing` reach this handler; both are maker-initiated, both count.
   const [attempt, setAttempt] = useState(0);
+  const holdFocusedField = useHoldFocusedField();
 
   function submit() {
     setAttempt((n) => n + 1);
@@ -500,6 +502,11 @@ function AddStepField({ onAdd }: AddStepFieldProps) {
       return;
     }
 
+    // The new row lands above this field, which keeps focus and the keyboard
+    // (the tap is handled, so the keyboard stays up — `keyboardAwareScrollProps`),
+    // so a maker typing step after step would otherwise be typing into a field
+    // pushed under the keyboard.
+    holdFocusedField();
     onAdd(result.value);
     setValue('');
     setError(undefined);
