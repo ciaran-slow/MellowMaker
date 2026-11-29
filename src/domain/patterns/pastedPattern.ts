@@ -9,15 +9,26 @@
  * It imports nothing from React, Expo, `src/ui` or `src/data` (lint enforces the
  * boundary) and never throws on any string.
  *
- * Every classification below is a **closed list** or a fixed shape rule, so each
- * one is reviewable and testable. Misreading at the margins is expected; the
- * review screen is the correction surface (edit, remove, move, rename).
+ * **Every non-blank line gets exactly one disposition** from a closed set: the
+ * title, the notes, a section name, a step (alone or as one cell of a composed
+ * table row), or dropped with one of four named reasons — a chat app's citation
+ * link, a table's header cell, a line of markup only, or the `Pattern:` label in
+ * front of the title. Nothing else is ever dropped. The heuristics below decide
+ * only *where* a line goes; a line no rule claims falls through to a step (inside
+ * a section) or the notes (before any section). `explainPastedPattern` returns
+ * the disposition of every line, so the guarantee is testable line by line.
  *
- * **Nothing the maker pasted is lost silently.** When a line is ambiguous it is
- * kept visible — as a step, or in the notes — never dropped. The only text that
- * may vanish is: chat-assistant pleasantries *before* the pattern starts and
- * *after* its last step; a chat app's citation lines (and the image count that
- * rides with them); the header cells of a table; and pure markup.
+ * The pipeline runs in fixed passes, each linear in the paste:
+ * 1. **Citations** — a citation link is cut from the end of a line; a line that
+ *    is nothing but a citation is dropped.
+ * 2. **Segment** — flattened tables (one cell per line), abbreviation tables and
+ *    markdown pipe tables are read into composed rows, kept cells and dropped
+ *    header cells; every other line passes through.
+ * 3. **Classify** — every line is classified once, and the next content unit of
+ *    each unit is precomputed, so no rule ever scans ahead.
+ * 4. **Place** — one walk gives each unit its target.
+ * 5. **Assemble** — a heading with no step under it becomes notes; the draft is
+ *    built from the placements.
  *
  * Two clipboard shapes are real and both are read (issue #93, owner device
  * check): **markdown**, what a chat app's Copy button yields, and the
@@ -25,14 +36,16 @@
  * selected and copied — headings as plain lines, tables flattened to one cell
  * per line, bullets as indented `•`, numbered items as an indented number then a
  * run of spaces or a tab, and citation lines. A paste is read as flattened only
- * when it carries one of those signals, so markdown keeps its blank-line rules.
+ * when it carries one of those signals, so markdown keeps its blank-line rule
+ * for bare headings.
  *
- * The three recorded owner decisions (issue #93, all option A) shape the output:
- * a range line such as `R4–6: sc around (18)` is **one** step kept as written;
- * front matter (materials, hook, yarn, abbreviations, gauge, the intro
- * paragraph) becomes the pattern's **notes** with markdown stripped; round labels
- * and stitch counts are **kept as written** while bare list numbers (`1.`, `2)`)
- * are stripped as list markup, because the app numbers steps itself.
+ * The recorded owner decisions (issue #93) shape the output: (1) a range line
+ * such as `R4–6: sc around (18)` is **one** step kept as written; (2) front
+ * matter becomes the pattern's **notes**; (3) round labels and stitch counts are
+ * kept as written while bare list numbers (`1.`, `2)`) are stripped as list
+ * markup; (5) an assistant's opener or closer goes to the **notes**, never
+ * dropped; (6) **every heading starts a section and every line under it is a
+ * step**, except a front-matter or closing-matter heading, whose lines are notes.
  */
 
 /** One part of the pasted pattern. `name` is absent for an unnamed step run. */
@@ -65,6 +78,40 @@ export type ParsePastedPatternResult =
   | { readonly ok: true; readonly draft: PastedPatternDraft }
   | { readonly ok: false; readonly reason: PastedPatternRejection };
 
+/** The only reasons pasted text may be left out of the draft. */
+export type PastedLineDropReason =
+  /** A chat app's citation: an image card or source link, and the image count after them. */
+  | 'citation-link'
+  /** A flattened or pipe table's header cell (`Round`, `Instructions`, `Abbreviation`). */
+  | 'table-header-cell'
+  /** A line with no letter or digit: a rule, a code fence, an emoji alone. */
+  | 'markup-only'
+  /** The `Pattern:` / `Title:` label in front of the title. */
+  | 'title-label';
+
+export type PastedLineDisposition =
+  | { readonly kind: 'blank' }
+  | { readonly kind: 'title' }
+  | { readonly kind: 'notes' }
+  | { readonly kind: 'section-name'; readonly section: number }
+  /** `step` indexes the section's steps; a composed table row shares one step across its cells. */
+  | { readonly kind: 'step'; readonly section: number; readonly step: number }
+  | { readonly kind: 'dropped'; readonly reason: PastedLineDropReason };
+
+export interface PastedLineReport {
+  /** The input line after line-ending and wide-space normalisation. */
+  readonly line: string;
+  readonly disposition: PastedLineDisposition;
+  /** Text cut from a line that is otherwise kept: a citation link, or the title's label. */
+  readonly removed?: { readonly text: string; readonly reason: PastedLineDropReason };
+}
+
+export interface PastedPatternExplanation {
+  readonly result: ParsePastedPatternResult;
+  /** One report per input line; empty when the paste is refused before scanning (`empty`, `too-long`). */
+  readonly lines: readonly PastedLineReport[];
+}
+
 /*
  * Module-private bounds: a test that imported them could not fail when a value
  * moved, so every fixture writes the number it expects literally (the #50 rule).
@@ -78,137 +125,40 @@ const MAX_STEPS = 300;
 const MAX_SECTIONS = 30;
 
 /**
- * Chat-assistant pleasantries, matched at the start of a line only. A line that
- * starts with one is dropped only before the pattern starts (leading sentences
- * only, the rest of the line is kept) or after its last step — never a list
- * item, never a line between steps, never a line under a notes heading.
+ * Chat-assistant pleasantries, matched at the start of a line. They only ROUTE
+ * a line (owner decision 5): an opener before the title is passed over for the
+ * title, a closer after everything else goes to the notes, and neither is ever
+ * read as a heading. No line is ever dropped for starting with one.
  */
 const CHATTY_OPENERS = [
-  'sure',
-  'certainly',
-  'of course',
-  'absolutely',
-  "here's",
-  'here is',
-  'here are',
-  'let me know',
-  'i hope',
-  'hope this',
-  'happy crocheting',
-  'happy hooking',
-  'enjoy',
-  'feel free',
-  "if you'd like",
-  'if you would like',
-  'would you like',
-  'want me to',
-  'i can also',
-  'good luck',
-];
-
-/** A heading starting with one of these opens a block of notes, not steps. */
-const FRONT_MATTER_KEYWORDS = [
-  'materials',
-  'supplies',
-  "you'll need",
-  'you will need',
-  'what you need',
-  "what you'll need",
-  'what you will need',
-  'yarn',
-  'hook',
-  'tools',
-  'notions',
-  'abbreviations',
-  'stitches used',
-  'stitch guide',
-  'special stitches',
-  'gauge',
-  'tension',
-  'finished size',
-  'size',
-  'dimensions',
-  'notes',
-  'pattern notes',
-  'tips',
-  'tip',
-  'my tip',
-  'pro tip',
-  'top tip',
-  'skill level',
-  'difficulty',
-  'terms',
-  'terminology',
+  'sure', 'certainly', 'of course', 'absolutely', "here's", 'here is', 'here are', 'let me know',
+  'i hope', 'hope this', 'happy crocheting', 'happy hooking', 'enjoy', 'feel free',
+  "if you'd like", 'if you would like', 'would you like', 'want me to', 'i can also', 'good luck',
+  'great', 'okay', 'ok', 'below is', 'below are', 'no problem', 'here you go', "i've", "i'll",
 ];
 
 /**
- * A heading starting with one of these opens the closing notes (what the
- * finished piece looks like). Unlike front matter, the block is not ended by a
- * blank line — only by a heading or a labelled round.
+ * A heading led by one of these opens a block of notes, not a section (owner
+ * decisions 2 and 6): front matter and closing matter.
  */
-const CLOSING_KEYWORDS = ['finished result', 'final result', 'end result'];
-
-/** A heading that is exactly one of these opens an unnamed run of steps. */
-const GENERIC_STEP_HEADINGS = [
-  'instructions',
-  'pattern',
-  'directions',
-  'steps',
-  'method',
-  "let's begin",
-  'how to make it',
+const NOTES_KEYWORDS = [
+  'materials', 'supplies', "you'll need", 'you will need', 'what you need', "what you'll need",
+  'what you will need', 'yarn', 'hook', 'tools', 'notions', 'abbreviations', 'stitches used',
+  'stitch guide', 'special stitches', 'gauge', 'tension', 'finished size', 'size', 'dimensions',
+  'notes', 'pattern notes', 'tips', 'tip', 'my tip', 'pro tip', 'top tip', 'skill level',
+  'difficulty', 'terms', 'terminology', 'finished result', 'final result', 'end result',
 ];
+
+/** A short heading ending in one of these is notes too: `Crochet abbreviations`, `US crochet terminology`. */
+const NOTES_TAIL_WORDS = ['abbreviations', 'terminology', 'materials', 'supplies', 'notes', 'tips', 'gauge', 'tools'];
 
 /** A line starting with one of these is an instruction, never a heading. */
 const STEP_OPENERS = [
-  'ch',
-  'chain',
-  'sc',
-  'hdc',
-  'dc',
-  'tr',
-  'sl st',
-  'slip',
-  'mr',
-  'magic ring',
-  'make',
-  'with',
-  'join',
-  'fasten',
-  'finish',
-  'sew',
-  'stuff',
-  'insert',
-  'embroider',
-  'weave',
-  'cut',
-  'turn',
-  'rep',
-  'repeat',
-  'attach',
-  'place',
-  'work',
-  'using',
-  'start',
-  'begin',
-  'inc',
-  'dec',
-  'change',
-  'switch',
-  'add',
-  'close',
-  'fill',
-  'leave',
-  'skip',
-  'sk',
-  'pull',
-  'tie',
-  'continue',
-  'position',
-  'secure',
-  'thread',
-  'pin',
-  'glue',
+  'ch', 'chain', 'sc', 'hdc', 'dc', 'tr', 'sl st', 'slip', 'mr', 'magic ring', 'make', 'with',
+  'join', 'fasten', 'finish', 'sew', 'stuff', 'insert', 'embroider', 'weave', 'cut', 'turn', 'rep',
+  'repeat', 'attach', 'place', 'work', 'using', 'start', 'begin', 'inc', 'dec', 'change', 'switch',
+  'add', 'close', 'fill', 'leave', 'skip', 'sk', 'pull', 'tie', 'continue', 'position', 'secure',
+  'thread', 'pin', 'glue',
 ];
 
 /**
@@ -216,12 +166,16 @@ const STEP_OPENERS = [
  * `Row 3:`, `R4–6:`, `Rounds 8 to 9:`, `Rnd 1 (6 sts):`. The terminator is
  * required after the last number (or after one short parenthesised group), so a
  * range counts only when its second number is followed by one: `Rnd 2 - 6 sc in
- * MR (6)` is round 2 with a ` - ` separator, not rounds 2–6. Under owner
- * decision 1 (A) the label only *classifies* a line — a step, never a heading or
- * a title — and its text is kept as written either way.
+ * MR (6)` is round 2 with a ` - ` separator, not rounds 2–6. The label only
+ * *classifies* a line — a step, never a heading or a title — and its text is kept
+ * as written (owner decisions 1 and 3).
  */
 const ROUND_LABEL =
   /^(?:rounds|round|rnds|rnd|rows|row|r)\s*\d+(?:\s*(?:-|–|—|to|through|thru)\s*\d+)?(?:\s*\([^()]{1,24}\))?(?:\s*[:.)]|\s+[-–—]\s)/i;
+
+/** A line that is a round label and nothing else: `Round 1`, `### Rounds 4-6`, `**Round 1:**`. */
+const ROUND_ONLY =
+  /^(?:rounds|round|rnds|rnd|rows|row|r)\s*\d+(?:\s*(?:-|–|—|to|through|thru)\s*\d+)?\s*:?$/i;
 
 /** `Part 1: The Poké Ball`, `Section 2 - Ears`, `Part 3`: a part heading, blank line or not. */
 const PART_HEADING = /^(?:part|section)\s+\d{1,3}(?:\s*[:.\-–—]\s*\S.*)?$/i;
@@ -231,10 +185,14 @@ const EMOJI =
   /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{1F1E6}-\u{1F1FF}️‍⃣]/gu;
 
 /** Space characters a phone clipboard carries that read as a plain space. */
-const WIDE_SPACES = /[   ]/g;
+const WIDE_SPACES = /[\u00A0\u2007\u202F]/g;
 
-const HORIZONTAL_RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
+/** A letter or digit: a line without one is markup only. */
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+/** A markdown code fence, with or without its language tag. */
+const CODE_FENCE = /^(?:`{3,}|~{3,})[\w+-]*$/;
 const MARKDOWN_HEADING = /^#{1,6}\s+/;
+const BLOCK_QUOTE = /^>\s?/;
 const BULLET = /^[-*•+]\s+/;
 /** A bare list number. `3.5 mm hook` is not one: a space must follow. */
 const LIST_NUMBER = /^\d{1,3}(?:[.)]\s+|\t\s*)/;
@@ -261,32 +219,88 @@ const COUNT_CELL = /^\(?\d{1,4}\)?(?:\s*(?:sts?|stitches)\.?)?$/i;
 const EMPTY_CELL = /^[-–—]?$/;
 
 /** First header cell of a round table. */
-const ROUND_TABLE_LABELS = ['round', 'rounds', 'rnd', 'rnds', 'row', 'rows', 'r'];
+const ROUND_TABLE_LABELS = ['round', 'rounds', 'rnd', 'rnds', 'row', 'rows', 'r', 'round #', 'row #', 'rnd #', 'step'];
+/** Words a round table's later header cells are made of (closed list). */
+const TABLE_HEADER_WORD =
+  /\b(?:instructions?|directions?|what to do|steps?|stitch(?:es)?|sts?|count|total|notes?|comments?|colou?r|yarn|description|details|pattern)\b/i;
 /** First, then second header cell of an abbreviation table. */
 const GLOSSARY_FIRST = ['abbreviation', 'abbreviations', 'abbr', 'abbr.', 'abbrev', 'abbrev.', 'term', 'symbol'];
 const GLOSSARY_SECOND = [
-  'meaning',
-  'meanings',
-  'description',
-  'definition',
-  'stands for',
-  'what it means',
-  'full name',
-  'full term',
-  'stitch',
-  'stitch name',
+  'meaning', 'meanings', 'description', 'definition', 'stands for', 'what it means', 'full name',
+  'full term', 'stitch', 'stitch name',
+];
+/** Common abbreviations written in mixed case, so a glossary key such as `Ch` reads as one. */
+const ABBREVIATIONS = [
+  'ch', 'sc', 'hdc', 'dc', 'tr', 'dtr', 'sl st', 'ss', 'st', 'sts', 'inc', 'dec', 'mr', 'rnd', 'rep',
+  'sk', 'sp', 'yo', 'blo', 'flo', 'bl', 'fl', 'fo', 'pm', 'sm', 'beg', 'tog', 'inv dec', 'sc2tog',
+  'dc2tog', 'hdc2tog', 'fpdc', 'bpdc', 'fpsc', 'bpsc', 'ch-sp', 'rs', 'ws',
 ];
 /** Widest table read; a wider header is not read as a table. */
 const MAX_TABLE_COLUMNS = 6;
+/** Lines allowed between a table's header and its first numbered row (`Start` / `Magic ring`). */
+const MAX_LINES_BEFORE_FIRST_ROW = 4;
 
 /** Hosts and markers of a chat app's own citation links. */
 const CITATION_IMAGE_HOST = 'images.openai.com';
 const CITATION_SOURCE_MARKER = 'utm_source=chatgpt.com';
+const BARE_DOMAIN = /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+/** A page title's separators: `Pattern | Site`, `Pokeball - Free pattern`. */
+const TITLE_SEPARATOR = / [|\-–—] /;
+
+/* ------------------------------------------------------------------------ */
+/* Text helpers.                                                            */
+/* ------------------------------------------------------------------------ */
+
+function normaliseApostrophes(value: string): string {
+  return value.replace(/[‘’]/g, "'");
+}
+
+function lowerOf(value: string): string {
+  return normaliseApostrophes(value.toLowerCase());
+}
+
+/** True when `lower` starts with `phrase` at a word boundary. */
+function startsWithPhrase(lower: string, phrase: string): boolean {
+  if (!lower.startsWith(phrase)) {
+    return false;
+  }
+
+  const next = lower.charAt(phrase.length);
+
+  return next === '' || !/[\p{L}\p{N}]/u.test(next);
+}
+
+function startsWithAny(value: string, phrases: readonly string[]): boolean {
+  const lower = lowerOf(value);
+
+  return phrases.some((phrase) => startsWithPhrase(lower, phrase));
+}
+
+function stripEmoji(value: string): string {
+  return value.replace(EMOJI, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Paired `**…**` / `__…__` only: a single `*` is crochet's repeat marker. */
+function stripPairedMarkup(value: string): string {
+  return value.replace(BOLD_PAIR, '$1').replace(UNDERSCORE_PAIR, '$1');
+}
+
+function withoutTrailingColon(value: string): string {
+  return value.endsWith(':') ? value.slice(0, -1).trim() : value.trim();
+}
+
+function wordCount(value: string): number {
+  return value === '' ? 0 : value.split(/\s+/).length;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Line classification.                                                     */
+/* ------------------------------------------------------------------------ */
 
 type ListKind = 'none' | 'bullet' | 'number';
 
 interface ClassifiedLine {
-  /** Blank, a horizontal rule, or decoration only (emoji with no words). */
+  /** No letter or digit once markup is stripped (or nothing at all). */
   readonly blank: boolean;
   /** Markup stripped (heading hashes, list marker, paired bold), emoji kept. */
   readonly text: string;
@@ -302,78 +316,27 @@ interface ClassifiedLine {
   readonly afterBlank: boolean;
 }
 
-function normaliseApostrophes(value: string): string {
-  return value.replace(/[‘’]/g, "'");
-}
-
-/** True when `lower` starts with `phrase` at a word boundary. */
-function startsWithPhrase(lower: string, phrase: string): boolean {
-  if (!lower.startsWith(phrase)) {
-    return false;
-  }
-
-  const next = lower.charAt(phrase.length);
-
-  return next === '' || !/[\p{L}\p{N}]/u.test(next);
-}
-
-function startsWithAny(value: string, phrases: readonly string[]): boolean {
-  const lower = normaliseApostrophes(value.toLowerCase());
-
-  return phrases.some((phrase) => startsWithPhrase(lower, phrase));
-}
-
-function stripEmoji(value: string): string {
-  return value.replace(EMOJI, '').replace(/\s+/g, ' ').trim();
-}
-
-/** Paired `**…**` / `__…__` only: a single `*` is crochet's repeat marker. */
-function stripPairedMarkup(value: string): string {
-  return value.replace(BOLD_PAIR, '$1').replace(UNDERSCORE_PAIR, '$1');
-}
-
-/**
- * `value` with every trailing character in `chars` (and the spaces among them)
- * removed. A linear scan: an unanchored `[…]+$` regex is quadratic on a long
- * run that does not end the line (issue #93 verify, B4).
- */
-function trimTrailing(value: string, chars: string): string {
-  let end = value.length;
-  while (end > 0) {
-    const char = value.charAt(end - 1);
-    if (chars.includes(char) || char === ' ') {
-      end -= 1;
-    } else {
-      break;
-    }
-  }
-
-  return value.slice(0, end);
-}
-
-function withoutTrailingColon(value: string): string {
-  if (!value.endsWith(':')) {
-    return value.trim();
-  }
-
-  return trimTrailing(value.slice(0, -1), '').trim();
-}
-
-function wordCount(value: string): number {
-  return value === '' ? 0 : value.split(/\s+/).length;
-}
-
-function lowerOf(value: string): string {
-  return normaliseApostrophes(value.toLowerCase());
+function blankLine(afterBlank: boolean): ClassifiedLine {
+  return {
+    blank: true,
+    text: '',
+    bare: '',
+    list: 'none',
+    listNumber: undefined,
+    markdownHeading: false,
+    boldOnly: false,
+    afterBlank,
+  };
 }
 
 function classify(raw: string, afterBlank: boolean): ClassifiedLine {
   const indented = /^[ \t]/.test(raw);
   let text = raw.trim();
-  if (text === '' || HORIZONTAL_RULE.test(text.replace(/\s+/g, ''))) {
+  if (text === '' || CODE_FENCE.test(text)) {
     return blankLine(afterBlank);
   }
 
+  text = text.replace(BLOCK_QUOTE, '');
   const markdownHeading = MARKDOWN_HEADING.test(text);
   if (markdownHeading) {
     text = text.replace(MARKDOWN_HEADING, '');
@@ -404,41 +367,19 @@ function classify(raw: string, afterBlank: boolean): ClassifiedLine {
   const boldOnly = list !== 'bullet' && BOLD_ONLY.test(text.trim());
   text = stripPairedMarkup(text).trim();
   const bare = stripEmoji(text);
-  if (bare === '') {
+  if (!WORD_CHARACTER.test(bare)) {
     return blankLine(afterBlank);
   }
 
-  return {
-    blank: false,
-    text,
-    bare,
-    list,
-    listNumber,
-    markdownHeading,
-    boldOnly,
-    afterBlank,
-  };
-}
-
-function blankLine(afterBlank: boolean): ClassifiedLine {
-  return {
-    blank: true,
-    text: '',
-    bare: '',
-    list: 'none',
-    listNumber: undefined,
-    markdownHeading: false,
-    boldOnly: false,
-    afterBlank,
-  };
+  return { blank: false, text, bare, list, listNumber, markdownHeading, boldOnly, afterBlank };
 }
 
 function hasRoundLabel(line: ClassifiedLine): boolean {
   return ROUND_LABEL.test(line.bare);
 }
 
-function isChatty(line: ClassifiedLine): boolean {
-  return startsWithAny(line.bare, CHATTY_OPENERS);
+function isRoundOnly(line: ClassifiedLine): boolean {
+  return ROUND_ONLY.test(line.bare);
 }
 
 function startsWithOpener(line: ClassifiedLine): boolean {
@@ -450,8 +391,19 @@ function isStepLike(line: ClassifiedLine): boolean {
   return hasRoundLabel(line) || startsWithOpener(line);
 }
 
-function isPartHeading(bare: string): boolean {
-  return PART_HEADING.test(bare) && wordCount(bare) <= 8 && !TERMINAL_PUNCTUATION.test(bare);
+function isChatty(line: ClassifiedLine): boolean {
+  return startsWithAny(line.bare, CHATTY_OPENERS);
+}
+
+/** An assistant's opener sentence: chatty-led and punctuated (`Sure! Here's…`), so `Good Luck Clover Keychain` is not one. */
+function isOpenerSentence(line: ClassifiedLine): boolean {
+  return line.list === 'none' && isChatty(line) && /[.!?:,]/.test(line.bare);
+}
+
+function isTableLabelWord(cell: string): boolean {
+  const lower = lowerOf(cell);
+
+  return ROUND_TABLE_LABELS.includes(lower) || GLOSSARY_FIRST.includes(lower);
 }
 
 /**
@@ -469,7 +421,8 @@ function isBareHeading(line: ClassifiedLine, flattened: boolean): boolean {
     !bare.includes(':') &&
     !TERMINAL_PUNCTUATION.test(bare) &&
     !/\d/.test(bare.replace(MAKE_GROUP, '')) &&
-    !startsWithOpener(line)
+    !startsWithOpener(line) &&
+    !isTableLabelWord(bare)
   );
 }
 
@@ -477,12 +430,11 @@ function headingText(line: ClassifiedLine): string {
   return withoutTrailingColon(line.bare);
 }
 
-/** How a heading-shaped line earned its shape; a colon lead-in may yield to a part. */
-type HeadingShape = 'none' | 'strong' | 'colon';
+/** How a heading-shaped line earned its shape. A `bare` heading is the weakest. */
+type HeadingShape = 'none' | 'strong' | 'colon' | 'bare';
 
 function headingShape(line: ClassifiedLine, flattened: boolean): HeadingShape {
   if (headingText(line) === '') {
-    // `:` or `🐝:` alone names nothing.
     return 'none';
   }
   if (line.list === 'number') {
@@ -506,7 +458,11 @@ function headingShape(line: ClassifiedLine, flattened: boolean): HeadingShape {
     // `**Fasten off and weave in ends.**` is a sentence, not a part.
     return /[.!?]$/.test(line.bare) ? 'none' : 'strong';
   }
-  if (isPartHeading(line.bare)) {
+  if (isChatty(line)) {
+    // `Here are the parts:` / `Happy crocheting` is the assistant talking.
+    return 'none';
+  }
+  if (PART_HEADING.test(line.bare) && wordCount(line.bare) <= 8 && !TERMINAL_PUNCTUATION.test(line.bare)) {
     return 'strong';
   }
   if (line.bare.endsWith(':') && wordCount(line.bare) <= 5) {
@@ -514,15 +470,30 @@ function headingShape(line: ClassifiedLine, flattened: boolean): HeadingShape {
     return startsWithOpener(line) ? 'none' : 'colon';
   }
 
-  return isBareHeading(line, flattened) ? 'strong' : 'none';
+  return isBareHeading(line, flattened) ? 'bare' : 'none';
 }
 
-function isHeadingShaped(line: ClassifiedLine, flattened: boolean): boolean {
-  return headingShape(line, flattened) !== 'none';
-}
+/**
+ * A notes heading names front or closing matter: `exact` when it is a notes
+ * keyword alone (`Materials`, `What you'll need`, `Finished result`), `led`
+ * when a short heading starts or ends with one (`Yarn tail`, `Crochet
+ * abbreviations`). A part name such as `Tips of the ears (make 2)` is neither.
+ */
+function notesHeadingKind(name: string): 'exact' | 'led' | undefined {
+  const text = lowerOf(stripEmoji(withoutTrailingColon(name)));
+  if (new RegExp(MAKE_GROUP.source, 'i').test(text) || /\bof\b/.test(text)) {
+    return undefined;
+  }
+  if (NOTES_KEYWORDS.some((keyword) => text === keyword || text === `${keyword}s`)) {
+    return 'exact';
+  }
 
-function isFrontMatterHeadingText(text: string): boolean {
-  return startsWithAny(text, FRONT_MATTER_KEYWORDS);
+  const words = wordCount(text);
+  const led =
+    (words <= 4 && startsWithAny(text, NOTES_KEYWORDS)) ||
+    (words <= 3 && NOTES_TAIL_WORDS.some((word) => text.endsWith(` ${word}`)));
+
+  return led ? 'led' : undefined;
 }
 
 /** `Hook: 4 mm`, `**Yarn:** bulky` — a keyword before the colon and a value after. */
@@ -534,44 +505,46 @@ function isFrontMatterLine(line: ClassifiedLine): boolean {
 
   const key = line.bare.slice(0, colon).trim();
 
-  return wordCount(key) <= 4 && startsWithAny(key, FRONT_MATTER_KEYWORDS);
+  return wordCount(key) <= 4 && startsWithAny(key, NOTES_KEYWORDS);
 }
 
-function isGenericHeadingText(text: string): boolean {
-  return GENERIC_STEP_HEADINGS.includes(trimTrailing(lowerOf(text), '!.'));
+interface TitleRead {
+  readonly title: string;
+  /** The `Pattern:` / `Title:` label cut from in front of it. */
+  readonly label: string | undefined;
 }
 
 /**
- * The first non-blank, non-chatty line becomes the title when it reads like
- * one: heading-shaped, or a bare line of eight words or fewer with no terminal
- * `.!?:` — and not front matter, a generic heading, a list item or a step.
+ * The title is the first content line (after any assistant opener sentences)
+ * when it reads like one: a heading, or a short line of eight words or fewer —
+ * never a sentence ending in `.`, `!`, `?` or `:`, a list item, a round, a
+ * step, or front matter.
  */
-function titleFrom(line: ClassifiedLine): string | undefined {
+function titleFrom(line: ClassifiedLine): TitleRead | undefined {
+  const prefix = TITLE_PREFIX.exec(line.bare);
   const bare = stripEmoji(line.bare.replace(TITLE_PREFIX, ''));
-  if (bare === '' || line.list !== 'none' || bare.endsWith(':')) {
+  if (bare === '' || line.list !== 'none' || /[.!?:]$/.test(bare)) {
     return undefined;
   }
 
   const candidate: ClassifiedLine = { ...line, bare, afterBlank: true };
   if (
     isStepLike(candidate) ||
-    isFrontMatterHeadingText(bare) ||
-    isFrontMatterLine(candidate) ||
-    isGenericHeadingText(bare)
+    isRoundOnly(candidate) ||
+    notesHeadingKind(bare) !== undefined ||
+    isFrontMatterLine(candidate)
   ) {
     return undefined;
   }
+  if (headingShape(candidate, false) === 'none' && wordCount(bare) > 8) {
+    return undefined;
+  }
 
-  const shortLine = wordCount(bare) <= 8 && !/[.!?:]$/.test(bare);
-
-  return isHeadingShaped(candidate, false) || shortLine ? bare : undefined;
+  return { title: bare, label: prefix === null ? undefined : prefix[0].trim() };
 }
 
-/** A notes line: markup stripped, bullets as `- `, headings as their bare text. */
-function notesLine(line: ClassifiedLine, asHeading: boolean): string {
-  if (asHeading) {
-    return line.bare;
-  }
+/** A notes line: markup stripped, bullets as `- `, a numbered line keeps its number. */
+function notesLine(line: ClassifiedLine): string {
   if (line.list === 'bullet') {
     return `- ${line.text}`;
   }
@@ -582,55 +555,91 @@ function notesLine(line: ClassifiedLine, asHeading: boolean): string {
   return line.text;
 }
 
-/**
- * `text` without its leading pleasantry sentences: `Here's a simple Poké Ball
- * pattern! We'll make it as one ball.` keeps `We'll make it as one ball.`.
- * Linear: an index walks the line and nothing is re-sliced per sentence.
- */
-function withoutLeadingChattySentences(text: string): string {
-  let start = 0;
-  while (start < text.length) {
-    const window = stripEmoji(text.slice(start, start + 48));
-    if (window === '' || !startsWithAny(window, CHATTY_OPENERS)) {
-      break;
-    }
+/* ------------------------------------------------------------------------ */
+/* Pass 1: citations.                                                       */
+/* ------------------------------------------------------------------------ */
 
-    let end = -1;
-    for (let index = start; index < text.length; index += 1) {
-      const char = text.charAt(index);
-      if ((char === '.' || char === '!' || char === '?') && /\s|^$/.test(text.charAt(index + 1))) {
-        end = index + 1;
-        break;
-      }
-    }
-    if (end === -1) {
-      return '';
-    }
-    start = end;
-    while (start < text.length && /\s/.test(text.charAt(start))) {
-      start += 1;
-    }
+interface CitationCut {
+  /** The whole line is a citation and is dropped. */
+  readonly whole: boolean;
+  /** The line with the citation cut off (unused when `whole`). */
+  readonly kept: string;
+  /** The text cut off. */
+  readonly removed: string;
+}
+
+/** Real text, as opposed to a page title: a round, a stitch verb, or a sentence. */
+function readsAsInstruction(label: ClassifiedLine): boolean {
+  return isStepLike(label) || /[.!?](?:\s|$)/.test(label.bare);
+}
+
+/**
+ * A chat app's citation at the end of a line: `<label> (<url>)` where the url,
+ * with no space in it, is on the app's image host or carries its source marker.
+ * The label is read with list markup and bold stripped (`    1    Rnd 1: …`,
+ * `**Rnd 4:** …`). A label word naming the link's own host goes with the link.
+ *
+ * - The **whole line** is dropped when what is left of the label is empty, a
+ *   bare domain (`ballwool.com`), an image card's title, or a source link's page
+ *   title (`Pattern | Site`) — and is not a round, a stitch-verb line or a
+ *   sentence.
+ * - Otherwise only the link is cut and the text is kept: `Sew the ears on as
+ *   shown here (…utm_source=chatgpt.com)` keeps `Sew the ears on as shown here`.
+ */
+function citationOf(line: string): CitationCut | undefined {
+  const trimmed = line.trimEnd();
+  if (!trimmed.endsWith(')')) {
+    return undefined;
   }
 
-  const rest = text.slice(start);
+  const spaced = trimmed.lastIndexOf(' (http');
+  const open = spaced >= 0 ? spaced + 1 : trimmed.trimStart().startsWith('(http') ? trimmed.indexOf('(http') : -1;
+  if (open < 0) {
+    return undefined;
+  }
 
-  return stripEmoji(rest) === '' ? '' : rest;
+  const url = trimmed.slice(open + 1, -1);
+  if (/\s/.test(url)) {
+    return undefined;
+  }
+
+  const host = url.replace(/^https?:\/\//i, '').split(/[/?#]/)[0]?.toLowerCase() ?? '';
+  const image = host === CITATION_IMAGE_HOST;
+  if (!image && !url.includes(CITATION_SOURCE_MARKER)) {
+    return undefined;
+  }
+
+  let kept = trimmed.slice(0, open).trimEnd();
+  let removed = trimmed.slice(open);
+  const hostName = host.replace(/^www\./, '');
+  if (kept.toLowerCase().endsWith(hostName) && /(?:^|\s)$/.test(kept.slice(0, kept.length - hostName.length))) {
+    removed = `${kept.slice(kept.length - hostName.length)} ${removed}`;
+    kept = kept.slice(0, kept.length - hostName.length).trimEnd();
+  }
+
+  const label = classify(kept, false);
+  const pageTitle = image || TITLE_SEPARATOR.test(label.bare);
+  const whole =
+    label.blank || BARE_DOMAIN.test(label.bare) || (pageTitle && !readsAsInstruction(label));
+
+  return { whole, kept, removed: removed.trim() };
 }
 
 /* ------------------------------------------------------------------------ */
-/* Pre-pass: citations, flattened tables and markdown tables.               */
+/* Pass 2: segment tables.                                                  */
 /* ------------------------------------------------------------------------ */
 
-type Item =
-  | { readonly kind: 'line'; readonly raw: string }
-  /** Text the pre-pass drops: a citation, its image count, a table header cell. */
-  | { readonly kind: 'drop' }
-  /** One round-table row composed into one step. */
-  | { readonly kind: 'row'; readonly text: string }
+type Unit =
+  | { readonly kind: 'line'; readonly at: number; readonly raw: string }
+  | { readonly kind: 'drop'; readonly at: number; readonly reason: PastedLineDropReason }
+  /** One table row composed into one step. */
+  | { readonly kind: 'row'; readonly lines: readonly number[]; readonly text: string }
+  /** One table cell kept as its own step (a row that did not fit). */
+  | { readonly kind: 'cell'; readonly at: number; readonly text: string }
   /** One abbreviation-table row, bound for the notes. */
-  | { readonly kind: 'glossary'; readonly text: string }
-  /** The header of an abbreviation table (dropped, but a heading before it reads it). */
-  | { readonly kind: 'glossary-header' };
+  | { readonly kind: 'glossary'; readonly lines: readonly number[]; readonly text: string }
+  /** An abbreviation table's header cells (dropped; a heading before it is notes). */
+  | { readonly kind: 'glossary-header'; readonly lines: readonly number[] };
 
 interface RowNumber {
   readonly start: number;
@@ -639,9 +648,9 @@ interface RowNumber {
   readonly labelled: boolean;
 }
 
-function rowNumberOf(cell: string): RowNumber | undefined {
-  const match = ROW_NUMBER.exec(cell);
-  if (match === null) {
+function rowNumberOf(cell: string | null): RowNumber | undefined {
+  const match = cell === null ? null : ROW_NUMBER.exec(cell);
+  if (match === null || cell === null) {
     return undefined;
   }
 
@@ -675,26 +684,29 @@ function columnRoles(header: readonly string[]): ColumnRole[] {
   return roles;
 }
 
-function isHeaderCell(cell: string): boolean {
+function isHeaderCell(cell: string | null): cell is string {
   return (
+    cell !== null &&
     cell !== '' &&
     cell.length <= 32 &&
     wordCount(cell) <= 4 &&
     !/\d/.test(cell) &&
-    !/[.!?,;:]$/.test(cell)
+    TABLE_HEADER_WORD.test(cell)
   );
 }
 
-/** Does `cell` fit a column of this role? A flattened cell is never blank. */
+/** Does a present, non-blank `cell` fit a column of this role? */
 function fitsColumn(role: ColumnRole | undefined, cell: string): boolean {
-  if (role === undefined || cell === '') {
-    return false;
-  }
   if (role === 'count') {
     return COUNT_CELL.test(cell) || EMPTY_CELL.test(cell);
   }
 
-  return rowNumberOf(cell) === undefined;
+  return role !== undefined && rowNumberOf(cell) === undefined && !isTableLabelWord(cell);
+}
+
+/** A table cell that reads as an instruction: a stitch verb or abbreviation first. */
+function isInstructionCell(cell: string | null): boolean {
+  return cell !== null && startsWithAny(cell.replace(/^[(*\s]+/, ''), STEP_OPENERS);
 }
 
 function composeRowLabel(headerLabel: string, cell: string, number: RowNumber): string {
@@ -702,7 +714,9 @@ function composeRowLabel(headerLabel: string, cell: string, number: RowNumber): 
     return cell;
   }
 
-  return headerLabel.length === 1 ? `${headerLabel}${cell}` : `${headerLabel} ${cell}`;
+  const word = headerLabel.replace(/\s*#$/, '');
+
+  return word.length === 1 ? `${word}${cell}` : `${word} ${cell}`;
 }
 
 /**
@@ -746,10 +760,7 @@ function composeRow(
   return step;
 }
 
-/**
- * A row that does not fill the header's columns: every cell kept, joined with
- * ` | ` so the review shows the misfit instead of a silently misaligned step.
- */
+/** A pipe-table row that does not fit its header: every cell kept, joined with ` | `. */
 function composeRaggedRow(header: readonly string[], cells: readonly string[]): string {
   const first = cells[0] ?? '';
   const number = rowNumberOf(first);
@@ -758,133 +769,380 @@ function composeRaggedRow(header: readonly string[], cells: readonly string[]): 
   return [label, ...cells.slice(1)].filter((cell) => cell !== '').join(' | ');
 }
 
-interface ScannedTable {
-  /** Index of the first line after the table. */
-  readonly next: number;
-  readonly items: readonly Item[];
+/**
+ * Rows read in sequence from a table position, and how the run of them ends:
+ * `full` at the end of the text or a blank line; `text` at a line that is not a
+ * number (the table is over); `cut` on a last row cut short by either; `break`
+ * on a number that does not continue the rows — a cell the reading cannot
+ * explain.
+ */
+interface Chain {
+  readonly rows: number;
+  readonly ending: 'full' | 'text' | 'cut' | 'break';
+}
+
+interface Cells {
+  /** The trimmed text of line `index`; `null` past the end or on a citation line. */
+  at(index: number): string | null;
+  readonly count: number;
+}
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: to - from }, (_unused, offset) => from + offset);
+}
+
+/** A table cell kept as its own step, or dropped when it holds no letter or digit. */
+function keptCell(at: number, cell: string): Unit {
+  return WORD_CHARACTER.test(cell)
+    ? { kind: 'cell', at, text: cell }
+    : { kind: 'drop', at, reason: 'markup-only' };
 }
 
 /**
  * A flattened round table: a label header cell (`Round`), one to five more
- * header cells, then rows of that many cells, the first a round number or
- * range. Rows continue while the next line is the next round in sequence.
+ * header cells from a closed vocabulary, then rows of exactly that many cells.
+ *
+ * **Rows are composed by strict chunking only.** A chunk is accepted when its
+ * first cell is the next round in sequence (a range counts as its last round),
+ * every cell is present and non-blank, and every cell fits its column (a count
+ * column holds a count; no other column holds a round number). An accepted chunk
+ * is confirmed by what follows it: the next chunk, a blank line or the end. The
+ * last, unconfirmed chunk is composed only through its last count column — a
+ * free-text column after it might be the next line — and not at all when one of
+ * its cells could be the next round's number.
+ *
+ * A row that fails is **irregular**: its round number becomes a step of its own
+ * (`Round 3`) and each of its cells another, verbatim, until a chunk fits again.
+ * No cell is ever looked ahead for, borrowed, or attached to another round. A
+ * gap or repeat in the numbering ends the table; the lines after it are
+ * ordinary lines.
  */
-function scanFlattenedRoundTable(cells: readonly string[], at: number): ScannedTable | undefined {
-  if (!ROUND_TABLE_LABELS.includes(lowerOf(cells[at] ?? ''))) {
+function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number | undefined {
+  const label = cells.at(at);
+  if (label === null || !ROUND_TABLE_LABELS.includes(lowerOf(label))) {
     return undefined;
   }
 
-  const header = [cells[at] ?? ''];
+  const header = [label];
   let index = at + 1;
-  while (
-    index < cells.length &&
-    header.length < MAX_TABLE_COLUMNS &&
-    rowNumberOf(cells[index] ?? '') === undefined &&
-    isHeaderCell(cells[index] ?? '')
-  ) {
-    header.push(cells[index] ?? '');
+  for (let cell = cells.at(index); header.length < MAX_TABLE_COLUMNS && isHeaderCell(cell); cell = cells.at(index)) {
+    header.push(cell);
     index += 1;
   }
-  if (header.length < 2 || rowNumberOf(cells[index] ?? '') === undefined) {
+  if (header.length < 2) {
     return undefined;
+  }
+
+  const firstRowAt = index;
+  while (
+    index - firstRowAt < MAX_LINES_BEFORE_FIRST_ROW &&
+    cells.at(index) !== null &&
+    rowNumberOf(cells.at(index)) === undefined
+  ) {
+    index += 1;
+  }
+  if (rowNumberOf(cells.at(index)) === undefined) {
+    return undefined;
+  }
+
+  for (const line of range(at, firstRowAt)) {
+    out.push({ kind: 'drop', at: line, reason: 'table-header-cell' });
+  }
+  for (const line of range(firstRowAt, index)) {
+    const cell = cells.at(line) ?? '';
+    out.push(cell === '' ? { kind: 'line', at: line, raw: '' } : keptCell(line, cell));
   }
 
   const roles = columnRoles(header);
   const width = header.length;
+  const chains = new Map<number, Chain>();
+  const instructionColumn = Math.max(1, roles.indexOf('instruction'));
 
-  /** A whole row of cells that fit their columns starts at `start`. */
-  function fullRowAt(start: number): boolean {
-    for (let column = 1; column < width; column += 1) {
-      if (!fitsColumn(roles[column], cells[start + column] ?? '')) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  const items: Item[] = header.map(() => ({ kind: 'drop' }) as const);
-  let previousEnd: number | undefined;
-  let rows = 0;
-  while (index < cells.length) {
-    const number = rowNumberOf(cells[index] ?? '');
-    if (number === undefined || (previousEnd !== undefined && number.start !== previousEnd + 1)) {
-      break;
-    }
-
-    const row = [cells[index] ?? ''];
-    for (let column = 1; column < width; column += 1) {
-      const at = index + column;
-      const cell = cells[at] ?? '';
-      if (!fitsColumn(roles[column], cell)) {
-        break;
-      }
-      const next = rowNumberOf(cell);
-      if (next !== undefined && next.start === number.end + 1 && fullRowAt(at)) {
-        // The count cell is missing and this is the next round: stop here.
-        break;
-      }
-      row.push(cell);
-    }
-    if (rows === 0 && row.length < 2) {
+  /** The round number of a chunk that fits at `start`, continuing `expected`. */
+  function chunkAt(start: number, expected: number | undefined): RowNumber | undefined {
+    const number = rowNumberOf(cells.at(start));
+    if (number === undefined || (expected !== undefined && number.start !== expected)) {
       return undefined;
     }
-
-    items.push({
-      kind: 'row',
-      text: row.length === width ? composeRow(header, roles, row, number) : composeRaggedRow(header, row),
-    });
-    for (let extra = 1; extra < row.length; extra += 1) {
-      items.push({ kind: 'drop' });
+    for (let column = 1; column < width; column += 1) {
+      const cell = cells.at(start + column);
+      if (cell === null || cell === '' || !fitsColumn(roles[column], cell)) {
+        return undefined;
+      }
     }
-    rows += 1;
-    index += row.length;
-    previousEnd = number.end;
+
+    return number;
   }
 
-  return { next: index, items };
+  /**
+   * The row at `start` could be a table's last row with a cell missing: its
+   * number and instruction fit, then the text ends, a blank line comes, or a
+   * cell that does not fit its column (the line after the table).
+   */
+  function isCutShort(start: number): boolean {
+    if (rowNumberOf(cells.at(start)) === undefined) {
+      return false;
+    }
+    for (let column = 1; column < width; column += 1) {
+      const cell = cells.at(start + column);
+      if (start + column >= cells.count || cell === null || cell === '' || !fitsColumn(roles[column], cell)) {
+        return column >= 2;
+      }
+    }
+
+    return false;
+  }
+
+  /** How a run of rows ends at `at`, the cell where the next row would start. */
+  function endingAt(at: number, expected: number): Chain['ending'] | undefined {
+    if (at >= cells.count || cells.at(at) === '') {
+      return 'full';
+    }
+    const number = rowNumberOf(cells.at(at));
+    if (number === undefined) {
+      return 'text';
+    }
+
+    return number.start === expected ? undefined : 'break';
+  }
+
+  /**
+   * The rows that read in sequence from a row number at `start`, and how the
+   * run ends. Memoised, so every line is read into a chain once (linear).
+   */
+  function chainFrom(start: number): Chain {
+    const path: number[] = [];
+    let at = start;
+    let tail: Chain | undefined;
+    while (tail === undefined) {
+      const known = chains.get(at);
+      const number = known === undefined ? chunkAt(at, undefined) : undefined;
+      if (known !== undefined) {
+        tail = known;
+      } else if (number === undefined) {
+        tail = { rows: 0, ending: isCutShort(at) ? 'cut' : 'break' };
+        chains.set(at, tail);
+      } else {
+        path.push(at);
+        const ending = endingAt(at + width, number.end + 1);
+        if (ending === undefined) {
+          at += width;
+        } else {
+          tail = { rows: 0, ending };
+        }
+      }
+    }
+    let chain = tail;
+    for (let step = path.length - 1; step >= 0; step -= 1) {
+      chain = { rows: chain.rows + 1, ending: chain.ending };
+      chains.set(path[step] ?? -1, chain);
+    }
+
+    return chains.get(start) ?? tail;
+  }
+
+  /**
+   * A fitting chunk is trusted unless one of its cells could be the next
+   * round's number (round 3's count `4` before round 4) — a rival reading in
+   * which this row is short. Then it is trusted only when the rows as written
+   * run to the end of the text, or when the rival reading meets a number it
+   * cannot explain while the rows as written do not, or run on for longer.
+   * Where both readings explain every cell and the rival's row reads as an
+   * instruction (round 3 `Stuff firmly` / `4` / `Dec around and fasten off` at
+   * the end of a table), nothing is composed.
+   */
+  function isTrusted(start: number, number: RowNumber): boolean {
+    let rivalRows = -1;
+    let rivalExplainsAll = false;
+    for (let column = 1; column < width; column += 1) {
+      if (rowNumberOf(cells.at(start + column))?.start === number.end + 1) {
+        const chain = chainFrom(start + column);
+        rivalRows = Math.max(rivalRows, chain.rows);
+        // The rival is only as plausible as its own instruction cell reads.
+        rivalExplainsAll ||= chain.ending !== 'break' && isInstructionCell(cells.at(start + column + instructionColumn));
+      }
+    }
+    if (rivalRows < 0) {
+      return true;
+    }
+
+    const ending = endingAt(start + width, number.end + 1);
+    const after = ending === undefined ? chainFrom(start + width) : { rows: 0, ending };
+    if (after.ending === 'full') {
+      return true;
+    }
+
+    return !rivalExplainsAll && (after.ending === 'text' || after.rows > rivalRows);
+  }
+
+  function pushRow(start: number, columns: number, number: RowNumber) {
+    const row = range(start, start + columns).map((line) => cells.at(line) ?? '');
+    out.push({
+      kind: 'row',
+      lines: range(start, start + columns),
+      text: composeRow(header.slice(0, columns), roles.slice(0, columns), row, number),
+    });
+  }
+
+  let expected: number | undefined;
+  while (index < cells.count) {
+    while (cells.at(index) === '') {
+      // Blank lines between rows (a clipboard that spaces them) are not cells.
+      out.push({ kind: 'line', at: index, raw: '' });
+      index += 1;
+    }
+
+    const number = chunkAt(index, expected);
+    if (number !== undefined && isTrusted(index, number)) {
+      const next = index + width;
+      if (chunkAt(next, number.end + 1) !== undefined) {
+        pushRow(index, width, number);
+        expected = number.end + 1;
+        index = next;
+        continue;
+      }
+
+      // The table's last row: composed through its last count column only.
+      let columns = width;
+      while (columns > 2 && roles[columns - 1] !== 'count') {
+        columns -= 1;
+      }
+      pushRow(index, columns, number);
+      if (columns < width) {
+        // The free-text cells after the count are left to be read as lines.
+        return index + columns;
+      }
+      expected = number.end + 1;
+      index = next;
+      continue;
+    }
+
+    // Irregular: the round number alone, then the rest of the table verbatim.
+    const irregular = rowNumberOf(cells.at(index));
+    if (irregular === undefined || (expected !== undefined && irregular.start !== expected)) {
+      break;
+    }
+    out.push({
+      kind: 'cell',
+      at: index,
+      text: composeRowLabel(header[0] ?? '', cells.at(index) ?? '', irregular),
+    });
+
+    return keepRemainderVerbatim(cells, index + 1, width, out);
+  }
+
+  return index;
 }
 
-function isGlossaryAbbreviation(cell: string): boolean {
-  return cell !== '' && cell.length <= 10 && !cell.includes(':') && !/[.!?]$/.test(cell);
+/**
+ * The rest of a table after an irregular row: every cell is its own step,
+ * verbatim, with no label and no composition, so none can land on another
+ * round. The table is taken to go on while a number (a round or a count) is
+ * still within one row's width ahead — a blank line too, which may be an empty
+ * cell; it ends at a new table, or a row's width of lines with no number.
+ */
+function keepRemainderVerbatim(cells: Cells, from: number, width: number, out: Unit[]): number {
+  let index = from;
+  /** The nearest line at or after `index` holding a bare number; found once per line. */
+  let numberAt = -1;
+  while (index < cells.count) {
+    const cell = cells.at(index);
+    if (cell === null || isTableLabelWord(cell)) {
+      break;
+    }
+    if (numberAt < index) {
+      numberAt = index;
+      while (numberAt < index + width && rowNumberOf(cells.at(numberAt)) === undefined) {
+        numberAt += 1;
+      }
+    }
+    if (numberAt >= index + width) {
+      break;
+    }
+    out.push(cell === '' ? { kind: 'line', at: index, raw: '' } : keptCell(index, cell));
+    index += 1;
+  }
+
+  return index;
 }
 
-function isGlossaryMeaning(cell: string): boolean {
-  const lower = lowerOf(cell);
+/** A line written as list markup or a heading: never an abbreviation-table cell. */
+function isMarkedLine(raw: string): boolean {
+  const text = raw.trim();
 
   return (
-    cell !== '' &&
-    !ROUND_LABEL.test(cell) &&
-    !ROUND_TABLE_LABELS.includes(lower) &&
-    !GLOSSARY_FIRST.includes(lower)
+    MARKDOWN_HEADING.test(text) ||
+    BULLET.test(text) ||
+    LIST_NUMBER.test(text) ||
+    (/^[ \t]/.test(raw) && SPACED_LIST_NUMBER.test(text)) ||
+    text.startsWith('**') ||
+    text.startsWith('__')
   );
 }
 
-/** A flattened abbreviation table: `Abbreviation` / `Meaning`, then pairs. */
-function scanFlattenedGlossary(cells: readonly string[], at: number): ScannedTable | undefined {
+/**
+ * An abbreviation-table key: short, no colon or sentence end, and written like
+ * an abbreviation — all capitals (`MR`, `SL ST`), all lower case (`sc2tog`), or
+ * a common one in mixed case (`Ch`, `Inc`). `Head` and `Body` are not.
+ */
+function isAbbreviationKey(cell: string | null, raw: string): boolean {
+  if (cell === null || cell === '' || cell.length > 12 || wordCount(cell) > 3 || isMarkedLine(raw)) {
+    return false;
+  }
+  if (cell.includes(':') || /[.!?]$/.test(cell) || !/\p{L}/u.test(cell)) {
+    return false;
+  }
+
+  const allCapitals = !/\p{Ll}/u.test(cell);
+  const allLower = !/\p{Lu}/u.test(cell) && cell.length <= 8;
+
+  return allCapitals || allLower || ABBREVIATIONS.includes(lowerOf(cell));
+}
+
+function isGlossaryMeaning(cell: string | null, raw: string): boolean {
+  return (
+    cell !== null &&
+    cell !== '' &&
+    !isMarkedLine(raw) &&
+    !ROUND_LABEL.test(cell) &&
+    !ROUND_TABLE_LABELS.includes(lowerOf(cell)) &&
+    !GLOSSARY_FIRST.includes(lowerOf(cell))
+  );
+}
+
+/**
+ * A flattened abbreviation table: `Abbreviation` / `Meaning`, then pairs. It has
+ * a hard end: the first key that is not written like an abbreviation, a list
+ * item or heading, a blank line, or a meaning that is a round.
+ */
+function scanFlattenedGlossary(cells: Cells, lines: readonly string[], at: number, out: Unit[]): number | undefined {
   if (
-    !GLOSSARY_FIRST.includes(lowerOf(cells[at] ?? '')) ||
-    !GLOSSARY_SECOND.includes(lowerOf(cells[at + 1] ?? ''))
+    !GLOSSARY_FIRST.includes(lowerOf(cells.at(at) ?? '')) ||
+    !GLOSSARY_SECOND.includes(lowerOf(cells.at(at + 1) ?? ''))
   ) {
     return undefined;
   }
 
-  const items: Item[] = [{ kind: 'glossary-header' }, { kind: 'drop' }];
   let index = at + 2;
+  const rows: Unit[] = [];
   while (
-    isGlossaryAbbreviation(cells[index] ?? '') &&
-    isGlossaryMeaning(cells[index + 1] ?? '')
+    isAbbreviationKey(cells.at(index), lines[index] ?? '') &&
+    isGlossaryMeaning(cells.at(index + 1), lines[index + 1] ?? '')
   ) {
-    items.push({ kind: 'glossary', text: `${cells[index] ?? ''} — ${cells[index + 1] ?? ''}` });
-    items.push({ kind: 'drop' });
+    rows.push({ kind: 'glossary', lines: [index, index + 1], text: `${cells.at(index) ?? ''} — ${cells.at(index + 1) ?? ''}` });
     index += 2;
   }
+  if (rows.length === 0) {
+    return undefined;
+  }
 
-  return items.length > 2 ? { next: index, items } : undefined;
+  out.push({ kind: 'glossary-header', lines: [at, at + 1] }, ...rows);
+
+  return index;
 }
 
-function isPipeRow(cell: string): boolean {
-  return cell.length >= 3 && cell.startsWith('|') && cell.endsWith('|');
+function isPipeRow(cell: string | null): cell is string {
+  return cell !== null && cell.length >= 3 && cell.startsWith('|') && cell.endsWith('|');
 }
 
 function pipeCells(cell: string): string[] {
@@ -894,19 +1152,20 @@ function pipeCells(cell: string): string[] {
     .map((part) => stripPairedMarkup(part.trim()));
 }
 
-function isPipeSeparator(cell: string): boolean {
+function isPipeSeparator(cell: string | null): boolean {
   return isPipeRow(cell) && pipeCells(cell).every((part) => /^:?-+:?$/.test(part));
 }
 
 /**
  * A markdown table (`| Round | Instructions | Stitches |`, a `|---|` rule, then
- * `| 1 | 6 sc in MR | 6 |` rows): a round table's rows become steps by the same
- * composition as a flattened one; an abbreviation table's rows go to notes.
- * Any other table is left as written.
+ * `| 1 | 6 sc in MR | 6 |` rows): one line per row, so a row can never borrow
+ * another's cell. A round table's rows become steps by the same composition as a
+ * flattened one (a row that does not fit keeps every cell, joined by ` | `); an
+ * abbreviation table's rows go to notes. Any other table is left as written.
  */
-function scanMarkdownTable(cells: readonly string[], at: number): ScannedTable | undefined {
-  const first = cells[at] ?? '';
-  if (!isPipeRow(first) || !isPipeSeparator(cells[at + 1] ?? '')) {
+function scanMarkdownTable(cells: Cells, at: number, out: Unit[]): number | undefined {
+  const first = cells.at(at);
+  if (!isPipeRow(first) || !isPipeSeparator(cells.at(at + 1))) {
     return undefined;
   }
 
@@ -921,57 +1180,28 @@ function scanMarkdownTable(cells: readonly string[], at: number): ScannedTable |
   }
 
   const roles = columnRoles(header);
-  const items: Item[] = [glossary ? { kind: 'glossary-header' } : { kind: 'drop' }, { kind: 'drop' }];
+  out.push(
+    glossary ? { kind: 'glossary-header', lines: [at] } : { kind: 'drop', at, reason: 'table-header-cell' },
+    { kind: 'drop', at: at + 1, reason: 'markup-only' },
+  );
   let index = at + 2;
-  while (index < cells.length && isPipeRow(cells[index] ?? '')) {
-    const row = pipeCells(cells[index] ?? '');
+  for (let cell = cells.at(index); isPipeRow(cell); cell = cells.at(index)) {
+    const row = pipeCells(cell);
     if (glossary) {
-      items.push({ kind: 'glossary', text: row.filter((cell) => cell !== '').join(' — ') });
+      out.push({ kind: 'glossary', lines: [index], text: row.filter((part) => part !== '').join(' — ') });
     } else {
       const number = rowNumberOf(row[0] ?? '');
       const fits =
         number !== undefined &&
         row.length === header.length &&
-        row.every((cell, column) => column === 0 || cell === '' || fitsColumn(roles[column], cell));
-      items.push({
-        kind: 'row',
-        text:
-          fits && number !== undefined
-            ? composeRow(header, roles, row, number)
-            : composeRaggedRow(header, row),
-      });
+        row.every((part, column) => column === 0 || part === '' || fitsColumn(roles[column], part));
+      const text = fits && number !== undefined ? composeRow(header, roles, row, number) : composeRaggedRow(header, row);
+      out.push(WORD_CHARACTER.test(text) ? { kind: 'cell', at: index, text } : { kind: 'drop', at: index, reason: 'markup-only' });
     }
     index += 1;
   }
 
-  return { next: index, items };
-}
-
-/**
- * A chat app's citation line: `<label> (<url>)` filling the whole line, where
- * the url is the app's own image host or carries its source marker. A line with
- * a round label, or a sentence break inside its label, is never one: that is
- * pattern text with a link on it, and it is kept.
- */
-function isCitationNoise(cell: string): boolean {
-  if (!cell.endsWith(')')) {
-    return false;
-  }
-
-  const open = cell.lastIndexOf(' (http');
-  if (open <= 0) {
-    return false;
-  }
-
-  const url = cell.slice(open + 2, -1);
-  const label = cell.slice(0, open);
-  if (/\s/.test(url) || ROUND_LABEL.test(label) || /[.!?]\s/.test(label)) {
-    return false;
-  }
-
-  const host = url.replace(/^https?:\/\//i, '').split(/[/?#]/)[0]?.toLowerCase() ?? '';
-
-  return host === CITATION_IMAGE_HOST || url.includes(CITATION_SOURCE_MARKER);
+  return index;
 }
 
 /** Signals of the flattened select-and-copy shape on one raw line. */
@@ -980,474 +1210,460 @@ function isFlattenedListLine(raw: string): boolean {
 }
 
 interface Segmented {
-  readonly items: readonly Item[];
+  readonly units: readonly Unit[];
   readonly flattened: boolean;
 }
 
-function segment(lines: readonly string[]): Segmented {
-  const cells = lines.map((line) => line.trim());
-  const items: Item[] = [];
+function segment(lines: readonly string[], cuts: readonly (CitationCut | undefined)[]): Segmented {
+  const trimmed = lines.map((line, index) => {
+    const cut = cuts[index];
+    if (cut?.whole === true) {
+      return null;
+    }
+
+    return (cut === undefined ? line : cut.kept).trim();
+  });
+  const cells: Cells = {
+    at: (index) => (index < 0 || index >= trimmed.length ? null : (trimmed[index] ?? null)),
+    count: lines.length,
+  };
+  const units: Unit[] = [];
   let flattened = false;
   let afterCitation = false;
   let index = 0;
   while (index < lines.length) {
-    const cell = cells[index] ?? '';
+    const cell = cells.at(index);
 
-    if (isCitationNoise(cell)) {
+    if (cell === null) {
       flattened = true;
       afterCitation = true;
-      items.push({ kind: 'drop' });
+      units.push({ kind: 'drop', at: index, reason: 'citation-link' });
       index += 1;
       continue;
     }
     if (cell === '') {
-      items.push({ kind: 'line', raw: '' });
+      units.push({ kind: 'line', at: index, raw: '' });
       index += 1;
       continue;
     }
     if (afterCitation && /^\d{1,3}$/.test(cell)) {
       // The image count a chat app prints after its citation thumbnails.
       afterCitation = false;
-      items.push({ kind: 'drop' });
+      units.push({ kind: 'drop', at: index, reason: 'citation-link' });
       index += 1;
       continue;
     }
     afterCitation = false;
 
-    const markdownTable = scanMarkdownTable(cells, index);
+    const markdownTable = scanMarkdownTable(cells, index, units);
     if (markdownTable !== undefined) {
-      items.push(...markdownTable.items);
-      index = markdownTable.next;
+      index = markdownTable;
       continue;
     }
 
-    const table = scanFlattenedRoundTable(cells, index) ?? scanFlattenedGlossary(cells, index);
+    const table = scanFlattenedRoundTable(cells, index, units) ?? scanFlattenedGlossary(cells, lines, index, units);
     if (table !== undefined) {
       flattened = true;
-      items.push(...table.items);
-      index = table.next;
+      index = table;
       continue;
     }
 
     if (isFlattenedListLine(lines[index] ?? '')) {
       flattened = true;
     }
-    items.push({ kind: 'line', raw: lines[index] ?? '' });
+    units.push({ kind: 'line', at: index, raw: cuts[index]?.kept ?? lines[index] ?? '' });
     index += 1;
   }
 
-  return { items, flattened };
+  return { units, flattened };
 }
 
 /* ------------------------------------------------------------------------ */
-/* Main pass.                                                               */
+/* Passes 3–5: classify, place, assemble.                                   */
 /* ------------------------------------------------------------------------ */
 
-interface NotesEntry {
+type Target = 'title' | 'notes' | 'heading' | 'step';
+
+interface Placement {
+  target: Target;
+  /** The step text, the section name, the title or the notes line. */
   readonly text: string;
+  /** What a heading reads as when it ends up in the notes (no step under it). */
+  readonly notesText: string;
+  readonly lines: readonly number[];
+  /** A blank line came before it (spacing in the notes). */
+  readonly afterBlank: boolean;
+  /** A list item (consecutive list items stay a tight list in the notes). */
   readonly list: boolean;
+  /** A notes heading: it closes a heading still waiting for its first step. */
+  readonly closesHeading: boolean;
 }
 
-type PendingEntry =
-  | { readonly kind: 'prose'; readonly text: string }
-  | { readonly kind: 'notes'; readonly text: string; readonly list: boolean }
-  | { readonly kind: 'blank' };
-
-interface OpenSection {
-  readonly name: string | undefined;
-  readonly steps: string[];
-  /** Per step: dropped if it is a trailing pleasantry after the last real step. */
-  readonly chatty: boolean[];
-  /** A named section's prose before its first step, held until a step or the next heading. */
-  pending: PendingEntry[];
+function linesOf(unit: Unit): readonly number[] {
+  return 'lines' in unit ? unit.lines : [unit.at];
 }
-
-function composeNotes(entries: readonly NotesEntry[]): string | undefined {
-  const collapsed: string[] = [];
-  for (const { text } of entries) {
-    if (text === '' && (collapsed.length === 0 || collapsed[collapsed.length - 1] === '')) {
-      continue;
-    }
-    collapsed.push(text);
-  }
-  while (collapsed[collapsed.length - 1] === '') {
-    collapsed.pop();
-  }
-
-  const notes = collapsed.join('\n').trim();
-
-  return notes === '' ? undefined : notes;
-}
-
-type Block = 'none' | 'front' | 'closing';
 
 /**
- * Turns one pasted block into a reviewable draft, or an actionable reason code.
- * Copy for each reason lives in presentation, and no reason carries any of the
- * maker's own text (NFR-12).
+ * Turns one pasted block into a reviewable draft, or an actionable reason code,
+ * with the disposition of every input line. Copy for each reason lives in
+ * presentation, and no reason carries any of the maker's own text (NFR-12).
  */
-export function parsePastedPattern(raw: string): ParsePastedPatternResult {
+export function explainPastedPattern(raw: string): PastedPatternExplanation {
   if (raw.length > MAX_PASTE_CHARACTERS) {
     // Checked first, so an oversized blob is never scanned at all.
-    return { ok: false, reason: 'too-long' };
+    return { result: { ok: false, reason: 'too-long' }, lines: [] };
   }
   if (raw.trim() === '') {
-    return { ok: false, reason: 'empty' };
+    return { result: { ok: false, reason: 'empty' }, lines: [] };
   }
 
   const lines = raw.replace(/\r\n?/g, '\n').replace(WIDE_SPACES, ' ').split('\n');
-  const { items, flattened } = segment(lines);
+  const cuts = lines.map(citationOf);
+  const { units, flattened } = segment(lines, cuts);
 
-  /** Index of the next item that carries content (not blank, not dropped). */
-  const nextContent: number[] = new Array<number>(items.length + 1).fill(-1);
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const following = items[index + 1];
-    const followingIsContent =
-      following !== undefined &&
-      following.kind !== 'drop' &&
-      !(following.kind === 'line' && following.raw.trim() === '');
-    nextContent[index] = followingIsContent ? index + 1 : (nextContent[index + 1] ?? -1);
-  }
+  const dispositions: PastedLineDisposition[] = lines.map(() => ({ kind: 'blank' }));
+  const removed: (PastedLineReport['removed'] | undefined)[] = cuts.map((cut) =>
+    cut === undefined || cut.whole ? undefined : { text: cut.removed, reason: 'citation-link' },
+  );
 
-  function itemAt(index: number): Item | undefined {
-    return index < 0 ? undefined : items[index];
-  }
-
-  /** The next content item, classified when it is a line. */
-  function peek(index: number): { item: Item | undefined; line: ClassifiedLine | undefined } {
-    const item = itemAt(nextContent[index] ?? -1);
-    if (item?.kind === 'line') {
-      return { item, line: classify(item.raw, false) };
-    }
-
-    return { item, line: undefined };
-  }
-
-  const notes: NotesEntry[] = [];
-  const sections: OpenSection[] = [];
-  let title: string | undefined;
-  let titleSettled = false;
-  /** Something other than the title, a citation or a pleasantry has been read. */
-  let patternStarted = false;
-  let block: Block = 'none';
-  let blockLastWasList = false;
+  // Pass 3: classify every line unit once; precompute each unit's next content unit.
+  const classified: (ClassifiedLine | undefined)[] = [];
   let afterBlank = true;
-
-  function stepsSoFar(): boolean {
-    return sections.some((section) => section.steps.length > 0);
-  }
-
-  function currentSection(): OpenSection | undefined {
-    return sections[sections.length - 1];
-  }
-
-  /** The open section is named and still waiting for its first step. */
-  function awaitingFirstStep(): OpenSection | undefined {
-    const section = currentSection();
-
-    return section !== undefined && section.name !== undefined && section.steps.length === 0
-      ? section
-      : undefined;
-  }
-
-  function pushNotes(text: string, list: boolean) {
-    const waiting = awaitingFirstStep();
-    if (waiting !== undefined) {
-      waiting.pending.push({ kind: 'notes', text, list });
-      return;
-    }
-    if (list) {
-      // A loose list (blank lines between items, as a phone copies it) reads tight.
-      let last = notes.length - 1;
-      while (last >= 0 && notes[last]?.text === '') {
-        last -= 1;
-      }
-      if (last >= 0 && notes[last]?.list === true) {
-        notes.length = last + 1;
-      }
-    }
-    notes.push({ text, list });
-  }
-
-  function pushBlank() {
-    const waiting = awaitingFirstStep();
-    if (waiting !== undefined) {
-      waiting.pending.push({ kind: 'blank' });
-      return;
-    }
-    notes.push({ text: '', list: false });
-  }
-
-  function flushPending(section: OpenSection) {
-    const pending = section.pending;
-    section.pending = [];
-    for (const entry of pending) {
-      if (entry.kind === 'prose') {
-        section.steps.push(entry.text);
-        section.chatty.push(false);
-      } else if (entry.kind === 'notes') {
-        notes.push({ text: entry.text, list: entry.list });
+  for (const unit of units) {
+    if (unit.kind === 'line') {
+      const line = classify(unit.raw, afterBlank);
+      classified.push(line);
+      // A blank line, a rule or a fence breaks the text; a table's `|---|` rule does not.
+      afterBlank = line.blank && !unit.raw.includes('|');
+    } else {
+      classified.push(undefined);
+      if (unit.kind !== 'drop') {
+        afterBlank = false;
       }
     }
   }
 
-  function addStep(text: string, chatty: boolean) {
-    let section = currentSection();
-    if (section === undefined) {
-      section = { name: undefined, steps: [], chatty: [], pending: [] };
-      sections.push(section);
-    }
-    if (section.steps.length === 0) {
-      flushPending(section);
-    }
-    section.steps.push(text);
-    section.chatty.push(chatty);
+  const isContent = (index: number) => {
+    const unit = units[index];
+
+    return unit !== undefined && unit.kind !== 'drop' && !(unit.kind === 'line' && classified[index]?.blank === true);
+  };
+  const nextContent: number[] = new Array<number>(units.length).fill(-1);
+  for (let index = units.length - 2; index >= 0; index -= 1) {
+    nextContent[index] = isContent(index + 1) ? index + 1 : (nextContent[index + 1] ?? -1);
   }
 
-  /** Prose in a part: held while the part has no step yet, a step otherwise. */
-  function addProse(text: string, chatty: boolean) {
-    const waiting = awaitingFirstStep();
-    if (waiting !== undefined && !chatty) {
-      waiting.pending.push({ kind: 'prose', text });
-      return;
+  /** A closer: chatty-led, not a list item or round, with nothing but closers after it. */
+  const trailing: boolean[] = units.map(() => false);
+  for (let index = units.length - 1, onlyClosers = true; index >= 0 && onlyClosers; index -= 1) {
+    if (!isContent(index)) {
+      continue;
     }
-    addStep(text, chatty);
+    const line = classified[index];
+    onlyClosers = line !== undefined && line.list === 'none' && !hasRoundLabel(line) && isChatty(line);
+    trailing[index] = onlyClosers;
   }
 
-  /**
-   * The open section is closed with no step of its own (another heading came,
-   * or the text ended). Its name and held prose are never dropped: the first
-   * such heading before any step becomes the title when there is none; before
-   * any step they go to the notes; after a step they stay steps, at the end of
-   * the section before.
-   */
-  function retireEmptySection() {
-    const section = currentSection();
-    if (section === undefined || section.steps.length > 0) {
-      return;
-    }
-    sections.pop();
-    if (section.name === undefined) {
-      return;
-    }
+  const lineAt = (index: number) => (units[index]?.kind === 'line' ? classified[index] : undefined);
+  const nextIsRound = (index: number) => {
+    const next = nextContent[index] ?? -1;
+    const kind = units[next]?.kind;
+    const line = lineAt(next);
 
-    const hasProse = section.pending.some((entry) => entry.kind === 'prose');
-    const previous = currentSection();
-    if (!stepsSoFar() || previous === undefined) {
-      if (title === undefined) {
-        title = section.name;
-      } else {
-        if (hasProse) {
-          notes.push({ text: '', list: false });
+    return kind === 'row' || kind === 'cell' || (line !== undefined && (hasRoundLabel(line) || isRoundOnly(line)));
+  };
+  const nextIsStepLike = (index: number) => {
+    const line = lineAt(nextContent[index] ?? -1);
+
+    return nextIsRound(index) || (line !== undefined && startsWithOpener(line));
+  };
+  const nextIsGlossary = (index: number) => {
+    const kind = units[nextContent[index] ?? -1]?.kind;
+
+    return kind === 'glossary' || kind === 'glossary-header';
+  };
+
+  // Pass 4: place every unit.
+  const placements: Placement[] = [];
+  let title: string | undefined;
+  let titleDone = false;
+  let inSteps = false;
+  let inNotesBlock = false;
+  let headingOpen = false;
+  const joined: boolean[] = units.map(() => false);
+
+  function place(target: Target, text: string, at: readonly number[], line?: ClassifiedLine, extra?: Partial<Placement>) {
+    placements.push({
+      target,
+      text,
+      notesText: text,
+      lines: at,
+      afterBlank: line?.afterBlank ?? false,
+      list: line !== undefined && line.list !== 'none',
+      closesHeading: false,
+      ...extra,
+    });
+    if (target === 'step') {
+      inSteps = true;
+      headingOpen = false;
+    }
+  }
+
+  units.forEach((unit, index) => {
+    switch (unit.kind) {
+      case 'drop':
+        dispositions[unit.at] = { kind: 'dropped', reason: unit.reason };
+        return;
+      case 'glossary-header':
+        for (const at of unit.lines) {
+          dispositions[at] = { kind: 'dropped', reason: 'table-header-cell' };
         }
-        notes.push({ text: section.name, list: false });
-      }
-      for (const entry of section.pending) {
-        if (entry.kind === 'blank') {
-          notes.push({ text: '', list: false });
-        } else {
-          notes.push({ text: entry.text, list: entry.kind === 'notes' && entry.list });
-        }
-      }
+        return;
+      case 'glossary':
+        // An abbreviation table has a hard end, so it ends its notes block too.
+        titleDone = true;
+        inNotesBlock = false;
+        place('notes', unit.text, unit.lines);
+        return;
+      case 'row':
+      case 'cell':
+        titleDone = true;
+        inNotesBlock = false;
+        place('step', unit.text, linesOf(unit));
+        return;
+      case 'line':
+        break;
+    }
+
+    const line = classified[index];
+    if (joined[index] || line === undefined || unit.raw.trim() === '') {
       return;
     }
-
-    previous.steps.push(section.name);
-    previous.chatty.push(false);
-    for (const entry of section.pending) {
-      if (entry.kind === 'prose') {
-        previous.steps.push(entry.text);
-        previous.chatty.push(false);
-      } else if (entry.kind === 'notes') {
-        notes.push({ text: entry.text, list: entry.list });
-      }
-    }
-  }
-
-  function openSection(name: string | undefined) {
-    retireEmptySection();
-    const current = currentSection();
-    if (name === undefined && current !== undefined && current.name === undefined && current.steps.length === 0) {
-      return;
-    }
-    sections.push({ name, steps: [], chatty: [], pending: [] });
-  }
-
-  /** Is the next content a labelled round or a table row (so a keyword heading names a part)? */
-  function nextIsRound(index: number): boolean {
-    const { item, line } = peek(index);
-
-    return item?.kind === 'row' || (line !== undefined && !line.blank && hasRoundLabel(line));
-  }
-
-  items.forEach((item, index) => {
-    if (item.kind === 'drop' || item.kind === 'glossary-header') {
-      return;
-    }
-    if (item.kind === 'row') {
-      block = 'none';
-      patternStarted = true;
-      titleSettled = true;
-      addStep(item.text, false);
-      afterBlank = false;
-      return;
-    }
-    if (item.kind === 'glossary') {
-      patternStarted = true;
-      titleSettled = true;
-      pushNotes(item.text, true);
-      afterBlank = false;
-      return;
-    }
-
-    let line = classify(item.raw, afterBlank);
-    afterBlank = line.blank;
-
     if (line.blank) {
-      if (block === 'front' && blockLastWasList) {
-        // A blank after a materials list ends the block, unless the list goes on.
-        const { line: following } = peek(index);
-        if (following === undefined || following.list === 'none') {
-          block = 'none';
-        }
+      dispositions[unit.at] = { kind: 'dropped', reason: 'markup-only' };
+      return;
+    }
+    const placeLine = (target: Target, text: string, extra?: Partial<Placement>) =>
+      place(target, text, [unit.at], line, extra);
+
+    if (!titleDone) {
+      if (isOpenerSentence(line)) {
+        placeLine('notes', notesLine(line));
+        return;
       }
-      pushBlank();
+      titleDone = true;
+      const read = titleFrom(line);
+      if (read !== undefined) {
+        title = read.title;
+        if (read.label !== undefined) {
+          removed[unit.at] = { text: read.label, reason: 'title-label' };
+        }
+        placeLine('title', read.title);
+        return;
+      }
+    }
+
+    if (trailing[index]) {
+      placeLine('notes', notesLine(line));
       return;
     }
 
-    let chatty = false;
-    if (isChatty(line)) {
-      if (!patternStarted) {
-        // Before the pattern starts: drop the pleasantry, keep what follows it.
-        const rest = withoutLeadingChattySentences(line.text);
-        if (rest === '') {
-          return;
-        }
-        line = classify(rest, line.afterBlank);
-        if (line.blank) {
-          return;
-        }
-      } else {
-        // Kept wherever it is; dropped at the end only if no real step follows.
-        chatty = line.list === 'none' && block === 'none';
+    if (isRoundOnly(line)) {
+      // `### Round 1` over `6 sc in MR (6)` is one step: `Round 1: 6 sc in MR (6)`.
+      inNotesBlock = false;
+      const next = nextContent[index] ?? -1;
+      const following = lineAt(next);
+      const unitNext = units[next];
+      if (
+        following !== undefined &&
+        unitNext?.kind === 'line' &&
+        !trailing[next] &&
+        !hasRoundLabel(following) &&
+        !isRoundOnly(following) &&
+        headingShape(following, flattened) === 'none'
+      ) {
+        joined[next] = true;
+        place('step', `${withoutTrailingColon(line.bare)}: ${following.text}`, [unit.at, unitNext.at]);
+        return;
       }
+      placeLine('step', line.text);
+      return;
     }
 
-    if (!titleSettled) {
-      titleSettled = true;
-      if (!chatty) {
-        title = titleFrom(line);
-        if (title !== undefined) {
-          return;
-        }
-      }
-    }
-    patternStarted = true;
-
-    const shape = chatty ? 'none' : headingShape(line, flattened);
+    const shape = headingShape(line, flattened);
     if (shape !== 'none') {
       const name = headingText(line);
-      const { item: following } = peek(index);
-      const introducesGlossary = following?.kind === 'glossary' || following?.kind === 'glossary-header';
-      const keyword = isFrontMatterHeadingText(name);
-      const closing = startsWithAny(name, CLOSING_KEYWORDS);
-
-      if (shape === 'colon' && awaitingFirstStep() !== undefined && !keyword && !closing) {
+      // A notes heading's lines are notes, unless a round comes straight under
+      // it (`Size small` over its rounds) or, for a heading that only starts
+      // with a keyword, any step does (`Yarn tail` over `Cut the yarn…`).
+      const kind = notesHeadingKind(name);
+      const notesHeading =
+        nextIsGlossary(index) ||
+        (kind === 'exact' && !nextIsRound(index)) ||
+        (kind === 'led' && !nextIsStepLike(index));
+      if (inNotesBlock && shape === 'bare' && !notesHeading && !nextIsStepLike(index)) {
+        // A short plain line inside a materials or closing block stays there.
+        placeLine('notes', notesLine(line));
+        return;
+      }
+      if (shape === 'colon' && headingOpen && !notesHeading) {
         // `## Body` then `Yellow yarn:`: the lead-in does not displace the part.
-        addProse(line.text, false);
+        placeLine('step', line.text);
         return;
       }
-      if (introducesGlossary || closing || (keyword && !nextIsRound(index))) {
-        retireEmptySection();
-        block = closing ? 'closing' : 'front';
-        blockLastWasList = false;
-        pushNotes(notesLine(line, true), false);
+      if (notesHeading) {
+        inNotesBlock = true;
+        headingOpen = false;
+        placeLine('notes', line.bare, { closesHeading: true });
         return;
       }
-      block = 'none';
-      if (isGenericHeadingText(name)) {
-        openSection(undefined);
-        return;
-      }
-      openSection(name);
+      inNotesBlock = false;
+      inSteps = true;
+      headingOpen = true;
+      placeLine('heading', name, { notesText: line.bare });
       return;
     }
 
-    const labelled = hasRoundLabel(line);
-    if (block !== 'none') {
-      if (!labelled) {
-        blockLastWasList = line.list !== 'none';
-        pushNotes(notesLine(line, false), line.list !== 'none');
+    if (inNotesBlock) {
+      const leavesBlock =
+        hasRoundLabel(line) || (line.afterBlank && line.list !== 'bullet' && startsWithOpener(line));
+      if (!leavesBlock) {
+        placeLine('notes', notesLine(line));
         return;
       }
-      // A labelled round always ends a notes block.
-      block = 'none';
+      inNotesBlock = false;
     }
-    if (!labelled && isFrontMatterLine(line)) {
-      pushNotes(notesLine(line, false), false);
+
+    if (!inSteps && !isStepLike(line) && line.list !== 'number') {
+      // Before any section: prose, an assistant's opener, a bulleted list with
+      // no stitch verb or label — front matter (owner decisions 2 and 5).
+      placeLine('notes', notesLine(line));
       return;
     }
 
-    const inStepZone = sections.length > 0;
-    if (!inStepZone && !isStepLike(line) && line.list !== 'number') {
-      // Front-zone prose (an intro paragraph, a bare `Worsted cotton, 5 mm
-      // hook`, a bulleted list with no opener or label) is front matter.
-      pushNotes(notesLine(line, false), line.list !== 'none');
-      return;
-    }
+    placeLine('step', line.text);
+  });
 
-    if (isStepLike(line) || line.list !== 'none') {
-      addStep(line.text, chatty);
-    } else {
-      addProse(line.text, chatty);
+  // Pass 5: a heading with no step under it is never dropped. Before the first
+  // step it is notes (`Beginner friendly`); after one it is a step at the end of
+  // the section before, where it was read (`Hide the tail inside`).
+  let waiting = -1;
+  let stepSeen = false;
+  const keepEmptyHeading = () => {
+    const empty = placements[waiting];
+    if (empty !== undefined) {
+      empty.target = stepSeen ? 'step' : 'notes';
+    }
+  };
+  placements.forEach((placement, index) => {
+    if (placement.target === 'heading' || (placement.target === 'notes' && placement.closesHeading)) {
+      keepEmptyHeading();
+      waiting = placement.target === 'heading' ? index : -1;
+    } else if (placement.target === 'step') {
+      waiting = -1;
+      stepSeen = true;
+    }
+  });
+  keepEmptyHeading();
+
+  const notes: string[] = [];
+  const sections: { name: string | undefined; steps: string[] }[] = [];
+  let pendingName: Placement | undefined;
+  let previousWasNotes = false;
+  let previousNotesList = false;
+  for (const placement of placements) {
+    switch (placement.target) {
+      case 'title':
+        for (const at of placement.lines) {
+          dispositions[at] = { kind: 'title' };
+        }
+        break;
+      case 'notes': {
+        const tightList = placement.list && previousWasNotes && previousNotesList;
+        if (notes.length > 0 && !tightList && (placement.afterBlank || !previousWasNotes)) {
+          notes.push('');
+        }
+        notes.push(placement.notesText);
+        previousNotesList = placement.list;
+        for (const at of placement.lines) {
+          dispositions[at] = { kind: 'notes' };
+        }
+        break;
+      }
+      case 'heading':
+        pendingName = placement;
+        break;
+      case 'step': {
+        let section = sections[sections.length - 1];
+        if (pendingName !== undefined || section === undefined) {
+          section = { name: pendingName?.text, steps: [] };
+          sections.push(section);
+          for (const at of pendingName?.lines ?? []) {
+            dispositions[at] = { kind: 'section-name', section: sections.length - 1 };
+          }
+          pendingName = undefined;
+        }
+        section.steps.push(placement.text);
+        for (const at of placement.lines) {
+          dispositions[at] = { kind: 'step', section: sections.length - 1, step: section.steps.length - 1 };
+        }
+        break;
+      }
+    }
+    previousWasNotes = placement.target === 'notes';
+  }
+
+  // Never nowhere: a line no pass placed (there should be none) is kept, in the notes.
+  lines.forEach((line, index) => {
+    if (dispositions[index]?.kind === 'blank' && line.trim() !== '') {
+      notes.push(line.trim());
+      dispositions[index] = { kind: 'notes' };
     }
   });
 
-  const last = currentSection();
-  if (last !== undefined && last.steps.length === 0) {
-    if (last.pending.some((entry) => entry.kind === 'prose')) {
-      flushPending(last);
-    } else {
-      retireEmptySection();
-    }
-  }
+  const report = lines.map((line, index): PastedLineReport => {
+    const cut = removed[index];
 
-  // Trailing pleasantries after the last real step are the only ones dropped.
-  const tail = currentSection();
-  if (tail !== undefined) {
-    while (tail.chatty[tail.chatty.length - 1] === true) {
-      tail.chatty.pop();
-      tail.steps.pop();
-    }
-    // A part left with nothing but pleasantries keeps its name, as a step.
-    retireEmptySection();
-  }
+    return cut === undefined
+      ? { line, disposition: dispositions[index] ?? { kind: 'blank' } }
+      : { line, disposition: dispositions[index] ?? { kind: 'blank' }, removed: cut };
+  });
 
-  const kept = sections.filter((section) => section.steps.length > 0);
-  if (kept.length === 0) {
+  return { result: resultOf(title, notes, sections), lines: report };
+}
+
+function resultOf(
+  title: string | undefined,
+  notes: readonly string[],
+  sections: readonly { name: string | undefined; steps: readonly string[] }[],
+): ParsePastedPatternResult {
+  if (sections.length === 0) {
     return { ok: false, reason: 'no-steps' };
   }
-  if (kept.length > MAX_SECTIONS) {
+  if (sections.length > MAX_SECTIONS) {
     return { ok: false, reason: 'too-many-sections' };
   }
-  if (kept.reduce((total, section) => total + section.steps.length, 0) > MAX_STEPS) {
+  if (sections.reduce((total, section) => total + section.steps.length, 0) > MAX_STEPS) {
     // Refused, never truncated: silently dropping the tail of a pattern would
     // look like a successful import that lost the maker's rounds.
     return { ok: false, reason: 'too-many-steps' };
   }
 
-  const composedNotes = composeNotes(notes);
+  const composedNotes = notes.join('\n').trim();
 
   return {
     ok: true,
     draft: {
       ...(title === undefined ? {} : { title }),
-      ...(composedNotes === undefined ? {} : { notes: composedNotes }),
-      sections: kept.map((section) =>
-        section.name === undefined
-          ? { steps: section.steps }
-          : { name: section.name, steps: section.steps },
+      ...(composedNotes === '' ? {} : { notes: composedNotes }),
+      sections: sections.map((section) =>
+        section.name === undefined ? { steps: section.steps } : { name: section.name, steps: section.steps },
       ),
     },
   };
+}
+
+/** The draft alone; `explainPastedPattern` also returns every line's disposition. */
+export function parsePastedPattern(raw: string): ParsePastedPatternResult {
+  return explainPastedPattern(raw).result;
 }

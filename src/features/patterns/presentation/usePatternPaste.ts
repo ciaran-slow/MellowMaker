@@ -30,6 +30,8 @@ export type PatternPastePhase =
       readonly found: string;
       /** The step count `found` names, so the screen can tell when it went stale. */
       readonly foundSteps: number;
+      /** The section count `found` names: a move can empty a section without removing a step. */
+      readonly foundSections: number;
       /** Why the last Save did not write: a field rule or a failed write. */
       readonly saveError: string | undefined;
       /** The last Save's write threw; the Save control reads "Try again". */
@@ -109,6 +111,7 @@ export function usePatternPaste(): PatternPaste {
       draft,
       found: pasteFoundLabel(draft.sections.length, foundSteps),
       foundSteps,
+      foundSections: draft.sections.length,
       saveError: undefined,
       saveFailed: false,
     });

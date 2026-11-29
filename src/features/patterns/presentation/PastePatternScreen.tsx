@@ -113,8 +113,9 @@ export function PastePatternScreen() {
 }
 
 /**
- * The parse outcome while the draft still holds every step it found; once the
- * maker removes one, the live count (issue #93 verify: the line went stale).
+ * The parse outcome while the draft still holds every step and section it
+ * found; once the maker removes a step, or a move empties a section, the live
+ * count of what Save will keep (issue #93 verify: the line went stale).
  */
 function reviewSummary(phase: PatternPaste['phase']): string {
   if (phase.kind !== 'review') {
@@ -124,7 +125,9 @@ function reviewSummary(phase: PatternPaste['phase']): string {
   const kept = phase.draft.sections.filter((section) => section.steps.length > 0);
   const steps = kept.reduce((total, section) => total + section.steps.length, 0);
 
-  return steps === phase.foundSteps ? phase.found : pasteKeepingLabel(kept.length, steps);
+  return steps === phase.foundSteps && kept.length === phase.foundSections
+    ? phase.found
+    : pasteKeepingLabel(kept.length, steps);
 }
 
 type PasteInputProps = {

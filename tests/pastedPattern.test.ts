@@ -32,7 +32,13 @@ function flatSteps(draft: PastedPatternDraft): string[] {
   return draft.sections.flatMap((section) => [...section.steps]);
 }
 
-const F1_NOTES = `This little bee works up in about an hour and is perfect for beginners.
+/**
+ * Owner decision 5 (https://github.com/ciaran-slow/MellowMaker/issues/93#issuecomment-7261605738):
+ * the assistant's opener and closer are kept, in the notes, never dropped.
+ */
+const F1_NOTES = `Sure! Here's a cute beginner-friendly amigurumi bee pattern 🐝
+
+This little bee works up in about an hour and is perfect for beginners.
 
 Materials
 - Worsted weight yarn in yellow and black
@@ -47,7 +53,9 @@ Abbreviations
 - inc – increase (2 sc in the same stitch)
 - dec – invisible decrease
 
-Finished size: about 8 cm tall`;
+Finished size: about 8 cm tall
+
+Let me know if you'd like a version with antennae! Happy crocheting! 🐝`;
 
 describe('parsePastedPattern — the six pinned samples (issue #93 §6.1)', () => {
   it('F1: assistant markdown becomes a title, notes and three named sections', () => {
@@ -172,13 +180,17 @@ describe('parsePastedPattern — the six pinned samples (issue #93 §6.1)', () =
   });
 
   it('F6: bold title, Keyword: front matter and a generic heading', () => {
+    // Owner decision 6: every heading starts a section, so "**Pattern**" names
+    // one; decision 5: the closing question is kept, in the notes.
     expect(parsePastedPattern(F6)).toStrictEqual({
       ok: true,
       draft: {
         title: 'Cozy Ribbed Scarf',
-        notes: 'Yarn: bulky weight, about 300 yd\nHook: 6.5 mm (K)\nGauge: not critical',
+        notes:
+          'Yarn: bulky weight, about 300 yd\nHook: 6.5 mm (K)\nGauge: not critical\n\nWant me to add a fringe or a matching hat? 😊',
         sections: [
           {
+            name: 'Pattern',
             steps: [
               'Ch 25.',
               'Row 1: hdc in 3rd ch from hook and in each ch across, turn. (23)',
@@ -312,7 +324,8 @@ describe('negative fixtures (issue #93 §6.1)', () => {
     );
     expect(draft.title).toBeUndefined();
     expect(draft.notes).toBe('Materials:\nWorsted yarn');
-    expect(draft.sections).toStrictEqual([{ steps: ['Ch 10.', 'Turn.'] }]);
+    // Owner decision 6: "Instructions" is a heading, so it names its section.
+    expect(draft.sections).toStrictEqual([{ name: 'Instructions', steps: ['Ch 10.', 'Turn.'] }]);
   });
 
   it('does not drop a step that mentions a chatty word mid-line', () => {
@@ -364,13 +377,20 @@ describe('negative fixtures (issue #93 §6.1)', () => {
   it('keeps an emoji heading such as "## 🧶 Materials" out of the sections', () => {
     const draft = draftOf(parsePastedPattern(F1));
     expect(draft.sections.map((section) => section.name)).not.toContain('Materials');
-    expect(draft.notes?.startsWith('This little bee')).toBe(true);
+    expect(draft.notes).toContain('\n\nMaterials\n- Worsted weight yarn');
   });
 
-  it('drops a part heading that has no steps under it', () => {
-    expect(
-      draftOf(parsePastedPattern('Doll\n\nHat\n\nBody\nRnd 1: 6 sc in MR (6)')).sections,
-    ).toStrictEqual([{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)'] }]);
+  it('keeps a part heading that has no steps under it, in the notes', () => {
+    // Owner decision 6 (brief): a heading with nothing under it never vanishes;
+    // it is not a section (there is no step to put in it), so its text is notes.
+    expect(parsePastedPattern('Doll\n\nHat\n\nBody\nRnd 1: 6 sc in MR (6)')).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Doll',
+        notes: 'Hat',
+        sections: [{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)'] }],
+      },
+    });
   });
 
   it('strips a leading "Pattern:" from the title', () => {

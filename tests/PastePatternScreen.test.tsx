@@ -128,7 +128,10 @@ describe('PastePatternScreen', () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0]?.[0]).toStrictEqual({
       title: 'Buzzy the Bumblebee',
-      notes: `This little bee works up in about an hour and is perfect for beginners.
+      // Owner decision 5: the assistant's opener and closer are kept, in the notes.
+      notes: `Sure! Here's a cute beginner-friendly amigurumi bee pattern 🐝
+
+This little bee works up in about an hour and is perfect for beginners.
 
 Materials
 - Worsted weight yarn in yellow and black
@@ -143,7 +146,9 @@ Abbreviations
 - inc – increase (2 sc in the same stitch)
 - dec – invisible decrease
 
-Finished size: about 8 cm tall`,
+Finished size: about 8 cm tall
+
+Let me know if you'd like a version with antennae! Happy crocheting! 🐝`,
       sections: [
         {
           title: 'Body',
@@ -278,6 +283,21 @@ Finished size: about 8 cm tall`,
       await fireEvent.changeText(screen.getByLabelText('Edit step 1'), 'Rnd 1: 6 sc in a magic ring (6)');
       await fireEvent.press(screen.getByRole('button', { name: 'Save step 1' }));
       expect(screen.getByText('Keeping 3 sections and 13 steps.')).toBeOnTheScreen();
+    });
+
+    it('counts only sections that still hold a step once a move empties one (verify finding 7)', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await renderScreen();
+      await pasteAndReview(F1);
+      // Wings is steps 10–12. Moving Wings' first step up lands it at the end of
+      // Body, so Wings' first step is then step 11, then 12: three moves empty
+      // Wings without removing a step.
+      for (const step of [10, 11, 12]) {
+        await fireEvent.press(screen.getByRole('button', { name: `Move step ${step} up` }));
+      }
+
+      expect(screen.queryByText('Found 3 sections and 14 steps.')).not.toBeOnTheScreen();
+      expect(screen.getByText('Keeping 2 sections and 14 steps.')).toBeOnTheScreen();
     });
 
     it('announces "Found 4 steps." for a one-section paste (F2)', async () => {
@@ -416,8 +436,11 @@ Finished size: about 8 cm tall`,
         screen.getByRole('header', { name: 'Section 2 of 3: Wings (make 2)' }),
       ).toBeOnTheScreen();
       expect(screen.getByLabelText('Step 10 of 14: With white, ch 6.')).toBeOnTheScreen();
-      // The front matter landed in the editable notes field.
-      expect(screen.getByLabelText('Pattern notes').props.value).toMatch(/^This little bee/);
+      // The opener and the front matter landed in the editable notes field
+      // (owner decisions 2 and 5).
+      expect(screen.getByLabelText('Pattern notes').props.value).toMatch(
+        /^Sure! Here's a cute beginner-friendly amigurumi bee pattern 🐝\n\nThis little bee/,
+      );
       expect(screen.getByLabelText('Pattern title').props.value).toBe('Buzzy the Bumblebee');
     });
 

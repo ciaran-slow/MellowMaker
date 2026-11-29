@@ -48,7 +48,7 @@ function draftOf(result: ParsePastedPatternResult): PastedPatternDraft {
   return result.draft;
 }
 
-describe('B1: a pleasantry phrase drops a line only before the pattern or after its last step', () => {
+describe('B1: a pleasantry phrase never drops a line (owner decision 5)', () => {
   it('keeps every pleasantry-led instruction between and after steps, a numbered one too', () => {
     expect(draftOf(parsePastedPattern(V_SCRUNCHIE)).sections).toStrictEqual([
       {
@@ -80,17 +80,21 @@ describe('B1: a pleasantry phrase drops a line only before the pattern or after 
     ]);
   });
 
-  it('still drops the opener before the pattern and the closers after its last step', () => {
+  it('keeps the opener before the pattern and the closers after its last step, in the notes', () => {
     const raw = 'Sure! Here is your pattern.\n\nBall\n\nRnd 1: 6 sc in MR (6)\n\nHappy crocheting!\nLet me know if you want more.';
     expect(parsePastedPattern(raw)).toStrictEqual({
       ok: true,
-      draft: { title: 'Ball', sections: [{ steps: ['Rnd 1: 6 sc in MR (6)'] }] },
+      draft: {
+        title: 'Ball',
+        notes: 'Sure! Here is your pattern.\n\nHappy crocheting!\nLet me know if you want more.',
+        sections: [{ steps: ['Rnd 1: 6 sc in MR (6)'] }],
+      },
     });
   });
 
-  it('keeps what follows a leading pleasantry sentence on the same line', () => {
+  it('keeps a whole leading pleasantry line, sentence and all', () => {
     const raw = "Ball\n\nHere's a tiny ball! It takes ten minutes.\n\nRnd 1: 6 sc in MR (6)";
-    expect(draftOf(parsePastedPattern(raw)).notes).toBe('It takes ten minutes.');
+    expect(draftOf(parsePastedPattern(raw)).notes).toBe("Here's a tiny ball! It takes ten minutes.");
   });
 });
 
@@ -131,7 +135,9 @@ describe('B2: no heading-shaped line loses its text', () => {
 
   it('a heading-shaped line left with no steps stays a step at the end of the part before', () => {
     // "Mark the centre front" is still read as a part (a bare line after a blank,
-    // markdown rule); "Hide the tail inside" has nothing under it and is kept.
+    // markdown rule); "Hide the tail inside" has nothing under it and is kept
+    // where it was read — the build's call for a heading with nothing under it
+    // after the first step (before any step, it is notes).
     expect(draftOf(parsePastedPattern(V_DOUBLE_SPACED_UNKNOWN)).sections).toStrictEqual([
       { steps: ['Rnd 1: 6 sc in MR (6)', 'Rnd 2: inc around (12)'] },
       { name: 'Mark the centre front', steps: ['Rnd 3: sc around (12)', 'Hide the tail inside'] },
@@ -158,7 +164,8 @@ describe('B2: no heading-shaped line loses its text', () => {
     ]);
   });
 
-  it('the first `#` heading is the title after an unknown opener sentence', () => {
+  it('the first `#` heading is the title after an opener sentence', () => {
+    // "Great choice!" is an assistant opener: passed over for the title, kept in the notes.
     expect(parsePastedPattern(V_OCTOPUS)).toStrictEqual({
       ok: true,
       draft: {
@@ -190,12 +197,12 @@ describe('B2: no heading-shaped line loses its text', () => {
   });
 
   it('never names a section "" (a line that is only ":" or an emoji and ":")', () => {
+    // A line with no letter or digit is markup only: dropped, never a name.
     expect(parsePastedPattern(V_EMPTY_NAME)).toStrictEqual({
       ok: true,
       draft: {
         title: 'Bee',
-        notes: '🐝:',
-        sections: [{ steps: ['Rnd 1: 6 sc in MR (6)', ':', 'Rnd 2: inc around (12)'] }],
+        sections: [{ steps: ['Rnd 1: 6 sc in MR (6)', 'Rnd 2: inc around (12)'] }],
       },
     });
   });
@@ -328,7 +335,8 @@ describe('front-zone lines that are plainly steps', () => {
 
   it('a markdown table that is not of rounds is left as written', () => {
     const raw = 'Ball\n\n| Colour | Amount |\n|---|---|\n| Red | 20 g |\n\nRnd 1: 6 sc in MR (6)';
-    expect(draftOf(parsePastedPattern(raw)).notes).toBe('| Colour | Amount |\n|---|---|\n| Red | 20 g |');
+    // The `|---|---|` rule is markup only, so it is the one line dropped.
+    expect(draftOf(parsePastedPattern(raw)).notes).toBe('| Colour | Amount |\n| Red | 20 g |');
   });
 
   it('parts numbered outside the bold are parts', () => {
@@ -364,10 +372,15 @@ describe('repeat markers are kept as written', () => {
 
 /** The verify's survivor table (V5, V7–V17): each rule pinned by a fixture that reaches it. */
 describe('parser rules pinned from the verify survivor table', () => {
-  it('V5: a "Keyword: value" line in the steps goes to the notes', () => {
-    expect(parsePastedPattern('Ball\n\nRnd 1: 6 sc in MR (6)\nHook: 4 mm\nRnd 2: inc around (12)')).toStrictEqual({
+  it('V5: a "Keyword: value" line goes to the notes before the steps, and is a step among them', () => {
+    // Owner decision 6: every line under a heading (or among steps) is a step.
+    expect(parsePastedPattern('Ball\n\nHook: 4 mm\n\nRnd 1: 6 sc in MR (6)\nHook: 5 mm\nRnd 2: inc around (12)')).toStrictEqual({
       ok: true,
-      draft: { title: 'Ball', notes: 'Hook: 4 mm', sections: [{ steps: ['Rnd 1: 6 sc in MR (6)', 'Rnd 2: inc around (12)'] }] },
+      draft: {
+        title: 'Ball',
+        notes: 'Hook: 4 mm',
+        sections: [{ steps: ['Rnd 1: 6 sc in MR (6)', 'Hook: 5 mm', 'Rnd 2: inc around (12)'] }],
+      },
     });
   });
 

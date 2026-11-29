@@ -33,7 +33,9 @@ function draftOf(result: ParsePastedPatternResult): PastedPatternDraft {
 
 const OWNER_PASTE = fixture('chatgpt-select-copy-pokeball.txt');
 
-const OWNER_NOTES = `We'll make it as one little stuffed ball, with a red top, white bottom, black middle band and the classic button on the front.
+// Owner decision 5: the opening sentence is kept. Owner decision 6: `Part 1: The
+// Poké Ball` and its one sentence are a section, no longer notes.
+const OWNER_NOTES = `Here's a simple beginner-friendly Poké Ball pattern! We'll make it as one little stuffed ball, with a red top, white bottom, black middle band and the classic button on the front.
 
 Beginner friendly
 US crochet terminology
@@ -57,9 +59,6 @@ DEC — Decrease (invisible decrease)
 ST — Stitch
 SL ST — Slip stitch
 
-Part 1: The Poké Ball
-We'll crochet in continuous rounds, starting at the top.
-
 Finished result
 You should have a cute, round Poké Ball with:
 - 🔴 Red upper half
@@ -79,13 +78,17 @@ describe("the owner's real paste (a select-and-copy of a chat answer)", () => {
     expect(OWNER_PASTE).toContain('\n    1    Round 1: 6 SC into MR (6).\n');
   });
 
-  it('reads as the title, the notes and five sections, exactly', () => {
+  it('reads as the title, the notes and six sections, exactly', () => {
     expect(parsePastedPattern(OWNER_PASTE)).toStrictEqual({
       ok: true,
       draft: {
         title: 'Poké Ball Pattern',
         notes: OWNER_NOTES,
         sections: [
+          {
+            name: 'Part 1: The Poké Ball',
+            steps: ["We'll crochet in continuous rounds, starting at the top."],
+          },
           {
             name: 'Red section',
             steps: [
@@ -152,6 +155,7 @@ describe("the owner's real paste (a select-and-copy of a chat answer)", () => {
   });
 
   it('loses no word of the paste but the citations, the image count and the table header cells', () => {
+    // Since owner decision 5 nothing else is dropped: the opening sentence is kept.
     const draft = draftOf(parsePastedPattern(OWNER_PASTE));
     const kept = [draft.title ?? '', draft.notes ?? '', ...draft.sections.flatMap((s) => [s.name ?? '', ...s.steps])].join('\n');
     const dropped = new Set(['Round', 'Instructions', 'Stitch count', 'Abbreviation', 'Meaning', '10']);
@@ -162,10 +166,7 @@ describe("the owner's real paste (a select-and-copy of a chat answer)", () => {
       .map((word) => word.replace(/[🔴⚪⚫🧶]/gu, ''))
       .filter((word) => word !== '' && !kept.includes(word));
 
-    // The pleasantry sentence before the pattern starts ("Here's a simple
-    // beginner-friendly Poké Ball pattern!") is the one drop; these are its
-    // words that appear nowhere else.
-    expect([...new Set(missing)]).toStrictEqual(["Here's", 'simple', 'beginner-friendly', 'pattern!']);
+    expect([...new Set(missing)]).toStrictEqual([]);
   });
 });
 
@@ -175,7 +176,8 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
       ok: true,
       draft: {
         title: 'Easy Beanie',
-        notes: "It's worked flat and seamed.\n\nMaterials\n- Worsted yarn\n- 5 mm hook",
+        // Owner decision 5: the opener is kept, in the notes.
+        notes: "Here's a quick beanie worked in rows! It's worked flat and seamed.\n\nMaterials\n- Worsted yarn\n- 5 mm hook",
         sections: [
           {
             name: 'Body',
@@ -215,6 +217,9 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
   });
 
   it('a four-column table: a further column follows " — ", a dash cell is left out', () => {
+    // The table's last row is composed through its count only: its Notes cell
+    // could as well be the line after the table, so it is kept as its own step
+    // rather than borrowed (issue #93 re-verify B3).
     expect(parsePastedPattern(fixture('flattened-four-columns.txt'))).toStrictEqual({
       ok: true,
       draft: {
@@ -226,7 +231,8 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
               'Round 1: 6 sc in MR (6) — Yellow yarn',
               'Round 2: Inc around (12)',
               'Round 3: (Sc, inc) x6 (18) — Black middle band',
-              'Round 4: Sc around (18) — Place eyes between rounds 3 and 4',
+              'Round 4: Sc around (18)',
+              'Place eyes between rounds 3 and 4',
               'Stuff firmly.',
             ],
           },
@@ -281,9 +287,10 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
     });
   });
 
-  it('a ragged table keeps every cell visible, joined by " | ", and never misaligns', () => {
-    // Round 2 lost its count and round 4 is cut short: neither borrows the
-    // next line as its count, and "Stuff firmly." stays its own step.
+  it('a ragged table keeps every cell visible, each its own step, and never misaligns', () => {
+    // Round 2 lost its count, so `3` (round 3's number) could be its count: the
+    // row is irregular and the rest of the table is kept cell by cell, verbatim
+    // — no count is attached to any round from there on (re-verify B3).
     expect(parsePastedPattern(fixture('flattened-ragged-table.txt'))).toStrictEqual({
       ok: true,
       draft: {
@@ -292,9 +299,13 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
           {
             steps: [
               'Round 1: 6 sc in MR (6)',
-              'Round 2 | Inc around',
-              'Round 3: (Sc, inc) x6 (18)',
-              'Round 4 | Sc around',
+              'Round 2',
+              'Inc around',
+              '3',
+              '(Sc, inc) x6',
+              '18',
+              '4',
+              'Sc around',
               'Stuff firmly.',
             ],
           },
@@ -359,11 +370,17 @@ describe('flattened negatives', () => {
 });
 
 describe('citation noise: the exact rule', () => {
-  // A line is citation noise when the WHOLE line is `<label> (<url>)`, the url
-  // has no space, its host is images.openai.com or it carries
-  // utm_source=chatgpt.com, and the label has no round label and no sentence
-  // break. A bare 1–3 digit line right after one (blank lines between allowed)
-  // is the image count and goes with it. Nothing else is noise.
+  // A citation is `<label> (<url>)` at the END of a line, the url holding no
+  // space, on images.openai.com or carrying utm_source=chatgpt.com. The label is
+  // read with list markup and bold stripped, and a trailing label word naming
+  // the link's own host goes with the link.
+  // - The WHOLE line is dropped when what is left of the label is empty, a bare
+  //   domain, an image card's title, or a source link's page title (with a
+  //   ` | ` / ` - ` separator) — and is not a round, a stitch-verb line or a
+  //   sentence. A bare 1–3 digit line right after a dropped line (blank lines
+  //   between allowed) is the image count and goes with it.
+  // - Otherwise only the link is cut and the text before it is kept.
+  // Nothing else is citation noise.
   it('drops an image line, a source line and the image count after them', () => {
     const raw = [
       'Ball',
@@ -371,6 +388,7 @@ describe('citation noise: the exact rule', () => {
       '',
       '10',
       'example.com (https://example.com/ball?utm_source=chatgpt.com)',
+      'Free ball pattern | Example Crochet (https://example.com/p?utm_source=chatgpt.com)',
       'Rnd 1: 6 sc in MR (6)',
     ].join('\n');
     expect(parsePastedPattern(raw)).toStrictEqual({
@@ -389,20 +407,85 @@ describe('citation noise: the exact rule', () => {
     ]);
   });
 
-  it('keeps a round that ends with a citation link', () => {
+  it('cuts only the link from a round that ends with one', () => {
     const raw = 'Ball\n\nRnd 1: 6 sc in MR (6) (https://images.openai.com/x?purpose=inline)';
-    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
-      'Rnd 1: 6 sc in MR (6) (https://images.openai.com/x?purpose=inline)',
-    ]);
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual(['Rnd 1: 6 sc in MR (6)']);
   });
 
-  it('keeps a sentence with a source link run on after it', () => {
+  it('cuts only the link, and the host word before it, from a sentence', () => {
     const raw =
       'Ball\n\nRnd 1: 6 sc in MR (6)\nStuff firmly. ballwool.com (https://ballwool.com/x?utm_source=chatgpt.com)';
     expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
       'Rnd 1: 6 sc in MR (6)',
-      'Stuff firmly. ballwool.com (https://ballwool.com/x?utm_source=chatgpt.com)',
+      'Stuff firmly.',
     ]);
+  });
+
+  it('cuts only the link from an instruction with no page-title separator', () => {
+    // The re-verify's permitted-but-lossy lines: a source link's label with no
+    // ` | ` / ` - ` is not a page title, so its text is kept.
+    const raw = [
+      'Ball',
+      '',
+      'Rnd 1: 6 sc in MR (6)',
+      'Sew the ears on as shown here (https://example.com/ears?utm_source=chatgpt.com)',
+      'Close the hole as shown (https://example.com/x?utm_source=chatgpt.com)',
+    ].join('\n');
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'Sew the ears on as shown here',
+      'Close the hole as shown',
+    ]);
+  });
+
+  it('reads the round behind a list number, a bullet or bold before testing (re-verify B7)', () => {
+    const raw = [
+      'Leaf',
+      'Stem',
+      '    1    Rnd 1: 6 sc in MR (6) example.com (https://example.com/a?utm_source=chatgpt.com)',
+      '    •    Rnd 2: sc around (12) example.com (https://example.com/b?utm_source=chatgpt.com)',
+      '- Rnd 3: sc around (12) (https://example.com/b?utm_source=chatgpt.com)',
+      '**Rnd 4:** sc around (12) (https://images.openai.com/c?purpose=inline)',
+    ].join('\n');
+    expect(draftOf(parsePastedPattern(raw)).sections).toStrictEqual([
+      {
+        name: 'Stem',
+        steps: [
+          'Rnd 1: 6 sc in MR (6)',
+          'Rnd 2: sc around (12)',
+          'Rnd 3: sc around (12)',
+          'Rnd 4: sc around (12)',
+        ],
+      },
+    ]);
+  });
+
+  it('keeps a url with a space in it, and a link that does not end the line', () => {
+    const raw = [
+      'Ball',
+      '',
+      'Rnd 1: 6 sc in MR (6)',
+      'See photo (https://images.openai.com/a b)',
+      'Photo (https://images.openai.com/a) then stuff',
+    ].join('\n');
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'See photo (https://images.openai.com/a b)',
+      'Photo (https://images.openai.com/a) then stuff',
+    ]);
+  });
+
+  it('matches the image host exactly, not anywhere in the url', () => {
+    const raw = 'Ball\n\nRnd 1: 6 sc in MR (6)\nPhoto card (https://example.com/images.openai.com/x)';
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'Photo card (https://example.com/images.openai.com/x)',
+    ]);
+  });
+
+  it('drops only a 1–3 digit image count, and only right after a citation', () => {
+    const raw = ['Ball', 'Ball photo (https://images.openai.com/a)', '1234', 'Rnd 1: 6 sc in MR (6)'].join('\n');
+    expect(draftOf(parsePastedPattern(raw)).notes).toBe('1234');
   });
 
   it('keeps a bare number that follows a real line, not a citation', () => {

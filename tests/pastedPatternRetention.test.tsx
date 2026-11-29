@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { Repositories } from '@/data/contracts/appDatabase';
+import { parsePastedPattern } from '@/domain/patterns/pastedPattern';
 import { PastePatternScreen } from '@/features/patterns/presentation/PastePatternScreen';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
@@ -35,15 +36,17 @@ const safeAreaMetrics = {
 };
 
 /**
- * The sentinel rides on F1's closing chatty line, which the parser drops under
- * every answer to the plan's four decisions — so a correct implementation can
- * never carry it into a title, notes, section or step, and only a stored raw
- * blob could put it in the database.
+ * The sentinel rides on a chat app's image-citation line added to F1. Since
+ * owner decision 5 nothing but a citation, a table header cell, markup or the
+ * title's `Pattern:` label is ever left out of a draft, and a citation line is
+ * dropped whole — so a correct implementation can never carry the sentinel into
+ * a title, notes, section or step, and only a stored raw blob could put it in
+ * the database. (The parse is otherwise exactly F1's; the suite pins that.)
  */
 const RAW_ONLY_SENTINEL = 'RAWPASTEONLYSENTINEL';
 const PASTE = F1.replace(
-  "Let me know if you'd like a version with antennae! Happy crocheting! 🐝",
-  `Let me know if you'd like a version with antennae! ${RAW_ONLY_SENTINEL}`,
+  '### Body',
+  `Buzzy pattern photo ${RAW_ONLY_SENTINEL} (https://images.openai.com/static-rsc-4/abc?purpose=inline)\n\n### Body`,
 );
 
 describe('the raw pasted pattern never reaches SQLite', () => {
@@ -61,8 +64,10 @@ describe('the raw pasted pattern never reaches SQLite', () => {
   it('stores only the kept text, in no table and no column', async () => {
     const { connection } = database;
     const repositories: Repositories = database.repositories;
-    // Guard-liveness for the fixture edit: the sentinel really is in the paste.
+    // Guard-liveness for the fixture edit: the sentinel really is in the paste,
+    // and the citation line changes nothing else about the parse.
     expect(PASTE).toContain(RAW_ONLY_SENTINEL);
+    expect(parsePastedPattern(PASTE)).toStrictEqual(parsePastedPattern(F1));
 
     await render(
       <SafeAreaProvider initialMetrics={safeAreaMetrics}>
@@ -99,7 +104,7 @@ describe('the raw pasted pattern never reaches SQLite', () => {
     expect(cells).toContain('Buzzy the Bumblebee');
     expect(cells).toContain('Wings (make 2)');
     expect(cells).toContain('Rnd 3: *sc, inc* repeat 6 times (18)');
-    expect(cells.some((cell) => cell.startsWith('This little bee'))).toBe(true);
+    expect(cells.some((cell) => cell.includes('This little bee works up'))).toBe(true);
     // …and the raw paste's dropped line is nowhere in it.
     expect(cells.some((cell) => cell.includes(RAW_ONLY_SENTINEL))).toBe(false);
   });
