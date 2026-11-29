@@ -168,4 +168,34 @@ describe('CraftCounter', () => {
     await rerender(counter('Rows: 1', 1));
     expect(announce).toHaveBeenCalledTimes(1);
   });
+
+  it('opts out of the status-line repeat: no attempt, no nativeID, and the same message stays silent (issue #82)', async () => {
+    // `CraftAnnouncement` gained an opt-in `attempt` for the pattern editor's
+    // status line. A caller that omits it — this counter — must render no
+    // `key`/`nativeID` carrier and must not re-speak an unchanged message.
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    announce.mockClear();
+    const counter = (announcement: string, value: number) => (
+      <CraftCounter
+        announcement={announcement}
+        label="Rows"
+        onDecrement={jest.fn()}
+        onIncrement={jest.fn()}
+        onRename={jest.fn()}
+        onReset={jest.fn()}
+        value={value}
+      />
+    );
+
+    const { rerender } = await render(counter('', 0));
+    await rerender(counter('Rows: 2', 2));
+    await rerender(counter('Rows: 2', 2));
+    await rerender(counter('Rows: 2', 2));
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Rows: 2').props.nativeID).toBeUndefined();
+  });
 });

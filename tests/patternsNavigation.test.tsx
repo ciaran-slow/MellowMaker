@@ -164,6 +164,64 @@ describe('patterns navigation', () => {
     expect(screen.getByLabelText('Step 1 of 1: Chain 20')).toBeOnTheScreen();
   });
 
+  it('shows the viewer the editor’s section order after a round trip (issue #82)', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPattern({
+      title: 'Sky Scarf',
+      steps: ['Chain 20', 'Turn'],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    expect(
+      await screen.findByLabelText('Step 1 of 2, current step: Chain 20'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+    // Add Body, give it a step, move Turn down across the boundary into
+    // it, then move the whole section above Steps.
+    await fireEvent.changeText(screen.getByLabelText('New section name'), 'Body');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+    await screen.findByRole('header', { name: 'Section 2 of 2: Body' });
+    await fireEvent.changeText(
+      screen.getByLabelText('New step instruction for section 2'),
+      'Edge',
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Add step to section 2' }),
+    );
+    await screen.findByLabelText('Step 3 of 3: Edge');
+    await fireEvent.press(screen.getByRole('button', { name: 'Move step 2 down' }));
+    await screen.findByText('Step 2 moved to Body.');
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Move section 2 up' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 2: Body' });
+
+    // Back to the already-mounted viewer through the library (the editor's own
+    // back control is #73's), so the viewer's focus re-read is what is tested.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+
+    // The viewer stays one flat list (headings are #86) in reading order.
+    expect(
+      await screen.findByLabelText('Step 1 of 3, current step: Turn'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Step 2 of 3, to do: Edge')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Step 3 of 3, to do: Chain 20'),
+    ).toBeOnTheScreen();
+  });
+
   it('resolves /patterns/new to create mode, not an editor for a pattern named new', async () => {
     await renderRouter(routes, { initialUrl: '/patterns/new' });
 

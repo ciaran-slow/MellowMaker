@@ -2,9 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 
 import type {
   CreatePatternInput,
+  PatternSection,
   PatternStep,
   PatternSummary,
 } from '@/data/contracts/patternRepository';
+import {
+  groupStepsBySection,
+  planStepMove,
+  ungroupTarget,
+} from '@/domain/patterns/patternSections';
 import { useRepositories } from '@/ui/database/useRepositories';
 
 /** Editor detail edit: `notes` may be explicitly cleared to `undefined`. */
@@ -23,8 +29,21 @@ export type PatternEditorState =
   | {
       readonly status: 'ready';
       readonly pattern: PatternSummary;
+      readonly sections: readonly PatternSection[];
+      /** Reading order: section order, then step order. */
       readonly steps: readonly PatternStep[];
     };
+
+/**
+ * The editor's status line for structural changes (issue #82). `attempt` is
+ * bumped once per successful structural write, so an identical consecutive
+ * message — ungrouping two sections both titled "Arm" into the same neighbour —
+ * is spoken again. A re-read the maker did not cause never bumps it.
+ */
+export interface PatternEditorAnnouncement {
+  readonly message: string;
+  readonly attempt: number;
+}
 
 export interface PatternEditor {
   readonly state: PatternEditorState;
@@ -32,9 +51,17 @@ export interface PatternEditor {
   /** Commits a new pattern and its ordered steps in one transaction. */
   createDraftPattern(input: CreatePatternInput): string | undefined;
   saveDetails(input: PatternDetailsDraft): void;
-  addStep(instruction: string): void;
+  readonly announcement: PatternEditorAnnouncement;
+  addSection(title: string): void;
+  renameSection(sectionId: string, title: string): void;
+  moveSectionUp(sectionId: string): void;
+  moveSectionDown(sectionId: string): void;
+  /** Moves the section's steps into its neighbour and removes the section. */
+  ungroupSection(sectionId: string): void;
+  addStepToSection(sectionId: string, instruction: string): void;
   editStep(stepId: string, instruction: string): void;
   deleteStep(stepId: string): void;
+  /** Within a section, swaps; at a section boundary, crosses into the neighbour. */
   moveStepUp(stepId: string): void;
   moveStepDown(stepId: string): void;
   deletePattern(): void;
@@ -54,6 +81,17 @@ export function usePatternEditor(patternId?: string): PatternEditor {
   const [state, setState] = useState<PatternEditorState>(
     patternId === undefined ? { status: 'create' } : { status: 'loading' },
   );
+  const [announcement, setAnnouncement] = useState<PatternEditorAnnouncement>({
+    message: '',
+    attempt: 0,
+  });
+
+  const announce = useCallback((message: string) => {
+    setAnnouncement((previous) => ({
+      message,
+      attempt: previous.attempt + 1,
+    }));
+  }, []);
 
   const applyLoaded = useCallback(
     (id: string) => {
@@ -64,6 +102,7 @@ export function usePatternEditor(patternId?: string): PatternEditor {
           : {
               status: 'ready',
               pattern: loaded.pattern,
+              sections: loaded.sections,
               steps: loaded.steps,
             },
       );
@@ -95,17 +134,22 @@ export function usePatternEditor(patternId?: string): PatternEditor {
     };
   }, [attempt, patternId, applyLoaded]);
 
+  /** Writes, re-reads, and reports whether both succeeded. */
   const mutate = useCallback(
-    (work: () => void) => {
+    (work: () => void): boolean => {
       if (patternId === undefined) {
-        return;
+        return false;
       }
 
       try {
         work();
         applyLoaded(patternId);
+
+        return true;
       } catch {
         setState({ status: 'failed' });
+
+        return false;
       }
     },
     [patternId, applyLoaded],
@@ -141,17 +185,115 @@ export function usePatternEditor(patternId?: string): PatternEditor {
     [patternId, patterns, mutate],
   );
 
-  const addStep = useCallback(
-    (instruction: string) => {
+  const addSection = useCallback(
+    (title: string) => {
       if (patternId === undefined) {
         return;
       }
 
+      if (
+        mutate(() => {
+          patterns.addSection(patternId, title);
+        })
+      ) {
+        announce(`Added section ${title}.`);
+      }
+    },
+    [patternId, patterns, mutate, announce],
+  );
+
+  const renameSection = useCallback(
+    (sectionId: string, title: string) => {
+      if (
+        mutate(() => {
+          patterns.renameSection(sectionId, title);
+        })
+      ) {
+        announce(`Renamed section to ${title}.`);
+      }
+    },
+    [patterns, mutate, announce],
+  );
+
+  const moveSection = useCallback(
+    (sectionId: string, direction: 'up' | 'down') => {
+      if (state.status !== 'ready' || patternId === undefined) {
+        return;
+      }
+
+      const order = state.sections.map((section) => section.id);
+      const from = order.indexOf(sectionId);
+      const to = direction === 'up' ? from - 1 : from + 1;
+      const section = state.sections[from];
+      const displaced = order[to];
+      if (section === undefined || displaced === undefined) {
+        return;
+      }
+
+      const reordered = [...order];
+      reordered[from] = displaced;
+      reordered[to] = sectionId;
+
+      if (
+        mutate(() => {
+          patterns.reorderSections(patternId, reordered);
+        })
+      ) {
+        announce(`Moved section ${section.title} ${direction}.`);
+      }
+    },
+    [state, patternId, patterns, mutate, announce],
+  );
+
+  const moveSectionUp = useCallback(
+    (sectionId: string) => {
+      moveSection(sectionId, 'up');
+    },
+    [moveSection],
+  );
+
+  const moveSectionDown = useCallback(
+    (sectionId: string) => {
+      moveSection(sectionId, 'down');
+    },
+    [moveSection],
+  );
+
+  const ungroupSection = useCallback(
+    (sectionId: string) => {
+      if (state.status !== 'ready') {
+        return;
+      }
+
+      const section = state.sections.find((each) => each.id === sectionId);
+      const target = ungroupTarget(state.sections, sectionId);
+      const targetSection = state.sections.find(
+        (each) => each.id === target?.sectionId,
+      );
+      if (section === undefined || targetSection === undefined) {
+        return;
+      }
+
+      if (
+        mutate(() => {
+          patterns.ungroupSection(sectionId);
+        })
+      ) {
+        announce(
+          `Ungrouped ${section.title}. Its steps joined ${targetSection.title}.`,
+        );
+      }
+    },
+    [state, patterns, mutate, announce],
+  );
+
+  const addStepToSection = useCallback(
+    (sectionId: string, instruction: string) => {
       mutate(() => {
-        patterns.addStep(patternId, instruction);
+        patterns.addStepToSection(sectionId, instruction);
       });
     },
-    [patternId, patterns, mutate],
+    [patterns, mutate],
   );
 
   const editStep = useCallback(
@@ -173,44 +315,60 @@ export function usePatternEditor(patternId?: string): PatternEditor {
   );
 
   const moveStep = useCallback(
-    (stepId: string, direction: -1 | 1) => {
-      if (state.status !== 'ready' || patternId === undefined) {
+    (stepId: string, direction: 'up' | 'down') => {
+      if (state.status !== 'ready') {
         return;
       }
 
-      const order = state.steps.map((step) => step.id);
-      const from = order.indexOf(stepId);
-      const to = from + direction;
-      if (from === -1 || to < 0 || to >= order.length) {
+      const move = planStepMove(
+        groupStepsBySection(state.sections, state.steps),
+        stepId,
+        direction,
+      );
+      if (move === undefined) {
         return;
       }
 
-      const reordered = [...order];
-      const moved = reordered[from];
-      const displaced = reordered[to];
-      if (moved === undefined || displaced === undefined) {
+      if (move.kind === 'reorder') {
+        mutate(() => {
+          patterns.reorderSectionSteps(move.sectionId, move.orderedStepIds);
+        });
+
         return;
       }
-      reordered[from] = displaced;
-      reordered[to] = moved;
 
-      mutate(() => {
-        patterns.reorderSteps(patternId, reordered);
-      });
+      const number = state.steps.findIndex((step) => step.id === stepId) + 1;
+      const target = state.sections.find(
+        (section) => section.id === move.targetSectionId,
+      );
+      if (
+        mutate(() => {
+          patterns.moveStepToSection(
+            move.stepId,
+            move.targetSectionId,
+            move.targetIndex,
+          );
+        }) &&
+        target !== undefined
+      ) {
+        // Crossing a boundary keeps the step's place in reading order, so its
+        // number is the same before and after; only its section changed.
+        announce(`Step ${number} moved to ${target.title}.`);
+      }
     },
-    [state, patternId, patterns, mutate],
+    [state, patterns, mutate, announce],
   );
 
   const moveStepUp = useCallback(
     (stepId: string) => {
-      moveStep(stepId, -1);
+      moveStep(stepId, 'up');
     },
     [moveStep],
   );
 
   const moveStepDown = useCallback(
     (stepId: string) => {
-      moveStep(stepId, 1);
+      moveStep(stepId, 'down');
     },
     [moveStep],
   );
@@ -237,7 +395,13 @@ export function usePatternEditor(patternId?: string): PatternEditor {
     retry,
     createDraftPattern,
     saveDetails,
-    addStep,
+    announcement,
+    addSection,
+    renameSection,
+    moveSectionUp,
+    moveSectionDown,
+    ungroupSection,
+    addStepToSection,
     editStep,
     deleteStep,
     moveStepUp,

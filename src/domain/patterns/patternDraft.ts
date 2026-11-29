@@ -33,6 +33,16 @@ export function validateStepInstruction(raw: string): FieldResult {
   return { ok: true, value };
 }
 
+/** A required section title: trimmed, non-empty, and never whitespace-only. */
+export function validateSectionTitle(raw: string): FieldResult {
+  const value = raw.trim();
+  if (value === '') {
+    return { ok: false, message: 'Give this section a name.' };
+  }
+
+  return { ok: true, value };
+}
+
 /** Optional notes: trimmed, with blank collapsing to `undefined` (SQL `NULL`). */
 export function normalizePatternNotes(raw: string): string | undefined {
   const value = raw.trim();

@@ -2,9 +2,11 @@ import type { SqliteConnection } from './sqliteConnection';
 
 /**
  * Larger than any list a maker can build, so shifted rows cannot collide with
- * rows that still hold their original position.
+ * rows that still hold their original position. Exported so a caller that parks
+ * a row above an offset list (a step moving across sections, issue #82) derives
+ * its park value from this one constant.
  */
-const POSITION_OFFSET = 1_000_000;
+export const POSITION_OFFSET = 1_000_000;
 
 export interface ReorderStatements {
   /** `UPDATE <table> SET position = position + ? WHERE <parent>_id = ?` */
