@@ -203,6 +203,13 @@ describe('B3: a labelled round is always a step and ends a notes block', () => {
     });
   });
 
+  it('a blank line after a materials list ends it, so unlabelled steps after it are steps', () => {
+    expect(parsePastedPattern('Scarf\n\nMaterials\n- Aran yarn\n\nCh 20.\nTurn.')).toStrictEqual({
+      ok: true,
+      draft: { title: 'Scarf', notes: 'Materials\n- Aran yarn', sections: [{ steps: ['Ch 20.', 'Turn.'] }] },
+    });
+  });
+
   it('with a later part, the body rounds are steps, not notes', () => {
     expect(draftOf(parsePastedPattern(V_BUNNY_EARS)).sections).toStrictEqual([
       { steps: ['Rnd 1: 6 sc in MR (6)', 'Rnd 2: inc around (12)', 'Rnd 3: sc around (12)', 'Fasten off.'] },
