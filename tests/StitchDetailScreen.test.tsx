@@ -8,11 +8,7 @@ import { applyBundledStitchSeed } from '@/data/seed/stitchSeed';
 import { StitchDetailScreen } from '@/features/dictionary/presentation/StitchDetailScreen';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
-import {
-  dashOffsets,
-  renderedNodes,
-  type RenderedNode,
-} from './support/renderedArt';
+import { renderedNodes, type RenderedNode } from './support/renderedArt';
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 
 // Rendered outside a navigator, so navigation is captured rather than
@@ -49,8 +45,9 @@ const CHAIN_STEPS = [
 
 /**
  * Single crochet's five sentences, written out here rather than read from the
- * seed. Issue #46 adds a drawing under each one; these literals are what proves
- * it altered no character of the text (and no step's position) while doing so.
+ * seed. Issue #80 draws a static diagram under each one; these literals are what
+ * proves it altered no character of the text (and no step's position) while
+ * doing so.
  */
 const SINGLE_CROCHET_STEPS = [
   'Insert the hook front to back under both top loops of the next stitch.',
@@ -66,9 +63,9 @@ function stepLabels() {
     .map((step) => step.props.accessibilityLabel);
 }
 
-/** The step drawings, which are hidden from assistive technology by design. */
-function artNodes() {
-  return screen.queryAllByTestId(/^stitch-step-art-/u, {
+/** The step diagrams, which are hidden from assistive technology by design. */
+function diagramNodes() {
+  return screen.queryAllByTestId(/^stitch-step-diagram-/u, {
     includeHiddenElements: true,
   });
 }
@@ -81,7 +78,7 @@ function textOf(node: RenderedNode): string {
 }
 
 /**
- * Where the sentence and the drawing sit inside one step card. `renderedNodes`
+ * Where the sentence and the diagram sit inside one step card. `renderedNodes`
  * walks pre-order, so a smaller index is rendered — and so laid out — above.
  */
 function stepCardOrder(index: number) {
@@ -94,8 +91,8 @@ function stepCardOrder(index: number) {
     sentence: nodes.findIndex(
       (node) => textOf(node) === SINGLE_CROCHET_STEPS[index],
     ),
-    art: nodes.findIndex(
-      (node) => node.props.testID === `stitch-step-art-${index}`,
+    diagram: nodes.findIndex(
+      (node) => node.props.testID === `stitch-step-diagram-${index}`,
     ),
   };
 }
@@ -131,7 +128,7 @@ describe('StitchDetailScreen', () => {
 
   afterEach(() => {
     database.close();
-    (Reanimated.useReducedMotion as jest.Mock).mockReturnValue(false);
+    jest.restoreAllMocks();
   });
 
   it('renders the stitch identity and every instruction in authored order', async () => {
@@ -154,7 +151,7 @@ describe('StitchDetailScreen', () => {
     );
   });
 
-  it('draws single crochet with one animation per step and its text untouched', async () => {
+  it('draws single crochet with one static diagram per step and its text untouched', async () => {
     await render(tree(seeded, singleCrochetId));
 
     expect(stepLabels()).toStrictEqual(
@@ -163,59 +160,71 @@ describe('StitchDetailScreen', () => {
           `Step ${index + 1} of ${SINGLE_CROCHET_STEPS.length}: ${instruction}`,
       ),
     );
-    // Five sentences, five drawings — and the accessibility tree above still
-    // exposes exactly the five step labels, so the art added nothing to read.
-    expect(artNodes()).toHaveLength(5);
+    // Five sentences, five diagrams — and the accessibility tree above still
+    // exposes exactly the five step labels, so the diagrams added nothing to read.
+    expect(diagramNodes()).toHaveLength(5);
   });
 
-  it('renders every drawing below its instruction sentence, never above it', async () => {
+  it('renders every diagram below its instruction sentence, never above it', async () => {
     await render(tree(seeded, singleCrochetId));
 
-    // The sentence keeps the top of the card at every text size: art placed
-    // above the row would push the instruction column down and, on a large
-    // system font, squeeze it. Order is the only part of that Jest can see.
+    // The sentence keeps the top of the card at every text size: a diagram
+    // placed above the row would push the instruction column down and, on a
+    // large system font, squeeze it. Order is the only part of that Jest can see.
     for (let index = 0; index < SINGLE_CROCHET_STEPS.length; index += 1) {
-      const { sentence, art } = stepCardOrder(index);
+      const { sentence, diagram } = stepCardOrder(index);
 
       expect(sentence).toBeGreaterThanOrEqual(0);
-      expect(art).toBeGreaterThan(sentence);
+      expect(diagram).toBeGreaterThan(sentence);
     }
   });
 
-  it('negative branch: under reduced motion every drawing paints finished, with no delay to the text', async () => {
-    (Reanimated.useReducedMotion as jest.Mock).mockReturnValue(true);
+  it('nothing on the stitch detail screen animates the diagrams', async () => {
     const withTiming = jest.spyOn(Reanimated, 'withTiming');
+    const withSpring = jest.spyOn(Reanimated, 'withSpring');
+    // The screen's pressables keep their press-scale micro-interaction, so
+    // `useAnimatedStyle` legitimately runs here; what must never call it is the
+    // diagram subtree. Each call records who made it.
+    const callers: string[] = [];
+    const realUseAnimatedStyle = Reanimated.useAnimatedStyle;
+    jest
+      .spyOn(Reanimated, 'useAnimatedStyle')
+      .mockImplementation((...args: Parameters<typeof realUseAnimatedStyle>) => {
+        callers.push(new Error('caller').stack ?? '');
+        return realUseAnimatedStyle(...args);
+      });
 
-    try {
-      await render(tree(seeded, singleCrochetId));
+    await render(tree(seeded, singleCrochetId));
 
-      // The sentences are present in this same first render: nothing about the
-      // text waits on an animation that, here, never runs at all.
-      expect(stepLabels()).toStrictEqual(
-        SINGLE_CROCHET_STEPS.map(
-          (instruction, index) =>
-            `Step ${index + 1} of ${SINGLE_CROCHET_STEPS.length}: ${instruction}`,
+    // The sentences and the diagrams are in this same first render, and no
+    // animation API ran to produce the diagrams. A re-introduced animated path
+    // would be invisible to every other suite — which is how #46 shipped one
+    // that never moved on device.
+    expect(stepLabels()).toHaveLength(5);
+    expect(diagramNodes()).toHaveLength(5);
+    expect(withTiming).not.toHaveBeenCalled();
+    expect(withSpring).not.toHaveBeenCalled();
+    // Non-vacuous: the spy did see the pressables' calls…
+    expect(callers.length).toBeGreaterThan(0);
+    // …and none of them came from a diagram.
+    expect(callers.filter((stack) => stack.includes('StitchStepDiagram'))).toStrictEqual([]);
+    expect(
+      diagramNodes().flatMap((node) =>
+        renderedNodes(node as unknown as RenderedNode).filter(
+          (inner) => inner.props.animatedProps !== undefined,
         ),
-      );
-      expect(
-        artNodes().flatMap((node) =>
-          dashOffsets(node as unknown as RenderedNode),
-        ),
-      ).toStrictEqual([0, 0, 0, 0, 0]);
-      expect(withTiming).not.toHaveBeenCalled();
-    } finally {
-      jest.restoreAllMocks();
-    }
+      ),
+    ).toStrictEqual([]);
   });
 
-  it('negative branch: a bundled stitch with no authored art renders none', async () => {
+  it('negative branch: a bundled stitch with no authored diagram renders none', async () => {
     await render(tree(seeded, chainId));
 
     expect(screen.getAllByLabelText(/^Step \d+ of \d+: /u)).toHaveLength(5);
-    expect(artNodes()).toStrictEqual([]);
+    expect(diagramNodes()).toStrictEqual([]);
   });
 
-  it('negative branch: a maker-owned stitch has no slug, so it renders no art', async () => {
+  it('negative branch: a maker-owned stitch has no slug, so it renders no diagram', async () => {
     // Inserted through the connection because the repository's only write path
     // is the seed upsert; ownership 'user' is exactly the row shape a maker's
     // own stitch takes, with slug and seed_version NULL.
@@ -237,7 +246,7 @@ describe('StitchDetailScreen', () => {
         'Step 1 of 1: Yarn over four times and pull through.',
       ),
     ).toBeOnTheScreen();
-    expect(artNodes()).toStrictEqual([]);
+    expect(diagramNodes()).toStrictEqual([]);
   });
 
   it('renders no imagery for a text-only bundled stitch', async () => {

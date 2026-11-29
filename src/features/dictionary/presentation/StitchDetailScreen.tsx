@@ -3,8 +3,8 @@ import { useRouter } from 'expo-router';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { DIFFICULTY_LABEL } from '@/features/dictionary/presentation/stitchLabels';
-import { StitchStepAnimation } from '@/features/dictionary/presentation/StitchStepAnimation';
-import { stitchStepArt } from '@/features/dictionary/presentation/stitchStepArt';
+import { StitchStepDiagram } from '@/features/dictionary/presentation/StitchStepDiagram';
+import { stitchStepDiagram } from '@/features/dictionary/presentation/stitchDiagram';
 import { useStitchDetail } from '@/features/dictionary/presentation/useStitchDetail';
 import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
@@ -123,9 +123,9 @@ export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
           </Text>
           <View className="gap-3">
             {state.stitch.instructions.map((instruction, index) => {
-              // Absent for every stitch without authored art, and for a
-              // maker-owned stitch, which carries no slug at all.
-              const art = stitchStepArt(state.stitch.slug, index);
+              // Absent for every stitch without an authored diagram, and for
+              // a maker-owned stitch, which carries no slug at all.
+              const diagram = stitchStepDiagram(state.stitch.slug, index);
 
               return (
                 <View
@@ -144,8 +144,8 @@ export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
                   </View>
                   {/* Below the sentence, so a large system text size never
                       squeezes the instruction column. */}
-                  {art === undefined ? null : (
-                    <StitchStepAnimation art={art} stepIndex={index} />
+                  {diagram === undefined ? null : (
+                    <StitchStepDiagram diagram={diagram} stepIndex={index} />
                   )}
                 </View>
               );
