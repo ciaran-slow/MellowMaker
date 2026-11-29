@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 import { BackHandler, Text, View } from 'react-native';
 
 import { CraftCard } from '@/ui/components/CraftCard';
@@ -24,6 +25,19 @@ type CraftConfirmDialogProps = {
  *
  * Meaning never rests on colour alone: the body spells out the consequence in
  * words and is announced as an assertive `alert`.
+ *
+ * A confirmation never outlives its screen's focus (architecture §10, #73).
+ * The overlay is in-screen, so the tab bar stays reachable under it, and every
+ * route is a hidden `Tabs` screen that stays mounted. When the screen blurs
+ * while the dialog is open, the dialog cancels itself through `onCancel` — the
+ * same path as "Keep …" — so the owner's `visible` state is false before the
+ * maker can come back. Without it the dialog reappeared on the next visit
+ * (where `useBackToParent`'s freshly focused listener outranked this one and
+ * took system back to the screen behind), carried over onto another record's
+ * editor, and its listener swallowed a system back on a library root while the
+ * screen was hidden. It lives here, not in each owner, so no owner can skip it.
+ * The one owner obligation that remains is that `onCancel` closes the dialog,
+ * which `tests/systemBackNavigation.test.tsx` pins per owner.
  */
 export function CraftConfirmDialog({
   body,
@@ -35,6 +49,23 @@ export function CraftConfirmDialog({
   title,
   visible,
 }: CraftConfirmDialogProps) {
+  // Read at blur time, so the focus effect itself registers once per focus.
+  const latest = useRef({ visible, onCancel });
+  useEffect(() => {
+    latest.current = { visible, onCancel };
+  }, [visible, onCancel]);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (latest.current.visible) {
+          latest.current.onCancel();
+        }
+      },
+      [],
+    ),
+  );
+
   useEffect(() => {
     if (!visible) {
       return;

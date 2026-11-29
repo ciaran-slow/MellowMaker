@@ -28,6 +28,16 @@ jest.mock('react-native/Libraries/Utilities/BackHandler', () =>
 
 const routes = 'src/app';
 
+/**
+ * Every case drives the real router, and the first one in a cold Jest process
+ * also pays for transforming it. Under the default 5 s timeout that first case
+ * can overrun, and an overrun leaves its `act()` scope open, which reddens every
+ * later case in the file (seen once by verify: 20/20 red on a cold cache, 28/28
+ * green on re-run). A suite-wide budget removes the overrun at its cause; a
+ * genuinely hung case still fails, just later.
+ */
+jest.setTimeout(30_000);
+
 async function pressSystemBack(): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const emitter = require('react-native/Libraries/EventEmitter/RCTDeviceEventEmitter')
@@ -41,21 +51,39 @@ async function pressSystemBack(): Promise<void> {
 let exitApp: jest.SpyInstance;
 /** What each `hardwareBackPress` listener returned, in the order it ran. */
 let listenerResults: (boolean | null | undefined)[];
+/**
+ * How many `hardwareBackPress` listeners are registered right now: expo-router's
+ * container is always one, and a focused child screen adds exactly one more.
+ */
+let liveListeners: number;
 
 beforeEach(() => {
   exitApp = jest.spyOn(BackHandler, 'exitApp').mockImplementation(() => {});
   listenerResults = [];
+  liveListeners = 0;
   const addEventListener = BackHandler.addEventListener.bind(BackHandler);
   jest
     .spyOn(BackHandler, 'addEventListener')
-    .mockImplementation((eventName, handler) =>
-      addEventListener(eventName, (event) => {
+    .mockImplementation((eventName, handler) => {
+      const subscription = addEventListener(eventName, (event) => {
         const consumed = handler(event);
         listenerResults.push(consumed);
 
         return consumed;
-      }),
-    );
+      });
+      liveListeners += 1;
+      let removed = false;
+
+      return {
+        remove: () => {
+          if (!removed) {
+            removed = true;
+            liveListeners -= 1;
+          }
+          subscription.remove();
+        },
+      };
+    });
 });
 
 afterEach(() => {
@@ -90,6 +118,9 @@ async function seedGuide() {
 }
 
 describe('Android system back on a child screen lands where its back control does', () => {
+  // "Consumes the press" is pinned on every surface, not one: each case below
+  // asserts the listener results, so a screen whose listener answered `false`
+  // (letting expo-router's container also dispatch `GO_BACK`) is red by name.
   it('pattern viewer → the pattern library', async () => {
     const { patternId } = await seedPattern('Sky Scarf');
     const result = renderRouter(routes, { initialUrl: '/patterns' });
@@ -130,6 +161,8 @@ describe('Android system back on a child screen lands where its back control doe
       expect(result.getPathname()).toBe('/patterns');
     });
     expect(exitApp).not.toHaveBeenCalled();
+    // Only the screen's listener ran: it is newer than the container's.
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('pattern viewer reached by the post-create replace → the library', async () => {
@@ -157,6 +190,7 @@ describe('Android system back on a child screen lands where its back control doe
     });
     expect(await screen.findByLabelText('Meadow Wrap')).toBeOnTheScreen();
     expect(exitApp).not.toHaveBeenCalled();
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('pattern editor → the pattern viewer, then → the library', async () => {
@@ -188,6 +222,7 @@ describe('Android system back on a child screen lands where its back control doe
     await waitFor(() => {
       expect(result.getPathname()).toBe('/patterns');
     });
+    expect(listenerResults).toStrictEqual([true, true]);
   });
 
   it('new pattern → the pattern library, creating nothing', async () => {
@@ -210,6 +245,7 @@ describe('Android system back on a child screen lands where its back control doe
       expect(result.getPathname()).toBe('/patterns');
     });
     expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('guide working view → the guide library', async () => {
@@ -233,6 +269,7 @@ describe('Android system back on a child screen lands where its back control doe
     expect(
       screen.getByRole('button', { name: 'Import from YouTube' }),
     ).toBeOnTheScreen();
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('guide editor → the guide, then → the library', async () => {
@@ -259,6 +296,7 @@ describe('Android system back on a child screen lands where its back control doe
     await waitFor(() => {
       expect(result.getPathname()).toBe('/guides');
     });
+    expect(listenerResults).toStrictEqual([true, true]);
   });
 
   it('guide editor opened by deep link → the guide', async () => {
@@ -274,6 +312,7 @@ describe('Android system back on a child screen lands where its back control doe
     await waitFor(() => {
       expect(result.getPathname()).toBe(`/guides/${guideId}`);
     });
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('guide import → the guide library', async () => {
@@ -293,6 +332,7 @@ describe('Android system back on a child screen lands where its back control doe
     await waitFor(() => {
       expect(result.getPathname()).toBe('/guides');
     });
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('save guide as pattern → the guide, writing no pattern', async () => {
@@ -315,16 +355,24 @@ describe('Android system back on a child screen lands where its back control doe
       expect(result.getPathname()).toBe(`/guides/${guideId}`);
     });
     expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
+    expect(listenerResults).toStrictEqual([true]);
   });
 
   it('stitch detail → the stitch list (control: Stitches is also the first route)', async () => {
     const result = renderRouter(routes, { initialUrl: '/dictionary' });
     await result;
 
+    // The list root has only expo-router's container listener.
+    expect(liveListeners).toBe(1);
+
     await fireEvent.press(
       await screen.findByLabelText('Single crochet, sc, Beginner'),
     );
     expect(await screen.findByText('Abbreviation sc')).toBeOnTheScreen();
+    // The landing alone cannot show the detail's listener (the container's
+    // `GO_BACK` also reaches Stitches), so its registration is pinned directly:
+    // arriving adds one listener, and leaving removes it.
+    expect(liveListeners).toBe(2);
 
     await pressSystemBack();
 
@@ -333,6 +381,8 @@ describe('Android system back on a child screen lands where its back control doe
     });
     expect(screen.getByLabelText('Search stitches')).toBeOnTheScreen();
     expect(exitApp).not.toHaveBeenCalled();
+    expect(listenerResults).toStrictEqual([true]);
+    expect(liveListeners).toBe(1);
   });
 });
 
@@ -412,6 +462,57 @@ describe('the system-back listener is scoped to focus, not to mount', () => {
   });
 });
 
+describe('a screen reused for another record sends system back to that record', () => {
+  // The editor route is one hidden `Tabs` screen whose `patternId` param
+  // changes, so the instance (and its focus-scoped listener's closure) outlives
+  // the first pattern. The listener must read the latest parent, not the first.
+  it("pattern editor: after A's editor, B's editor's system back lands on B's viewer", async () => {
+    const first = await seedPattern('Sky Scarf');
+    const second = first.database.repositories.patterns.createPattern({
+      title: 'Meadow Wrap',
+      steps: ['Chain 12'],
+    }).pattern.id;
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${first.patternId}/edit`);
+    });
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${first.patternId}`);
+    });
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Meadow Wrap'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${second}`);
+    });
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${second}/edit`);
+    });
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${second}`);
+    });
+    expect(
+      await screen.findByRole('header', { name: 'Meadow Wrap' }),
+    ).toBeOnTheScreen();
+  });
+});
+
 describe('an open confirmation dialog takes system back first', () => {
   it('pattern editor: the first press keeps the pattern, the second goes to the viewer', async () => {
     const { database, patternId } = await seedPattern('Sky Scarf');
@@ -477,6 +578,260 @@ describe('an open confirmation dialog takes system back first', () => {
     await waitFor(() => {
       expect(result.getPathname()).toBe(`/guides/${guideId}`);
     });
+  });
+});
+
+describe('a confirmation dialog takes system back first on the working views too', () => {
+  it('pattern viewer: Reset on a counter, then the first press keeps the count, the second goes to the library', async () => {
+    const { patternId } = await seedPattern('Sky Scarf');
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${patternId}`,
+    });
+    await result;
+    await screen.findByRole('header', { name: 'Sky Scarf' });
+
+    await fireEvent.press(await screen.findByLabelText('Increase Rows'));
+    expect(await screen.findByLabelText('Rows: 1')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Reset Rows'));
+    expect(screen.getByText('Reset this counter?')).toBeOnTheScreen();
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(screen.queryByText('Reset this counter?')).not.toBeOnTheScreen();
+    });
+    expect(result.getPathname()).toBe(`/patterns/${patternId}`);
+    expect(screen.getByLabelText('Rows: 1')).toBeOnTheScreen();
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    // The dialog's listener consumed the first press, the viewer's the second.
+    expect(listenerResults).toStrictEqual([true, true]);
+  });
+});
+
+/**
+ * The dialog is an in-screen overlay, so the tab bar stays reachable while it is
+ * open, and every route is a hidden `Tabs` screen that stays mounted. A dialog
+ * that outlived its screen's focus used to (a) reappear on the next visit,
+ * where the screen's re-registered system-back listener outranked it, (b) carry
+ * over onto another record's editor, and (c) swallow a system back on a library
+ * root from the hidden screen. `CraftConfirmDialog` now cancels itself when its
+ * screen blurs (architecture §10), for every owner; the guard in
+ * `backControlConvention.test.ts` holds each owner to a case here.
+ */
+describe('a confirmation dialog is cancelled when its screen loses focus', () => {
+  it('pattern editor: a dialog left by a tab press is gone on re-entry, and system back follows the control', async () => {
+    const { database, patternId } = await seedPattern('Sky Scarf');
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete pattern' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Yes, delete pattern' }),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${patternId}/edit`);
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Yes, delete pattern' }),
+    ).not.toBeOnTheScreen();
+    await screen.findByRole('button', { name: 'Back to pattern' });
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${patternId}`);
+    });
+    expect(listenerResults).toStrictEqual([true]);
+    expect(
+      screen.queryByRole('button', { name: 'Yes, delete pattern' }),
+    ).not.toBeOnTheScreen();
+    expect(
+      database.repositories.patterns.getPatternWithSteps(patternId),
+    ).toBeDefined();
+  });
+
+  it('guide editor: a dialog left by a tab press is gone on re-entry, and system back follows the control', async () => {
+    const { database, guideId } = await seedGuide();
+    const result = renderRouter(routes, { initialUrl: `/guides/${guideId}` });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit guide' }),
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete guide' }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Yes, delete guide' }),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await fireEvent.press(
+      await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit guide' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/guides/${guideId}/edit`);
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Yes, delete guide' }),
+    ).not.toBeOnTheScreen();
+    await screen.findByRole('button', { name: 'Back to guide' });
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/guides/${guideId}`);
+    });
+    expect(listenerResults).toStrictEqual([true]);
+    expect(
+      screen.queryByRole('button', { name: 'Yes, delete guide' }),
+    ).not.toBeOnTheScreen();
+    expect(
+      database.repositories.guides.getGuideWithSteps(guideId),
+    ).toBeDefined();
+  });
+
+  it("pattern editor: a dialog left open on A's editor does not appear on B's editor", async () => {
+    const first = await seedPattern('Sky Scarf');
+    const patterns = first.database.repositories.patterns;
+    const second = patterns.createPattern({
+      title: 'Meadow Wrap',
+      steps: ['Chain 12'],
+    }).pattern.id;
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete pattern' }),
+    );
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+
+    await fireEvent.press(await screen.findByLabelText('Meadow Wrap'));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${second}/edit`);
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Yes, delete pattern' }),
+    ).not.toBeOnTheScreen();
+    await screen.findByRole('button', { name: 'Back to pattern' });
+    expect(patterns.getPatternWithSteps(first.patternId)).toBeDefined();
+    expect(patterns.getPatternWithSteps(second)).toBeDefined();
+  });
+
+  it('pattern editor: a dialog left open on a hidden editor does not swallow system back on a library root', async () => {
+    await seedPattern('Sky Scarf');
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete pattern' }),
+    );
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    // Only expo-router's container answered, and only it is left listening.
+    expect(listenerResults).toStrictEqual([true]);
+    expect(liveListeners).toBe(1);
+  });
+
+  it('pattern viewer counter: a Reset dialog left by a tab press is gone on return', async () => {
+    const { patternId } = await seedPattern('Sky Scarf');
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await fireEvent.press(await screen.findByLabelText('Increase Rows'));
+    await fireEvent.press(await screen.findByLabelText('Reset Rows'));
+    expect(screen.getByText('Reset this counter?')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${patternId}`);
+    });
+    await screen.findByRole('header', { name: 'Sky Scarf' });
+
+    expect(screen.queryByText('Reset this counter?')).not.toBeOnTheScreen();
+    // Cancelled, not confirmed: the count is untouched.
+    expect(screen.getByLabelText('Rows: 1')).toBeOnTheScreen();
+  });
+
+  it('guide working view counter: a Reset dialog left by a tab press is gone on return', async () => {
+    const { guideId } = await seedGuide();
+    const result = renderRouter(routes, { initialUrl: '/guides' });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+    );
+    await fireEvent.press(await screen.findByLabelText('Increase Rows'));
+    await fireEvent.press(await screen.findByLabelText('Reset Rows'));
+    expect(screen.getByText('Reset this counter?')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await fireEvent.press(
+      await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/guides/${guideId}`);
+    });
+    await screen.findByRole('header', { name: 'Amigurumi Basics' });
+
+    expect(screen.queryByText('Reset this counter?')).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Rows: 1')).toBeOnTheScreen();
   });
 });
 

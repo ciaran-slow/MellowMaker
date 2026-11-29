@@ -18,7 +18,8 @@ import { BackHandler } from 'react-native';
  * Why it registers once per focus and reads the latest handler through a ref:
  * `BackHandler` calls listeners newest-first. A `CraftConfirmDialog` opened on
  * this screen registers after the focus did, so it takes system back first and
- * cancels; re-registering this listener on a re-render (an unstable `parent`
+ * cancels (it cancels itself when the screen blurs, so it is never still open
+ * when this listener re-registers on the next focus); re-registering this listener on a re-render (an unstable `parent`
  * object, a new `router`) would move it above the open dialog and steal that
  * press.
  *
