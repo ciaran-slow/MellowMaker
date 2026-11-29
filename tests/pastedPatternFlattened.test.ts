@@ -492,4 +492,48 @@ describe('citation noise: the exact rule', () => {
     const raw = 'Ball\n\n10\n\nRnd 1: 6 sc in MR (6)';
     expect(draftOf(parsePastedPattern(raw)).notes).toBe('10');
   });
+
+  it('a source link after plain text with no page-title separator cuts only the link', () => {
+    const raw = 'Ball\n\nRnd 1: 6 sc in MR (6)\nThe ears sit on top like this (https://site.com/e?utm_source=chatgpt.com)';
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'The ears sit on top like this',
+    ]);
+  });
+});
+
+describe('table and abbreviation limits (fix loop 2 mutation self-check)', () => {
+  const TABLE = 'Ball\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\ninc around\n12\n';
+
+  it('a gap in the round numbers ends the table; the rest are ordinary lines', () => {
+    expect(draftOf(parsePastedPattern(`${TABLE}4\nsc around\n12`)).sections[0]?.steps).toStrictEqual([
+      'Round 1: 6 sc in MR (6)',
+      'Round 2: inc around (12)',
+      '4',
+      'sc around',
+      '12',
+    ]);
+  });
+
+  it('a repeated round number ends the table too', () => {
+    expect(draftOf(parsePastedPattern(`${TABLE}2\nsc around\n12`)).sections[0]?.steps).toStrictEqual([
+      'Round 1: 6 sc in MR (6)',
+      'Round 2: inc around (12)',
+      '2',
+      'sc around',
+      '12',
+    ]);
+  });
+
+  it('an abbreviation table stops at a key written as a heading, even in capitals', () => {
+    const raw = 'Ball\nAbbreviation\nMeaning\nSC\nSingle crochet\n**HEAD**\nWork in rounds.\nRnd 1: 6 sc in MR (6)';
+    expect(parsePastedPattern(raw)).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Ball',
+        notes: 'SC — Single crochet',
+        sections: [{ name: 'HEAD', steps: ['Work in rounds.', 'Rnd 1: 6 sc in MR (6)'] }],
+      },
+    });
+  });
 });

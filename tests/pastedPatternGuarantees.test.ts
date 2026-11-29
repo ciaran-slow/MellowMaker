@@ -327,6 +327,14 @@ const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[]
 
     return `Round\nInstructions\nStitch count\n${rows}`;
   }],
+  ['a four-column table whose counts all equal the next round (long rival chains, memoised)', (length) => {
+    let rows = '';
+    for (let round = 1; rows.length < length - 80; round += 1) {
+      rows += `${round}\nsc around\n${round + 1}\nnote\n`;
+    }
+
+    return `Round\nInstructions\nStitch count\nNotes\n${rows}`;
+  }],
   ['a table broken after its first row (verbatim remainder)', (length) => `Round\nInstructions\nStitch count\n1\nsc\n${fill('6\nsc\n', length - 40)}`],
   ['closing lines after the last step', (length) => `Rnd 1: sc\n${fill('Enjoy!\n', length - 10)}`],
   ['citation lines', (length) => fill('Ball (https://images.openai.com/a)\n', length)],
