@@ -31,6 +31,7 @@ import {
   useScreenContentInsets,
   type ScreenContentInsets,
 } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const OPEN_FAILED_TITLE = "We couldn't open this guide";
@@ -69,11 +70,10 @@ export function GuideWorkingViewScreen({
     }, [refresh]),
   );
 
-  // A back control navigates to its route's parent (architecture §10), from
-  // every arrival — library row, deep link, or the post-import replace landing.
-  const goBack = useCallback(() => {
-    router.navigate('/guides');
-  }, [router]);
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10), from every arrival — library row, deep link, or
+  // the post-import replace landing.
+  const goBack = useBackToParent('/guides');
 
   const openEditor = useCallback(() => {
     router.push({

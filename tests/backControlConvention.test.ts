@@ -13,10 +13,17 @@ import path from 'node:path';
  *
  * Walk-based (the #12 idiom): every `.ts`/`.tsx` under `src/` is scanned by
  * default, so a new screen cannot reintroduce the removed convention unseen —
- * which is how #51's Cancel acquired it. Scope is `src/` only: Android's
- * hardware back still dispatches `GO_BACK` through the navigator; this bans app
- * code calling it, not the platform. If nested per-tab stacks are ever
+ * which is how #51's Cancel acquired it. Scope is `src/` only: on a library
+ * root, where no screen listener answers, Android's system back still reaches
+ * expo-router's container, which dispatches `GO_BACK`; this bans app code
+ * calling it, not the platform. If nested per-tab stacks are ever
  * introduced, this guard is what must be revisited.
+ *
+ * Owner decision 2026-11-29: Android system back lands where the on-screen
+ * control does. Both are owned by one primitive, `useBackToParent`, so the
+ * second block below fails any back-control screen that does not use it (its
+ * system back would fall through to the navigator, i.e. Stitches) and any other
+ * `hardwareBackPress` listener in `src/` (a second system-back convention).
  */
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -38,7 +45,11 @@ const CARRIERS: readonly { name: string; pattern: RegExp }[] = [
   },
 ];
 
-/** Every screen that carries a back control, so a rename cannot drop one. */
+/**
+ * Every screen that carries a back control, so a rename cannot drop one. Those
+ * whose control reads "Back to …" are also discovered by the walk below; this
+ * list is what covers a differently labelled one (save-as-pattern's "Cancel").
+ */
 const BACK_CONTROL_SCREENS = [
   'src/features/dictionary/presentation/StitchDetailScreen.tsx',
   'src/features/guides/presentation/GuideEditorScreen.tsx',
@@ -112,5 +123,115 @@ describe('back-control convention: no navigator back in src/', () => {
         "function goBack() { router.navigate('/patterns'); }\nonPress={goBack}",
       ),
     ).toStrictEqual([]);
+  });
+});
+
+/** A string literal that starts "Back to …" — the shape of every back label. */
+const BACK_LABEL = /(['"`])Back to [a-z][^'"`\n]*\1/;
+const USES_PRIMITIVE = /\buseBackToParent\s*\(/;
+const SYSTEM_BACK_LISTENER = /\bhardwareBackPress\b/;
+
+/**
+ * The only files that may listen for system back: the primitive itself, and the
+ * confirmation dialog, which must take the press first while it is open.
+ */
+const SYSTEM_BACK_OWNERS = [
+  'src/ui/navigation/useBackToParent.ts',
+  'src/ui/components/CraftConfirmDialog.tsx',
+];
+
+const SAVE_AS_PATTERN = 'src/features/guides/presentation/SaveGuideAsPatternScreen.tsx';
+
+function isBackControlScreen(relative: string, source: string): boolean {
+  return (
+    BACK_CONTROL_SCREENS.includes(relative) ||
+    (relative.endsWith('.tsx') && BACK_LABEL.test(source))
+  );
+}
+
+function missingSystemBack(relative: string, source: string): boolean {
+  return isBackControlScreen(relative, source) && !USES_PRIMITIVE.test(source);
+}
+
+function strayListener(relative: string, source: string): boolean {
+  return (
+    !SYSTEM_BACK_OWNERS.includes(relative) && SYSTEM_BACK_LISTENER.test(source)
+  );
+}
+
+describe('back-control convention: system back follows the on-screen control', () => {
+  const walked = relativeFiles.map((file, index) => ({
+    file,
+    source: readFileSync(sourceFiles[index] ?? '', 'utf8'),
+  }));
+
+  it('discovers every hand-listed "Back to" screen by its label (the walk is live)', () => {
+    const discovered = walked
+      .filter(({ file, source }) => file.endsWith('.tsx') && BACK_LABEL.test(source))
+      .map(({ file }) => file);
+
+    expect(
+      BACK_CONTROL_SCREENS.filter(
+        (file) => file !== SAVE_AS_PATTERN && !discovered.includes(file),
+      ),
+    ).toStrictEqual([]);
+  });
+
+  it('every back-control screen owns its back through useBackToParent', () => {
+    const offenders = walked
+      .filter(({ file, source }) => missingSystemBack(file, source))
+      .map(({ file }) => file);
+
+    expect(offenders).toStrictEqual([]);
+  });
+
+  it('nothing else in src/ listens for hardwareBackPress', () => {
+    const offenders = walked
+      .filter(({ file, source }) => strayListener(file, source))
+      .map(({ file }) => file);
+
+    expect(offenders).toStrictEqual([]);
+    // The owners are real files that really listen, so the allowlist is live.
+    expect(
+      SYSTEM_BACK_OWNERS.filter((owner) => {
+        const entry = walked.find(({ file }) => file === owner);
+
+        return entry === undefined || !SYSTEM_BACK_LISTENER.test(entry.source);
+      }),
+    ).toStrictEqual([]);
+  });
+
+  it('non-tautology: a back control without the primitive, and a stray listener, are reported', () => {
+    const screenFile = 'src/features/example/presentation/ExampleScreen.tsx';
+    const wired =
+      "const goBack = useBackToParent('/patterns');\n<CraftPressable accessibilityLabel=\"Back to patterns\" onPress={goBack} />";
+    const unwired =
+      "const goBack = () => router.navigate('/patterns');\n<CraftPressable accessibilityLabel=\"Back to patterns\" onPress={goBack} />";
+    const ternaryLabel =
+      "const label = id === undefined ? 'Back to patterns' : 'Back to pattern';";
+
+    expect(missingSystemBack(screenFile, unwired)).toBe(true);
+    expect(missingSystemBack(screenFile, ternaryLabel)).toBe(true);
+    expect(missingSystemBack(screenFile, wired)).toBe(false);
+    // A hand-listed screen with no "Back to" label is still held to the rule.
+    expect(
+      missingSystemBack(SAVE_AS_PATTERN, "const cancel = () => router.navigate('/guides');"),
+    ).toBe(true);
+    // Prose that merely mentions going back is not a back control.
+    expect(
+      missingSystemBack(screenFile, '/** Back to input, writing nothing. */'),
+    ).toBe(false);
+    expect(
+      strayListener(
+        screenFile,
+        "BackHandler.addEventListener('hardwareBackPress', () => true);",
+      ),
+    ).toBe(true);
+    expect(
+      strayListener(
+        'src/ui/components/CraftConfirmDialog.tsx',
+        "BackHandler.addEventListener('hardwareBackPress', () => true);",
+      ),
+    ).toBe(false);
   });
 });

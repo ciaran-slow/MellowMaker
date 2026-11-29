@@ -22,6 +22,7 @@ import {
   keyboardAwareScrollProps,
   useScreenContentInsets,
 } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const READ_FAILED_TITLE = "We couldn't read this pattern";
@@ -70,11 +71,10 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
     }, [refresh]),
   );
 
-  // A back control navigates to its route's parent (architecture §10), from
-  // every arrival — library row, deep link, or the post-create replace landing.
-  const goBack = useCallback(() => {
-    router.navigate('/patterns');
-  }, [router]);
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10), from every arrival — library row, deep link, or
+  // the post-create replace landing.
+  const goBack = useBackToParent('/patterns');
 
   const openEditor = useCallback(() => {
     router.push({

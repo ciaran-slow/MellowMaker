@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { type Href, useRouter } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -35,6 +35,7 @@ import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
 import { useHoldFocusedField } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that change";
@@ -48,18 +49,20 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
   const editor = usePatternEditor(patternId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  // A back control navigates to its route's parent (architecture §10): the
-  // library for `/patterns/new`, the pattern's viewer for its editor. Branch on
-  // the route-derived prop, never on load state, so the label cannot change
-  // while the pattern loads.
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10): the library for `/patterns/new`, the pattern's
+  // viewer for its editor. Branch on the route-derived prop, never on load
+  // state, so neither the label nor the destination can change while the
+  // pattern loads.
   const backLabel = patternId === undefined ? 'Back to patterns' : 'Back to pattern';
-  function goBack() {
-    if (patternId === undefined) {
-      router.navigate('/patterns');
-    } else {
-      router.navigate({ pathname: '/patterns/[patternId]', params: { patternId } });
-    }
-  }
+  const parent = useMemo<Href>(
+    () =>
+      patternId === undefined
+        ? '/patterns'
+        : { pathname: '/patterns/[patternId]', params: { patternId } },
+    [patternId],
+  );
+  const goBack = useBackToParent(parent);
 
   function confirmDelete() {
     editor.deletePattern();
