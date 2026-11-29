@@ -1,6 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -29,6 +28,7 @@ import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that change";
@@ -38,15 +38,15 @@ type GuideEditorScreenProps = {
 };
 
 export function GuideEditorScreen({ guideId }: GuideEditorScreenProps) {
-  const router = useRouter();
   const editor = useGuideEditor(guideId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  // A back control navigates to its route's parent (architecture §10): the
-  // guide this editor belongs to, which is what "Back to guide" names.
-  function goBack() {
-    router.navigate({ pathname: '/guides/[guideId]', params: { guideId } });
-  }
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10): the guide this editor belongs to, which is what
+  // "Back to guide" names.
+  const goBack = useBackToParent(
+    useMemo(() => ({ pathname: '/guides/[guideId]', params: { guideId } }), [guideId]),
+  );
 
   function confirmDelete() {
     setConfirmingDelete(false);

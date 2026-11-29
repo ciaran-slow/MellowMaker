@@ -24,6 +24,9 @@ jest.mock('expo-router', () => ({
     back: mockBack,
     navigate: mockNavigate,
   }),
+  // `useBackToParent` scopes its Android system-back listener to focus; the
+  // router-level suites drive that, so here focus is never simulated.
+  useFocusEffect: () => {},
 }));
 
 const safeAreaMetrics = {

@@ -35,6 +35,17 @@ jest.mock('expo-router', () => ({
   },
 }));
 
+// `useBackToParent` would register its own focus effect (the Android system-back
+// listener) and overwrite the capture above, so here it is reduced to the part
+// this suite pins: Cancel navigates to the parent the screen hands it. Its focus
+// scoping and system-back behaviour are pinned on the real router in
+// `tests/systemBackNavigation.test.tsx`.
+jest.mock('@/ui/navigation/useBackToParent', () => ({
+  useBackToParent: (parent: unknown) => () => {
+    mockNavigate(parent);
+  },
+}));
+
 const safeAreaMetrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 47, right: 0, bottom: 34, left: 0 },
