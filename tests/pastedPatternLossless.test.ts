@@ -138,6 +138,18 @@ describe('B2: no heading-shaped line loses its text', () => {
     ]);
   });
 
+  it('a lead-in that opens with a stitch verb is a step between steps, not a part', () => {
+    expect(
+      draftOf(parsePastedPattern('Ball\n\nRnd 1: 6 sc in MR (6)\nUsing white yarn:\nRnd 2: inc around (12)')).sections,
+    ).toStrictEqual([{ steps: ['Rnd 1: 6 sc in MR (6)', 'Using white yarn:', 'Rnd 2: inc around (12)'] }]);
+  });
+
+  it('a sentence bolded whole between steps is a step, not a part', () => {
+    expect(
+      draftOf(parsePastedPattern('Ball\n\nRnd 1: 6 sc in MR (6)\n**Keep it loose.**\nRnd 2: inc around (12)')).sections,
+    ).toStrictEqual([{ steps: ['Rnd 1: 6 sc in MR (6)', 'Keep it loose.', 'Rnd 2: inc around (12)'] }]);
+  });
+
   it('a closing sentence bolded whole is a step', () => {
     expect(draftOf(parsePastedPattern(V_BOLD_CLOSER)).sections[0]?.steps).toStrictEqual([
       'Rnd 1: 6 sc in MR (6)',

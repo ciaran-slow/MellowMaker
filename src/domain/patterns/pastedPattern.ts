@@ -855,7 +855,6 @@ function isGlossaryMeaning(cell: string): boolean {
   return (
     cell !== '' &&
     !ROUND_LABEL.test(cell) &&
-    !isPartHeading(cell) &&
     !ROUND_TABLE_LABELS.includes(lower) &&
     !GLOSSARY_FIRST.includes(lower)
   );

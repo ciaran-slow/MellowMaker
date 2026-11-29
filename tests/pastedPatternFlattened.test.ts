@@ -341,6 +341,15 @@ describe('flattened negatives', () => {
     });
   });
 
+  it('ends an abbreviation table at a heading followed by a round', () => {
+    // "Head" fits an abbreviation cell; its "meaning" is a labelled round, so
+    // the table ends and "Head" is a part.
+    const raw = `Ball\n${B}Hook\nAbbreviation\nMeaning\nSC\nSingle crochet\nHead\nRnd 1: 6 sc in MR (6)`;
+    expect(draftOf(parsePastedPattern(raw)).sections).toStrictEqual([
+      { name: 'Head', steps: ['Rnd 1: 6 sc in MR (6)'] },
+    ]);
+  });
+
   it('a markdown paste with a short line after a step still needs a blank line to be a heading', () => {
     // Without a flattened signal the markdown rule holds: "Body" here is a step.
     expect(
@@ -375,6 +384,16 @@ describe('citation noise: the exact rule', () => {
     expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
       'Rnd 1: 6 sc in MR (6)',
       'Sew the eyes on (see https://example.com/eyes)',
+    ]);
+  });
+
+  it('keeps a whole line that is a label and a link to any other site', () => {
+    // Reaches the host rule: the line has the citation shape, but the url is
+    // neither the chat app's image host nor carries its source marker.
+    const raw = 'Ball\n\nRnd 1: 6 sc in MR (6)\nSew on the eyes (https://example.com/eyes)';
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'Sew on the eyes (https://example.com/eyes)',
     ]);
   });
 
