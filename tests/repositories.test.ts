@@ -1284,6 +1284,151 @@ describe('SQLite repositories', () => {
     });
   });
 
+  describe('createPatternWithSections (issue #93)', () => {
+    const THREE_PARTS = {
+      title: 'Buzzy',
+      notes: 'Worsted yarn',
+      sections: [
+        { title: 'Head', steps: ['Rnd 1: 6 sc in MR (6)', 'Rnd 2: inc around (12)'] },
+        { title: 'Body', steps: ['Rnd 1: 6 sc in MR (6)', 'Stuff firmly.'] },
+        { title: 'Wings (make 2)', steps: ['Ch 6.'] },
+      ],
+    };
+
+    function totals(): [number, number, number] {
+      const count = (table: string) =>
+        database.connection.first<{ readonly total: number }>(
+          `SELECT COUNT(*) AS total FROM ${table}`,
+        )?.total ?? -1;
+
+      return [count('pattern'), count('pattern_section'), count('pattern_step')];
+    }
+
+    function failingRepositories(sqlFragment: string, failOnCall: number) {
+      return createRepositories({
+        connection: failingAt(database.connection, sqlFragment, failOnCall),
+        now: database.now,
+        newId: database.newId,
+      });
+    }
+
+    it('writes the pattern, its sections at 0..n-1 and steps per section, as one write', () => {
+      const created = database.repositories.patterns.createPatternWithSections(THREE_PARTS);
+      const read = database.repositories.patterns.getPatternWithSteps(created.pattern.id);
+
+      expect(read).toStrictEqual(created);
+      expect(created.pattern.title).toBe('Buzzy');
+      expect(created.pattern.notes).toBe('Worsted yarn');
+      expect(created.pattern.origin).toBe('user');
+      expect(created.sections.map((section) => [section.title, section.position])).toStrictEqual([
+        ['Head', 0],
+        ['Body', 1],
+        ['Wings (make 2)', 2],
+      ]);
+      // Reading order, with each step's section and its position within it.
+      const titleOf = new Map(created.sections.map((section) => [section.id, section.title]));
+      expect(
+        created.steps.map((step) => [titleOf.get(step.sectionId), step.position, step.instruction]),
+      ).toStrictEqual([
+        ['Head', 0, 'Rnd 1: 6 sc in MR (6)'],
+        ['Head', 1, 'Rnd 2: inc around (12)'],
+        ['Body', 0, 'Rnd 1: 6 sc in MR (6)'],
+        ['Body', 1, 'Stuff firmly.'],
+        ['Wings (make 2)', 0, 'Ch 6.'],
+      ]);
+      // One instant for every row.
+      const instants = new Set([
+        created.pattern.createdAt,
+        created.pattern.updatedAt,
+        ...created.sections.flatMap((section) => [section.createdAt, section.updatedAt]),
+        ...created.steps.flatMap((step) => [step.createdAt, step.updatedAt]),
+      ]);
+      expect(instants.size).toBe(1);
+    });
+
+    it('leaves no pattern, section or step behind when the 4th step write fails', () => {
+      const before = totals();
+      const failing = failingRepositories('INSERT INTO pattern_step', 4);
+
+      expect(() => failing.patterns.createPatternWithSections(THREE_PARTS)).toThrow(
+        'simulated write failure',
+      );
+      // All three tables: a check of `pattern` alone would pass even if a
+      // section had been committed separately.
+      expect(totals()).toStrictEqual(before);
+    });
+
+    it('leaves nothing behind when the 2nd section write fails', () => {
+      const before = totals();
+      const failing = failingRepositories('INSERT INTO pattern_section', 2);
+
+      expect(() => failing.patterns.createPatternWithSections(THREE_PARTS)).toThrow(
+        'simulated write failure',
+      );
+      expect(totals()).toStrictEqual(before);
+    });
+
+    it('rolls back on a blank step in the last section with empty-step-instruction', () => {
+      const before = totals();
+      const failure = captureFailure(() =>
+        database.repositories.patterns.createPatternWithSections({
+          title: 'Doomed',
+          sections: [
+            { title: 'Head', steps: ['Ch 4.'] },
+            { title: 'Body', steps: ['Ch 6.', '\t '] },
+          ],
+        }),
+      );
+
+      expect(failure).toBeInstanceOf(DatabaseError);
+      expect((failure as DatabaseError).code).toBe('empty-step-instruction');
+      expect(totals()).toStrictEqual(before);
+    });
+
+    it('refuses an empty section list before any statement runs', () => {
+      const run = jest.spyOn(database.connection, 'run');
+      const before = totals();
+
+      expect(() =>
+        database.repositories.patterns.createPatternWithSections({ title: 'Nothing', sections: [] }),
+      ).toThrow('A pattern is created with at least one section.');
+      expect(run).toHaveBeenCalledTimes(0);
+      expect(totals()).toStrictEqual(before);
+    });
+
+    it('creates two independent patterns from the same input, and stores a repeated step twice', () => {
+      const before = totals();
+      const input = {
+        title: 'Twin',
+        sections: [{ title: 'Steps', steps: ['sc around (18)', 'sc around (18)'] }],
+      };
+      const first = database.repositories.patterns.createPatternWithSections(input);
+      const second = database.repositories.patterns.createPatternWithSections(input);
+
+      expect(first.pattern.id).not.toBe(second.pattern.id);
+      expect(second.steps.map((step) => step.instruction)).toStrictEqual([
+        'sc around (18)',
+        'sc around (18)',
+      ]);
+      expect(totals()).toStrictEqual([before[0] + 2, before[1] + 2, before[2] + 4]);
+    });
+
+    it('leaves createPattern writing one "Steps" section through the same path', () => {
+      const created = database.repositories.patterns.createPattern({
+        title: 'Flat',
+        steps: ['Chain 20', 'Turn'],
+      });
+
+      expect(created.sections.map((section) => [section.title, section.position])).toStrictEqual([
+        ['Steps', 0],
+      ]);
+      expect(created.steps.map((step) => [step.position, step.instruction])).toStrictEqual([
+        [0, 'Chain 20'],
+        [1, 'Turn'],
+      ]);
+    });
+  });
+
   describe('progress', () => {
     it('records completion and the active position, and reopens them', () => {
       const created = database.repositories.patterns.createPattern({

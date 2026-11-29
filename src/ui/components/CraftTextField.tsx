@@ -46,6 +46,14 @@ type CraftTextFieldProps = {
    * single-line field.
    */
   multiline?: boolean;
+  /**
+   * Multiline only: the field stops growing at this many body lines and
+   * scrolls inside itself beyond them (issue #93). For a field that can hold
+   * far more text than a screen — a whole pasted pattern — so the field, and
+   * the controls below it, never become taller than the viewport. Omitted, the
+   * field grows without limit, as every other field does.
+   */
+  maxVisibleLines?: number;
   /** Defaults match the search field; editor fields opt into sentence casing. */
   autoCapitalize?: TextInputProps['autoCapitalize'];
   autoCorrect?: boolean;
@@ -106,6 +114,7 @@ export function CraftTextField({
   clear,
   icon = 'magnify',
   keyboardType,
+  maxVisibleLines,
   multiline = false,
   onChangeText,
   onSubmitEditing,
@@ -120,6 +129,12 @@ export function CraftTextField({
   const focusedRef = useRef(false);
   const contentHeightRef = useRef<number | undefined>(undefined);
   const surfaceRef = useRef<View>(null);
+  // The tallest the *text* may get before the field scrolls inside itself; a
+  // growth report never exceeds what the box itself grew (issue #93).
+  const textCap =
+    maxVisibleLines === undefined
+      ? Number.POSITIVE_INFINITY
+      : maxVisibleLines * tokens.typography.body.lineHeight;
   // One stable handle per field, so `fieldBlurred` can tell this field from
   // whichever one took focus after it.
   const focusHandle = useMemo<FocusedFieldHandle>(
@@ -148,7 +163,11 @@ export function CraftTextField({
     // The caret sits on the last line of text, so the distance it just moved is
     // the delta of the *text* height the event carries — not of the box, which
     // the 48 minimum can hold still while the text inside it grows.
-    const contentHeight = event.nativeEvent.contentSize.height;
+    // Clamped at the cap: past it the box stops growing and the text scrolls
+    // inside the field, so the caret no longer moves down the screen and the
+    // screen must not scroll after it. A paste that jumps past the cap in one
+    // event reports only the box's growth up to it.
+    const contentHeight = Math.min(event.nativeEvent.contentSize.height, textCap);
     const previousHeight = contentHeightRef.current;
     contentHeightRef.current = contentHeight;
 
@@ -221,6 +240,9 @@ export function CraftTextField({
                 // minimum exactly, and the wrap to line two grows the box so
                 // iOS reports it (see the doc comment).
                 paddingBottom: tokens.typography.body.lineHeight,
+                ...(maxVisibleLines === undefined
+                  ? {}
+                  : { maxHeight: textCap + tokens.typography.body.lineHeight }),
               }
             : {
                 fontSize: tokens.typography.body.fontSize,

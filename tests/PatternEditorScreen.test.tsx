@@ -329,6 +329,35 @@ describe('PatternEditorScreen', () => {
 
   // Issue #73: a back control navigates to its route's parent (architecture
   // §10). The screen serves two routes, so it names and reaches two parents.
+  // Issue #93, owner decision 4 (A): the paste entry point lives on the New
+  // pattern form only, and every paste creates a new pattern.
+  describe('Paste a pattern entry point (issue #93)', () => {
+    it('on /patterns/new opens the paste screen, writing nothing', async () => {
+      const before = repositories.patterns.listPatterns().length;
+      await render(tree(repositories));
+
+      const paste = screen.getByRole('button', { name: 'Paste a pattern' });
+      expect(paste.props.accessibilityHint).toBe('Make a pattern from text you copied');
+      await fireEvent.press(paste);
+
+      expect(mockPush).toHaveBeenCalledWith('/patterns/paste');
+      expect(repositories.patterns.listPatterns()).toHaveLength(before);
+    });
+
+    it('is not offered on an existing pattern\'s editor (no append path)', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Edit pattern' });
+
+      expect(
+        screen.queryByRole('button', { name: 'Paste a pattern' }),
+      ).not.toBeOnTheScreen();
+    });
+  });
+
   describe('back control (issue #73)', () => {
     it('on /patterns/new is named Back to patterns and navigates to the library', async () => {
       await render(tree(repositories));

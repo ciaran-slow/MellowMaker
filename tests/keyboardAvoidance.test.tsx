@@ -191,6 +191,7 @@ describe('one keyboard rule for every scroll container (issue #81)', () => {
       'src/features/guides/presentation/GuideEditorScreen.tsx',
       'src/features/guides/presentation/GuidePasteSection.tsx',
       'src/features/guides/presentation/GuideStepEditorRow.tsx',
+      'src/features/patterns/presentation/PastePatternScreen.tsx',
       'src/features/patterns/presentation/PatternEditorScreen.tsx',
       'src/features/patterns/presentation/PatternStepEditorRow.tsx',
       'src/ui/components/CraftTextField.tsx',
@@ -250,6 +251,14 @@ describe('every route carries the keyboard rule (issue #81 AC4)', () => {
 
     await expectKeyboardAware(
       await routerScreen.findByLabelText('Pattern editor screen'),
+    );
+  });
+
+  it('covers the pattern paste screen (issue #93)', async () => {
+    await renderRouter('src/app', { initialUrl: '/patterns/paste' });
+
+    await expectKeyboardAware(
+      await routerScreen.findByLabelText('Paste a pattern screen'),
     );
   });
 
@@ -362,7 +371,7 @@ function mockReporter(
 describe('a growing multiline field reports its text delta (issue #81 AC2)', () => {
   function renderField(
     reportFieldGrowth: jest.Mock,
-    props: { multiline?: boolean } = { multiline: true },
+    props: { multiline?: boolean; maxVisibleLines?: number } = { multiline: true },
   ) {
     return render(
       <FieldGrowthContext.Provider value={mockReporter({ reportFieldGrowth })}>
@@ -520,6 +529,61 @@ describe('a growing multiline field reports its text delta (issue #81 AC2)', () 
     await grow(96);
 
     expect(reportFieldGrowth.mock.calls).toStrictEqual([[24]]);
+  });
+
+  /**
+   * Issue #93: the pasted-pattern field holds far more text than a screen, so it
+   * stops growing at a visible-line cap and scrolls inside itself. Past the cap
+   * the caret no longer moves down the screen, so the screen must not follow:
+   * the report is the *box's* growth, clamped at the cap. A field taller than
+   * the viewport would otherwise put its own top, and the Review button below
+   * it, out of reach while the keyboard is up.
+   */
+  describe('a field with a visible-line cap (issue #93)', () => {
+    it('reports growth up to the cap and nothing beyond it', async () => {
+      const reportFieldGrowth = jest.fn();
+      await renderField(reportFieldGrowth, { multiline: true, maxVisibleLines: 3 });
+
+      await fireEvent(screen.getByTestId('step-field'), 'focus');
+      await grow(24);
+      await grow(48);
+      await grow(72);
+      await grow(96);
+      await grow(2_000);
+
+      expect(reportFieldGrowth.mock.calls).toStrictEqual([[24], [24]]);
+    });
+
+    it('reports only the growth up to the cap when a paste jumps past it at once', async () => {
+      const reportFieldGrowth = jest.fn();
+      await renderField(reportFieldGrowth, { multiline: true, maxVisibleLines: 3 });
+
+      await fireEvent(screen.getByTestId('step-field'), 'focus');
+      await grow(24);
+      await grow(2_000);
+
+      expect(reportFieldGrowth.mock.calls).toStrictEqual([[48]]);
+    });
+
+    it('caps the box at the visible lines plus its one blank bottom line', async () => {
+      await renderField(jest.fn(), { multiline: true, maxVisibleLines: 3 });
+
+      expect(screen.getByTestId('step-field').props.style).toMatchObject({
+        maxHeight: 96,
+      });
+    });
+
+    it('leaves an uncapped field growing without limit', async () => {
+      const reportFieldGrowth = jest.fn();
+      await renderField(reportFieldGrowth);
+
+      await fireEvent(screen.getByTestId('step-field'), 'focus');
+      await grow(24);
+      await grow(2_000);
+
+      expect(reportFieldGrowth.mock.calls).toStrictEqual([[1_976]]);
+      expect(screen.getByTestId('step-field').props.style).not.toHaveProperty('maxHeight');
+    });
   });
 
   it('wires no growth handler at all onto a single-line field', async () => {

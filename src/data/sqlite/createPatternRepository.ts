@@ -6,6 +6,7 @@ import {
 import { resolvePage } from '../contracts/page';
 import type {
   CreatePatternInput,
+  CreatePatternWithSectionsInput,
   PatternOrigin,
   PatternRepository,
   PatternSection,
@@ -204,8 +205,9 @@ export function createPatternRepository({
   now,
   newId,
 }: RepositoryContext): PatternRepository {
-  // Used by exactly the four methods that write an `instruction`
-  // (`createPattern`, `addStepToSection`, `editStep`, `insertSeededPatterns`).
+  // Used by exactly the five methods that write an `instruction`
+  // (`createPattern`, `createPatternWithSections`, `addStepToSection`,
+  // `editStep`, `insertSeededPatterns`).
   // The guard sits *outside* the transaction runner, so a refusal rolls the
   // whole write back before the typed `DatabaseError('empty-step-instruction')`
   // escapes. The section writes, reorders, moves and deletes keep the plain
@@ -244,7 +246,7 @@ export function createPatternRepository({
     return connection.first<PatternSectionRow>(SELECT_SECTION, [sectionId]);
   }
 
-  /** A new pattern's first section; every step it is created with goes here. */
+  /** A seeded pattern's one section; every step it is seeded with goes here. */
   function insertDefaultSection(patternId: string, at: number): string {
     const sectionId = newId();
     connection.run(INSERT_SECTION, [
@@ -259,22 +261,43 @@ export function createPatternRepository({
     return sectionId;
   }
 
-  return {
-    createPattern(input: CreatePatternInput): PatternWithSteps {
-      return guardedTransaction(() => {
-        const writtenAt = now();
-        const patternId = newId();
+  /**
+   * The one write path for a new pattern (issue #93): the pattern, every
+   * section and every step in one guarded transaction.
+   */
+  function createWithSections(
+    input: CreatePatternWithSectionsInput,
+  ): PatternWithSteps {
+    if (input.sections.length === 0) {
+      // Refused before the transaction opens, so not one statement runs.
+      throw new Error('A pattern is created with at least one section.');
+    }
 
-        connection.run(INSERT_PATTERN, [
+    return guardedTransaction(() => {
+      // One instant for every row, so the pattern, its sections and its steps
+      // read as one write.
+      const writtenAt = now();
+      const patternId = newId();
+
+      connection.run(INSERT_PATTERN, [
+        patternId,
+        input.title,
+        input.notes ?? null,
+        writtenAt,
+        writtenAt,
+      ]);
+
+      input.sections.forEach((section, sectionPosition) => {
+        const sectionId = newId();
+        connection.run(INSERT_SECTION, [
+          sectionId,
           patternId,
-          input.title,
-          input.notes ?? null,
+          sectionPosition,
+          section.title,
           writtenAt,
           writtenAt,
         ]);
-        const sectionId = insertDefaultSection(patternId, writtenAt);
-
-        input.steps.forEach((instruction, position) => {
+        section.steps.forEach((instruction, position) => {
           connection.run(INSERT_STEP, [
             newId(),
             patternId,
@@ -285,14 +308,30 @@ export function createPatternRepository({
             writtenAt,
           ]);
         });
-
-        const created = read(patternId);
-        if (created === undefined) {
-          throw new Error('A pattern was written but could not be read back.');
-        }
-
-        return created;
       });
+
+      const created = read(patternId);
+      if (created === undefined) {
+        throw new Error('A pattern was written but could not be read back.');
+      }
+
+      return created;
+    });
+  }
+
+  return {
+    createPattern(input: CreatePatternInput): PatternWithSteps {
+      // One write path for a new pattern: a flat create is a create with one
+      // `DEFAULT_SECTION_TITLE` section holding every step (issue #93).
+      return createWithSections({
+        title: input.title,
+        ...(input.notes === undefined ? {} : { notes: input.notes }),
+        sections: [{ title: DEFAULT_SECTION_TITLE, steps: input.steps }],
+      });
+    },
+
+    createPatternWithSections(input) {
+      return createWithSections(input);
     },
 
     listPatterns(page) {

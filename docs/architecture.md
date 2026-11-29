@@ -182,6 +182,17 @@ calls `createCounter` keeps exactly one in practice, and a repository test pins
 the invariant. Issue #7 shipped no migration; the schema was still at
 version 1 then, and `counter` is unchanged by version 2.
 
+**A pattern is created whole by one repository method (issue #93).**
+`PatternRepository.createPatternWithSections({ title, notes?, sections })`
+writes the pattern (`origin = 'user'`), every section at positions `0..n-1` and
+every step at positions `0..m-1` within its section, all at one instant, inside
+the one guarded transaction — so a failure part way leaves no pattern, section
+or step behind. It refuses an empty `sections` before any statement runs.
+`createPattern` delegates to it with one `DEFAULT_SECTION_TITLE` section, so a new
+pattern has exactly one write path. Like `addSection`, it does not validate
+section titles: `pattern_section.title` has no schema floor, so the caller's
+`validateSectionTitle` is the only guard (§9.4). No migration shipped with it.
+
 `pattern_progress` is deliberately split in two: one row per pattern for the
 active position and one row per step for completion. Each has a single job, both
 cascade cleanly, and a viewer restores position and completion with two bounded
@@ -989,6 +1000,78 @@ commit, "Try again" re-reads the guide rather than retrying the write, so a titl
 typed before the failure is not preserved. Both are the cost of one recovery
 control shared by the read and the write path, on a path only a SQLite write
 failure reaches; neither is worth a second convention here.
+
+### 9.4 Patterns from maker-pasted text — resolved (issue #93)
+
+A maker can bring in a whole written pattern — typically one a chat assistant
+wrote, or one kept in a notes app or on a web page — by pasting it into one
+field. It is the pattern-side sibling of §9.2's guide paste, under the same
+contract: **the app fetches nothing and runs no model.** The text arrives through
+the OS paste menu into a plain `TextInput` (no `expo-clipboard`, for §9.2's iOS
+"Allow Paste" reason), is parsed on the phone by a pure function, and never
+leaves the device (NFR-13). §15's "model-assisted cleanup" non-goal is unchanged:
+the parser is closed-list heuristics, and the review is the correction surface.
+
+**Flow.** "Paste a pattern" sits on the New pattern form only (owner decision 4,
+A) and pushes the hidden route `/patterns/paste` (`PastePatternScreen`,
+`usePatternPaste`). **Review pattern** parses; the maker sees the detected title,
+notes, sections and steps, can edit, remove or move any step (the editor's own
+`PatternStepEditorRow` and #82's `planStepMove`, so a boundary crossing behaves as
+in the editor), rename any section, and edit the title and notes. **Save
+pattern** commits through `createPatternWithSections` (§6) in one transaction and
+`router.replace`s onto the new pattern's viewer, as #51 does. Every paste creates
+a new pattern; there is no append path.
+
+**Parser contract** (`src/domain/patterns/pastedPattern.ts`, imports nothing
+outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
+
+- `parsePastedPattern(raw)` returns `{ ok, draft: { title?, notes?, sections:
+  [{ name?, steps }] } }` or a reason code (`empty`, `too-long`, `no-steps`,
+  `too-many-steps`, `too-many-sections`); copy lives in presentation
+  (`patternPasteLabels.ts`) and never interpolates the paste (NFR-12). It never
+  throws on any string.
+- **Bounds, refused never truncated:** 100 000 characters (checked before any
+  scanning), 300 steps, 30 sections — module-private, written literally in tests.
+- Markup is stripped (`#` headings, paired `**`/`__` bold, `-`/`*`/`•`/`+`
+  bullets, horizontal rules); a **single `*` is kept**, because it is crochet's
+  repeat marker. Emoji are removed from headings and the title only.
+- Chat pleasantries ("Sure!", "Let me know if…", "Happy crocheting!") are a
+  closed, start-anchored list and are dropped. Front-matter headings (materials,
+  hook, yarn, abbreviations, gauge, size, notes…) open a block of notes; generic
+  headings (instructions, pattern, steps…) open an unnamed section; any other
+  heading-shaped line is a **part** and becomes a named section, `(make N)` kept
+  in its name. A part with no steps is dropped.
+- **Owner decisions (all A):** a range line such as `R4–6: sc around (18)` is one
+  step kept as written; front matter — and the intro prose before the first step
+  or part — becomes the pattern's **notes**, markdown stripped, editable in the
+  review; round labels and stitch counts are kept as written while bare list
+  numbers (`1.`, `2)`) are stripped as list markup.
+- An unnamed section is saved as `DEFAULT_SECTION_TITLE`; a section emptied in
+  the review is dropped on save; a blanked section name is refused with
+  `validateSectionTitle`'s message — load-bearing, because the schema accepts an
+  empty `pattern_section.title`.
+
+**Retention: only the kept text is stored — never the raw paste.** The pasted
+text lives in the screen's own state; only the title, notes, section names and
+step instructions the maker keeps reach SQLite. `tests/pastedPatternRetention`
+walks every table in `sqlite_master` for a sentinel carried on a line the parser
+always drops.
+
+**The route stays mounted** (a hidden `Tabs` screen) and reads no persisted data,
+so it has no focus re-read. Its in-memory draft is reset on save (before the
+navigation) and on Discard, and an abandoned draft survives leaving and returning
+within a session; it is never persisted, so a restart loses it. Router revisit
+tests pin both directions.
+
+**Keyboard.** The screen renders inside `Screen`, so §10's one keyboard rule
+applies with no second copy. A whole pattern is far taller than a phone screen,
+so the paste field passes `CraftTextField`'s `maxVisibleLines` (10 body lines):
+past it the field stops growing and scrolls inside itself, and its growth report
+is clamped at the cap, because past the cap the caret no longer moves down the
+screen.
+
+**No schema work and no dependency:** `MIGRATIONS` gains no entry,
+`LATEST_SCHEMA_VERSION` stays `4`, and `package-lock.json` is unchanged.
 
 ## 10. UI and interaction architecture
 
@@ -1848,7 +1931,7 @@ empty, still-seedable library.
 `DatabaseError('empty-step-instruction')` and the whole-batch rollback for
 `appendImportedGuideSteps` (the empty entry deliberately at index 1, so an
 `INSERT` has already run), for `saveImportedGuide`, `addGuideStep`,
-`updateGuideStep`, `createPattern`, `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
+`updateGuideStep`, `createPattern`, `createPatternWithSections` (#93), `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
 negative branch, where a different constraint failure must **not** be reported as
 an empty instruction. `expoSqliteAdapter` proves the constraint name survives the
 `expo-sqlite` seam, which is what justifies matching it with `includes`.

@@ -102,6 +102,7 @@ Seed updates must not overwrite maker-created data.
 - **FR-PA-06:** The library shall provide a clear empty state that leads to pattern creation.
 - **FR-PA-07:** The library shall use one consistent initial organization method. Tags, folders, and advanced filtering are not all required for PRD0.
 - **FR-PA-08:** A maker shall be able to save an imported guide as a pattern. The conversion is a one-time snapshot of the guide's steps in order with the source video link recorded in the pattern's notes; the resulting pattern shall be independent of the guide, and deleting the guide shall not alter or remove it. (Resolved by decision 9; see `docs/architecture.md` §9.3 and issue #51.)
+- **FR-PA-09:** A maker shall be able to create a pattern by pasting a written pattern, review the detected title, sections and steps, and save it; the paste is parsed on device and only the kept text is stored. (Issue #93; see `docs/architecture.md` §9.4.)
 
 ### 7.3 Interactive pattern viewer
 

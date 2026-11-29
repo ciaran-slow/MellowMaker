@@ -248,6 +248,46 @@ describe('Android system back on a child screen lands where its back control doe
     expect(listenerResults).toStrictEqual([true]);
   });
 
+  it('paste a pattern → the New pattern form, writing nothing (issue #93)', async () => {
+    const { database } = await seedPattern('Sky Scarf');
+    const before = database.repositories.patterns.listPatterns().length;
+    const result = renderRouter(routes, { initialUrl: '/patterns/new' });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Paste a pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/paste');
+    });
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pasted pattern text'),
+      'Little Ring\nCh 4.',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await screen.findByRole('button', { name: 'Save pattern' });
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/new');
+    });
+    expect(
+      await screen.findByRole('header', { name: 'New pattern' }),
+    ).toBeOnTheScreen();
+    expect(exitApp).not.toHaveBeenCalled();
+    // The paste screen's own listener consumed the press (not the router's
+    // container, which would answer with Stitches).
+    expect(listenerResults).toStrictEqual([true]);
+    expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
+
+    // And from there the New pattern form's own back lands on the library.
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+  });
+
   it('guide working view → the guide library', async () => {
     const { guideId } = await seedGuide();
     const result = renderRouter(routes, { initialUrl: '/guides' });
