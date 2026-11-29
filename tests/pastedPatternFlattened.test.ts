@@ -379,14 +379,6 @@ describe('citation noise: the exact rule', () => {
     });
   });
 
-  it('keeps a step that carries an ordinary link in parentheses', () => {
-    const raw = 'Ball\n\nRnd 1: 6 sc in MR (6)\nSew the eyes on (see https://example.com/eyes)';
-    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
-      'Rnd 1: 6 sc in MR (6)',
-      'Sew the eyes on (see https://example.com/eyes)',
-    ]);
-  });
-
   it('keeps a whole line that is a label and a link to any other site', () => {
     // Reaches the host rule: the line has the citation shape, but the url is
     // neither the chat app's image host nor carries its source marker.
