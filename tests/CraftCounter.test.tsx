@@ -4,6 +4,14 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { CraftCounter } from '@/ui/components/CraftCounter';
 
+// The counter renders outside a navigator here. Its reset dialog cancels itself
+// when its screen blurs (`CraftConfirmDialog`, architecture §10), which needs a
+// navigator; that behaviour is pinned on the real router in
+// systemBackNavigation.test.tsx, so focus is a no-op stub in this unit suite.
+jest.mock('expo-router', () => ({
+  useFocusEffect: () => {},
+}));
+
 type Handlers = {
   onIncrement: jest.Mock;
   onDecrement: jest.Mock;

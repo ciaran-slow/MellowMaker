@@ -235,3 +235,85 @@ describe('back-control convention: system back follows the on-screen control', (
     ).toBe(false);
   });
 });
+
+/**
+ * Every `CraftConfirmDialog` owner, with the router case that pins its dialog
+ * being cancelled when its screen blurs (architecture §10). The cancel-on-blur
+ * mechanism lives in the primitive, so an owner cannot skip it; what an owner
+ * can still get wrong is an `onCancel` that does not close the dialog, and only
+ * a scenario on the real router sees that. A new owner fails the walk below
+ * until it is listed here with a case of its own.
+ */
+const CONFIRM_DIALOG_OWNERS: Readonly<Record<string, readonly string[]>> = {
+  'src/features/guides/presentation/GuideEditorScreen.tsx': [
+    'guide editor: a dialog left by a tab press is gone on re-entry',
+  ],
+  'src/features/patterns/presentation/PatternEditorScreen.tsx': [
+    'pattern editor: a dialog left by a tab press is gone on re-entry',
+  ],
+  // The counter is rendered by both working views; each is its own surface.
+  'src/ui/components/CraftCounter.tsx': [
+    'pattern viewer counter: a Reset dialog left by a tab press is gone on return',
+    'guide working view counter: a Reset dialog left by a tab press is gone on return',
+  ],
+};
+
+const RENDERS_CONFIRM_DIALOG = /<CraftConfirmDialog\b/;
+const BLUR_SCENARIOS = readFileSync(
+  path.join(repoRoot, 'tests/systemBackNavigation.test.tsx'),
+  'utf8',
+);
+
+function unlistedDialogOwners(
+  files: readonly { file: string; source: string }[],
+): string[] {
+  return files
+    .filter(
+      ({ file, source }) =>
+        RENDERS_CONFIRM_DIALOG.test(source) && !(file in CONFIRM_DIALOG_OWNERS),
+    )
+    .map(({ file }) => file);
+}
+
+function missingBlurCases(scenarios: string): string[] {
+  return Object.values(CONFIRM_DIALOG_OWNERS)
+    .flat()
+    .filter((title) => !scenarios.includes(`it('${title}`));
+}
+
+describe('confirmation-dialog convention: every owner is held to a cancel-on-blur case', () => {
+  const walked = relativeFiles.map((file, index) => ({
+    file,
+    source: readFileSync(sourceFiles[index] ?? '', 'utf8'),
+  }));
+
+  it('every file that renders CraftConfirmDialog is a listed owner', () => {
+    expect(unlistedDialogOwners(walked)).toStrictEqual([]);
+  });
+
+  it('every listed owner really renders the dialog (the list is live)', () => {
+    expect(
+      Object.keys(CONFIRM_DIALOG_OWNERS).filter((owner) => {
+        const entry = walked.find(({ file }) => file === owner);
+
+        return entry === undefined || !RENDERS_CONFIRM_DIALOG.test(entry.source);
+      }),
+    ).toStrictEqual([]);
+  });
+
+  it("every owner's cancel-on-blur case exists in systemBackNavigation.test.tsx", () => {
+    expect(missingBlurCases(BLUR_SCENARIOS)).toStrictEqual([]);
+  });
+
+  it('non-tautology: an unlisted owner, and a missing case, are reported', () => {
+    expect(
+      unlistedDialogOwners([
+        {
+          file: 'src/features/example/presentation/ExampleScreen.tsx',
+          source: '<CraftConfirmDialog visible={open} onCancel={close} />',
+        },
+      ]),
+    ).toStrictEqual(['src/features/example/presentation/ExampleScreen.tsx']);
+    expect(missingBlurCases('')).toHaveLength(4);
+  });
+});
