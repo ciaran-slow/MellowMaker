@@ -15,6 +15,21 @@ import {
 } from './support/renderedArt';
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 
+// Rendered outside a navigator, so navigation is captured rather than
+// performed; `tests/dictionaryNavigation.test.tsx` drives the real router.
+const mockNavigate = jest.fn();
+const mockReplace = jest.fn();
+const mockBack = jest.fn();
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: mockReplace,
+    back: mockBack,
+    navigate: mockNavigate,
+  }),
+}));
+
 const safeAreaMetrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 47, right: 0, bottom: 34, left: 0 },
@@ -102,6 +117,9 @@ describe('StitchDetailScreen', () => {
   let singleCrochetId: string;
 
   beforeEach(() => {
+    mockNavigate.mockClear();
+    mockReplace.mockClear();
+    mockBack.mockClear();
     database = createTestDatabase();
     applyBundledStitchSeed(database.repositories.stitches);
     seeded = database.repositories;
@@ -270,5 +288,20 @@ describe('StitchDetailScreen', () => {
 
     expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
     expect(screen.getByRole('header', { name: 'Chain' })).toBeOnTheScreen();
+  });
+
+  it('Back to stitches navigates to the dictionary, never replacing the route or going back (issue #73)', async () => {
+    await render(tree(seeded, chainId));
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Back to stitches' }),
+    );
+
+    // `navigate`, not `replace`: a replace collapses the flat `Tabs` history so
+    // the next Android hardware back exits the app (architecture §10).
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('/dictionary');
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });

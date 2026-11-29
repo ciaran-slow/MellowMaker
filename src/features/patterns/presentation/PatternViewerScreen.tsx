@@ -67,12 +67,10 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
     }, [refresh]),
   );
 
+  // A back control navigates to its route's parent (architecture §10), from
+  // every arrival — library row, deep link, or the post-create replace landing.
   const goBack = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/patterns');
-    }
+    router.navigate('/patterns');
   }, [router]);
 
   const openEditor = useCallback(() => {

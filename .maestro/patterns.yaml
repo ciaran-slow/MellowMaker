@@ -68,6 +68,11 @@ appId: ${APP_ID}
 # Reopening lands on the viewer; step into the editor to confirm the saved order
 # and to delete the pattern.
 - tapOn: "Meadow Wrap"
+# Back to patterns lands on the library, not Stitches (issue #73). "New pattern"
+# is the library's own action and appears on no screen a wrong landing reaches.
+- tapOn: "Back to patterns"
+- assertVisible: "New pattern"
+- tapOn: "Meadow Wrap"
 - tapOn: "Edit pattern"
 - assertVisible: "Step 1 of 2: Chain 41"
 - assertVisible: "Step 2 of 2: Fasten off"

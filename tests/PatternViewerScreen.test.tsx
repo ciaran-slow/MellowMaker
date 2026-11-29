@@ -28,12 +28,16 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 // The isolated screen renders outside a navigator, so router focus and
 // navigation are stubbed; the navigation suite exercises the real router.
 // `useFocusEffect` is a no-op so the initial mount read is the only load.
+const mockNavigate = jest.fn();
+const mockReplace = jest.fn();
+const mockBack = jest.fn();
+
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: jest.fn(),
-    replace: jest.fn(),
-    back: jest.fn(),
-    canGoBack: () => true,
+    replace: mockReplace,
+    back: mockBack,
+    navigate: mockNavigate,
   }),
   useFocusEffect: () => {},
 }));
@@ -60,6 +64,9 @@ describe('PatternViewerScreen', () => {
   let stepIds: string[];
 
   beforeEach(() => {
+    mockNavigate.mockClear();
+    mockReplace.mockClear();
+    mockBack.mockClear();
     database = createTestDatabase();
     repositories = database.repositories;
     const created = repositories.patterns.createPattern({
@@ -342,6 +349,20 @@ describe('PatternViewerScreen', () => {
     await screen.findByRole('alert');
 
     expect(announce).toHaveBeenCalledWith("We couldn't read this pattern");
+  });
+
+  it('Back to patterns navigates to the library, never replacing the route or going back (issue #73)', async () => {
+    await render(tree(repositories, patternId));
+    await screen.findByRole('header', { name: 'Test Scarf' });
+
+    await fireEvent.press(screen.getByLabelText('Back to patterns'));
+
+    // `navigate`, not `replace`: a replace collapses the flat `Tabs` history so
+    // the next Android hardware back exits the app (architecture §10).
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('/patterns');
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   // Issue #56 — the pattern viewer's chrome scrolls WITH the steps, the way the

@@ -15,13 +15,14 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+const mockNavigate = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: jest.fn(),
     replace: mockReplace,
     back: mockBack,
-    canGoBack: () => true,
+    navigate: mockNavigate,
   }),
 }));
 
@@ -74,6 +75,7 @@ describe('GuideEditorScreen', () => {
   beforeEach(() => {
     mockReplace.mockClear();
     mockBack.mockClear();
+    mockNavigate.mockClear();
     database = createTestDatabase();
     repositories = database.repositories;
   });
@@ -793,5 +795,21 @@ describe('GuideEditorScreen', () => {
       expect(announce).not.toHaveBeenCalled();
       expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
     });
+  });
+
+  it('Back to guide navigates to the guide it names, not the library (issue #73)', async () => {
+    const guide = seedBareGuide(repositories);
+    await render(tree(repositories, offlineGateway(), guide.guide.id));
+    await screen.findByRole('header', { name: 'Edit guide' });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to guide' }));
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/guides/[guideId]',
+      params: { guideId: guide.guide.id },
+    });
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

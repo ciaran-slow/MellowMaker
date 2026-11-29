@@ -184,18 +184,14 @@ describe('guides navigation', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
 
-    // Cancel leaves the review and writes nothing. The landing route is
-    // deliberately asserted only as "not the review": this navigator is a flat
-    // `Tabs`, whose react-navigation back behaviour is `firstRoute`, so every
-    // shipped back control — "Back to guides" and "Back to patterns" included —
-    // resolves to the first tab rather than the pushed-from screen. Cancel uses
-    // the same shipped `canGoBack() ? back() : replace(...)` form as those
-    // controls; the isolated screen suite pins both of its branches exactly.
+    // Cancel returns to the guide it was opened from (its parent route, issue
+    // #73) and writes nothing.
     await waitFor(() => {
-      expect(result.getPathname()).not.toBe(
-        `/guides/${created.guide.id}/save-as-pattern`,
-      );
+      expect(result.getPathname()).toBe(`/guides/${created.guide.id}`);
     });
+    expect(
+      await screen.findByRole('header', { name: 'Amigurumi Basics' }),
+    ).toBeOnTheScreen();
     expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
   });
 
@@ -254,6 +250,19 @@ describe('guides navigation', () => {
     expect(
       screen.getAllByRole('tab').map((tab) => tab.props.accessibilityLabel),
     ).toStrictEqual(['Stitches', 'Patterns', 'Guides']);
+
+    // G7 (issue #73): from the post-confirm `replace` landing, Back to patterns
+    // reaches the pattern library — not the guide (a history-reading back) and
+    // not Stitches (`firstRoute`).
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Back to patterns' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    expect(
+      await screen.findByRole('header', { name: 'Patterns' }),
+    ).toBeOnTheScreen();
   });
 
   it('re-reads the guide on a second visit to the review, and converts what the guide now holds', async () => {
@@ -286,9 +295,7 @@ describe('guides navigation', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
-      expect(result.getPathname()).not.toBe(
-        `/guides/${created.guide.id}/save-as-pattern`,
-      );
+      expect(result.getPathname()).toBe(`/guides/${created.guide.id}`);
     });
 
     // The maker adds a third step, exactly as the guide editor does.
@@ -332,7 +339,7 @@ describe('guides navigation', () => {
     ).toStrictEqual(['Make a magic ring', 'Chain 12', 'Fasten off']);
   });
 
-  it('releases the WebView player on navigating away, even on the still-mounted replace fallback (NFR-10 / AC#4)', async () => {
+  it('releases the WebView player on navigating away, though the departed view stays mounted (NFR-10 / AC#4)', async () => {
     const database = await createAppDatabase();
     const created = database.repositories.guides.saveImportedGuide({
       guide: {
@@ -343,10 +350,10 @@ describe('guides navigation', () => {
       steps: [{ instruction: 'Make a magic ring', origin: 'user' }],
     });
 
-    // Landing straight on the working view means `canGoBack()` is false, so "Back
-    // to guides" takes the `replace('/guides')` fallback — which, in the flat
-    // bottom-tab navigator, leaves this view MOUNTED (only blurred). This is the
-    // exact path that a purely unmount-tied release would miss.
+    // "Back to guides" navigates to `/guides`. In the flat bottom-tab navigator
+    // no index change unmounts a route, so this view stays MOUNTED (only
+    // blurred). This is the exact path that a purely unmount-tied release would
+    // miss.
     const result = renderRouter(routes, {
       initialUrl: `/guides/${created.guide.id}`,
     });
@@ -369,7 +376,7 @@ describe('guides navigation', () => {
     await waitFor(() => {
       expect(youtubePlayerLiveCount()).toBe(0);
     });
-    expect(result.getPathname()).not.toBe(`/guides/${created.guide.id}`);
+    expect(result.getPathname()).toBe('/guides');
   });
 
   it('suppresses a stale seek after navigating away (NFR-10)', async () => {
@@ -397,6 +404,7 @@ describe('guides navigation', () => {
     await waitFor(() => {
       expect(youtubePlayerLiveCount()).toBe(0);
     });
+    expect(result.getPathname()).toBe('/guides');
 
     // A stale player callback fired after blur is a no-op, and no seek escapes.
     expect(() => getLastYoutubeProps()?.onError?.('HTML5_error')).not.toThrow();
@@ -415,8 +423,8 @@ describe('guides navigation', () => {
       steps: [{ instruction: 'Make a magic ring', origin: 'user' }],
     });
 
-    // Land on the working view (still-mounted replace fallback), drive ready,
-    // then navigate away — the blur release tears the player down.
+    // Land on the working view, drive ready, then navigate away with Back to
+    // guides — the view stays mounted and the blur release tears the player down.
     const result = renderRouter(routes, {
       initialUrl: `/guides/${created.guide.id}`,
     });
@@ -431,6 +439,7 @@ describe('guides navigation', () => {
     await waitFor(() => {
       expect(youtubePlayerLiveCount()).toBe(0);
     });
+    expect(result.getPathname()).toBe('/guides');
 
     // Re-enter the SAME guide from the library. The working view stayed mounted
     // (only blurred), so refocus must fire `resume()`, re-arming a fresh live
@@ -450,5 +459,162 @@ describe('guides navigation', () => {
     expect(
       await screen.findByRole('header', { name: 'Amigurumi Basics' }),
     ).toBeOnTheScreen();
+  });
+
+  // Issue #73 — every back control navigates to its route's parent, from every
+  // arrival (architecture §10). This navigator is one flat `Tabs` whose
+  // `TabRouter` defaults to `backBehavior: 'firstRoute'`, so `router.back()`
+  // resolved to the first declared tab (Stitches) from everywhere.
+  describe('back controls (issue #73)', () => {
+    async function seedGuide(
+      steps: { instruction: string; origin: 'user' }[] = [],
+    ) {
+      const database = await createAppDatabase();
+      return database.repositories.guides.saveImportedGuide({
+        guide: {
+          videoId: 'dQw4w9WgXcQ',
+          sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          title: 'Amigurumi Basics',
+          creator: 'Yarn Co',
+        },
+        steps,
+      });
+    }
+
+    async function expectLibrary(result: { getPathname(): string }) {
+      await waitFor(() => {
+        expect(result.getPathname()).toBe('/guides');
+      });
+      // The pathname alone would pass if the route changed but the library did
+      // not focus, so the library's own header must be on screen too.
+      expect(
+        await screen.findByRole('header', { name: 'Guides' }),
+      ).toBeOnTheScreen();
+    }
+
+    it('G1: Back to guides from a guide opened from its library row lands on the library, still three tabs (G8)', async () => {
+      const created = await seedGuide();
+
+      const result = renderRouter(routes, { initialUrl: '/guides' });
+      await result;
+
+      await fireEvent.press(
+        await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/guides/${created.guide.id}`);
+      });
+      await screen.findByRole('header', { name: 'Amigurumi Basics' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to guides' }),
+      );
+
+      await expectLibrary(result);
+      expect(
+        await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+      ).toBeOnTheScreen();
+      // G8: a back press leaves the tab bar exactly as it was (AC3).
+      expect(
+        screen.getAllByRole('tab').map((tab) => tab.props.accessibilityLabel),
+      ).toStrictEqual(['Stitches', 'Patterns', 'Guides']);
+    });
+
+    it('G2: Back to guide from the editor lands on that guide, then Back to guides lands on the library', async () => {
+      const created = await seedGuide([
+        { instruction: 'Make a magic ring', origin: 'user' },
+      ]);
+
+      const result = renderRouter(routes, { initialUrl: '/guides' });
+      await result;
+
+      await fireEvent.press(
+        await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+      );
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'Edit guide' }),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/guides/${created.guide.id}/edit`);
+      });
+      await screen.findByRole('header', { name: 'Edit guide' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to guide' }),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/guides/${created.guide.id}`);
+      });
+      expect(
+        await screen.findByRole('header', { name: 'Amigurumi Basics' }),
+      ).toBeOnTheScreen();
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to guides' }),
+      );
+      await expectLibrary(result);
+    });
+
+    it('G3: Back to guides from a deep-linked guide with nothing behind it lands on the library', async () => {
+      const created = await seedGuide();
+
+      const result = renderRouter(routes, {
+        initialUrl: `/guides/${created.guide.id}`,
+      });
+      await result;
+
+      await screen.findByRole('header', { name: 'Amigurumi Basics' });
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to guides' }),
+      );
+
+      await expectLibrary(result);
+    });
+
+    it('G4: Back to guide from a deep-linked guide editor lands on that guide, not the library', async () => {
+      const created = await seedGuide([
+        { instruction: 'Make a magic ring', origin: 'user' },
+      ]);
+
+      const result = renderRouter(routes, {
+        initialUrl: `/guides/${created.guide.id}/edit`,
+      });
+      await result;
+
+      await screen.findByRole('header', { name: 'Edit guide' });
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to guide' }),
+      );
+
+      // Red on the old pair for two independent reasons: `back()` landed
+      // `/dictionary`, and its fallback branch named `/guides`.
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/guides/${created.guide.id}`);
+      });
+      expect(
+        await screen.findByRole('header', { name: 'Amigurumi Basics' }),
+      ).toBeOnTheScreen();
+    });
+
+    it('G5: Back to guides from the import screen lands on the library', async () => {
+      await seedGuide();
+
+      const result = renderRouter(routes, { initialUrl: '/guides' });
+      await result;
+
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'Import from YouTube' }),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe('/guides/import');
+      });
+      await screen.findByLabelText('YouTube link');
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to guides' }),
+      );
+
+      await expectLibrary(result);
+    });
   });
 });

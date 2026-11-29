@@ -68,12 +68,10 @@ export function SaveGuideAsPatternScreen({
   // the iOS announcement seam as well (A11Y-07).
   useAnnouncement(state.status === 'failed' ? SAVE_FAILED_TITLE : undefined);
 
+  // A back control navigates to its route's parent (architecture §10): the
+  // guide this review was opened from. Cancel writes nothing.
   function cancel() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace({ pathname: '/guides/[guideId]', params: { guideId } });
-    }
+    router.navigate({ pathname: '/guides/[guideId]', params: { guideId } });
   }
 
   return (
