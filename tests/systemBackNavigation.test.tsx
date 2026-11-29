@@ -49,8 +49,8 @@ beforeEach(() => {
   jest
     .spyOn(BackHandler, 'addEventListener')
     .mockImplementation((eventName, handler) =>
-      addEventListener(eventName, () => {
-        const consumed = handler();
+      addEventListener(eventName, (event) => {
+        const consumed = handler(event);
         listenerResults.push(consumed);
 
         return consumed;

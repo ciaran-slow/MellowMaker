@@ -160,12 +160,15 @@ function strayListener(relative: string, source: string): boolean {
 }
 
 describe('back-control convention: system back follows the on-screen control', () => {
-  const sources = sourceFiles.map((file) => readFileSync(file, 'utf8'));
+  const walked = relativeFiles.map((file, index) => ({
+    file,
+    source: readFileSync(sourceFiles[index] ?? '', 'utf8'),
+  }));
 
   it('discovers every hand-listed "Back to" screen by its label (the walk is live)', () => {
-    const discovered = relativeFiles.filter(
-      (file, index) => file.endsWith('.tsx') && BACK_LABEL.test(sources[index]),
-    );
+    const discovered = walked
+      .filter(({ file, source }) => file.endsWith('.tsx') && BACK_LABEL.test(source))
+      .map(({ file }) => file);
 
     expect(
       BACK_CONTROL_SCREENS.filter(
@@ -175,25 +178,25 @@ describe('back-control convention: system back follows the on-screen control', (
   });
 
   it('every back-control screen owns its back through useBackToParent', () => {
-    const offenders = relativeFiles.filter((file, index) =>
-      missingSystemBack(file, sources[index]),
-    );
+    const offenders = walked
+      .filter(({ file, source }) => missingSystemBack(file, source))
+      .map(({ file }) => file);
 
     expect(offenders).toStrictEqual([]);
   });
 
   it('nothing else in src/ listens for hardwareBackPress', () => {
-    const offenders = relativeFiles.filter((file, index) =>
-      strayListener(file, sources[index]),
-    );
+    const offenders = walked
+      .filter(({ file, source }) => strayListener(file, source))
+      .map(({ file }) => file);
 
     expect(offenders).toStrictEqual([]);
     // The owners are real files that really listen, so the allowlist is live.
     expect(
       SYSTEM_BACK_OWNERS.filter((owner) => {
-        const index = relativeFiles.indexOf(owner);
+        const entry = walked.find(({ file }) => file === owner);
 
-        return index === -1 || !SYSTEM_BACK_LISTENER.test(sources[index]);
+        return entry === undefined || !SYSTEM_BACK_LISTENER.test(entry.source);
       }),
     ).toStrictEqual([]);
   });
