@@ -1017,7 +1017,9 @@ A) and pushes the hidden route `/patterns/paste` (`PastePatternScreen`,
 `usePatternPaste`). **Review pattern** parses; the maker sees the detected title,
 notes, sections and steps, can edit, remove or move any step (the editor's own
 `PatternStepEditorRow` and #82's `planStepMove`, so a boundary crossing behaves as
-in the editor), rename any section, and edit the title and notes. **Save
+in the editor), rename any section, and edit the title and notes. The line
+under the heading reads "Found …" from the parse until the maker removes a step,
+then the live "Keeping …" count. **Save
 pattern** commits through `createPatternWithSections` (§6) in one transaction and
 `router.replace`s onto the new pattern's viewer, as #51 does. Every paste creates
 a new pattern; there is no append path.
@@ -1032,20 +1034,76 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   throws on any string.
 - **Bounds, refused never truncated:** 100 000 characters (checked before any
   scanning), 300 steps, 30 sections — module-private, written literally in tests.
-- Markup is stripped (`#` headings, paired `**`/`__` bold, `-`/`*`/`•`/`+`
-  bullets, horizontal rules); a **single `*` is kept**, because it is crochet's
-  repeat marker. Emoji are removed from headings and the title only.
+- **Nothing pasted is lost silently.** An ambiguous line stays visible — as a
+  step, or in the notes — and the maker corrects it in the review. The only text
+  that may vanish: pleasantries before the pattern starts and after its last
+  step, a chat app's citation lines and their image count, table header cells,
+  and pure markup (issue #93 owner device check and verify of `cd6e9e8`).
+- Markup is stripped (`#` headings, a markdown bold pair `**x**`/`__x__` whose
+  content neither starts nor ends with a space, `-`/`*`/`•`/`+` bullets,
+  horizontal rules); a **single `*` is kept**, because it is crochet's repeat
+  marker, and so are `** … **` repeat brackets and a leading `* ` when another
+  `*` follows in the line. Emoji are removed from headings and the title only.
 - Chat pleasantries ("Sure!", "Let me know if…", "Happy crocheting!") are a
-  closed, start-anchored list and are dropped. Front-matter headings (materials,
-  hook, yarn, abbreviations, gauge, size, notes…) open a block of notes; generic
-  headings (instructions, pattern, steps…) open an unnamed section; any other
-  heading-shaped line is a **part** and becomes a named section, `(make N)` kept
-  in its name. A part with no steps is dropped.
+  closed, start-anchored list. Before the pattern starts only the leading
+  pleasantry *sentences* are dropped (the rest of the line is kept); after the
+  last step a pleasantry line is dropped. Anywhere else — between steps, as a
+  list item, under a notes heading — it is kept.
+- Front-matter headings (materials, hook, yarn, abbreviations, gauge, size,
+  notes, tip…) open a block of notes; it ends at a heading, at a labelled round
+  (which is **always** a step), or at a blank line after a list when the list
+  does not go on. A keyword heading followed directly by a labelled round
+  (`Yarn A`, `Size small`) is a part. Closing headings (`Finished result`…) open
+  notes that run to the next heading or round. Generic headings (instructions,
+  pattern, steps…) open an unnamed section; any other heading-shaped line is a
+  **part** (a named section), `(make N)` kept in its name; `Part N: …` /
+  `Section N: …` is a part with or without a blank line before it, and so is a
+  list item that is bold whole (`1. **Head**`). A colon line that opens with a
+  stitch verb (`Using white yarn:`), or that comes straight under a part with no
+  step yet (`## Body` / `Yellow yarn:`), is a step, not a part. A bold-whole
+  sentence ending `.!?` is a step. A line that names nothing (`:`) is never a
+  heading.
+- **A part with no steps of its own is not dropped.** Prose under it is held
+  until its first step (then it is the part's first steps). If another heading
+  comes first, or the text ends: before any step, the first such heading becomes
+  the title when there is none, otherwise it and its prose go to the notes (the
+  owner paste's `Part 1: The Poké Ball` and its intro sentence); after a step,
+  they are kept as steps at the end of the part before.
+- A front-zone numbered list is steps; a bulleted one stays notes. A round label
+  may carry a count before its colon (`Rnd 1 (6 sts):`).
+- **Tables.** A markdown table (`| Round | … |`, a `|---|` rule) or a
+  **flattened** one (one cell per line) whose first header cell is
+  `Round`/`Rnd`/`Row`… becomes one step per row: `<header> <n>: <instruction>
+  (<count>)`, further columns after ` — `, a `—` cell left out, a range in the
+  first column one step (decision 1). A row must be the next round in sequence;
+  a row whose cells do not fit (a missing count, a cut-short table) keeps every
+  cell, joined by ` | `, and never borrows the next line. An `Abbreviation` /
+  `Meaning` table goes to the notes as `MR — Magic ring` lines, and a heading
+  right before it is a notes heading. Any other markdown table is left as
+  written.
+- **The flattened clipboard shape.** Selecting a rendered chat answer and
+  copying it (not the Copy button) gives plain-line headings with no blank line
+  before them, flattened tables, indented `•` bullets with blank lines between,
+  numbered items as an indented number then two-plus spaces (or a tab; non-
+  breaking spaces read as spaces), and citation lines. A paste is read this way
+  only when it carries one of those signals (a citation line, a flattened table,
+  an indented `•` or spaced/tabbed list number); then a short bare line is a
+  heading without a blank before it. A markdown paste keeps the blank-line rule.
+  **Citation noise** is exactly: a whole line `<label> (<url>)` where the url
+  has no space and its host is `images.openai.com` or it carries
+  `utm_source=chatgpt.com`, and the label has no round label and no sentence
+  break; plus a bare 1–3 digit line right after one (the image count). A link to
+  any other site, a round with a link, or a sentence with a link run on is kept.
+- Every scan is linear: a trailing-run strip is a character loop, not an
+  unanchored `[…]+$` (which took 15.7 s on a 100 000-character line at
+  `cd6e9e8`); `tests/pastedPatternLossless.test.ts` times 17 adversarial
+  100 000-character inputs against a 1.5 s bound.
 - **Owner decisions (all A):** a range line such as `R4–6: sc around (18)` is one
   step kept as written; front matter — and the intro prose before the first step
   or part — becomes the pattern's **notes**, markdown stripped, editable in the
   review; round labels and stitch counts are kept as written while bare list
-  numbers (`1.`, `2)`) are stripped as list markup.
+  numbers (`1.`, `2)`, a flattened `1` + spaces or tab) are stripped as list
+  markup.
 - An unnamed section is saved as `DEFAULT_SECTION_TITLE`; a section emptied in
   the review is dropped on save; a blanked section name is refused with
   `validateSectionTitle`'s message — load-bearing, because the schema accepts an
@@ -1054,8 +1112,8 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
 **Retention: only the kept text is stored — never the raw paste.** The pasted
 text lives in the screen's own state; only the title, notes, section names and
 step instructions the maker keeps reach SQLite. `tests/pastedPatternRetention`
-walks every table in `sqlite_master` for a sentinel carried on a line the parser
-always drops.
+walks every table in `sqlite_master` for a sentinel carried on a closing
+pleasantry after the last step, a line the parser always drops.
 
 **The route stays mounted** (a hidden `Tabs` screen) and reads no persisted data,
 so it has no focus re-read. Its in-memory draft is reset on save (before the
