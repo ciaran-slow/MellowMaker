@@ -13,9 +13,10 @@ import path from 'node:path';
  *
  * Walk-based (the #12 idiom): every `.ts`/`.tsx` under `src/` is scanned by
  * default, so a new screen cannot reintroduce the removed convention unseen —
- * which is how #51's Cancel acquired it. Scope is `src/` only: Android's
- * hardware back still dispatches `GO_BACK` through the navigator; this bans app
- * code calling it, not the platform. If nested per-tab stacks are ever
+ * which is how #51's Cancel acquired it. Scope is `src/` only: on a library
+ * root, where no screen listener answers, Android's system back still reaches
+ * expo-router's container, which dispatches `GO_BACK`; this bans app code
+ * calling it, not the platform. If nested per-tab stacks are ever
  * introduced, this guard is what must be revisited.
  *
  * Owner decision 2026-11-29: Android system back lands where the on-screen

@@ -548,4 +548,28 @@ describe('a library root has no back control, so the navigator still answers', (
     expect(exitApp).toHaveBeenCalledTimes(1);
     expect(result.getPathname()).toBe('/patterns');
   });
+
+  it('records the open case for guides: right after a delete lands on Guides, system back exits', async () => {
+    // Same cause, other surface: `useGuideEditor`'s `router.replace('/guides')`.
+    const { guideId } = await seedGuide();
+    const result = renderRouter(routes, {
+      initialUrl: `/guides/${guideId}/edit`,
+    });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete guide' }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Yes, delete guide' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+
+    await pressSystemBack();
+
+    expect(exitApp).toHaveBeenCalledTimes(1);
+    expect(result.getPathname()).toBe('/guides');
+  });
 });

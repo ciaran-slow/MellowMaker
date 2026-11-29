@@ -1161,19 +1161,61 @@ Three alternatives were measured on the installed `TabRouter` and rejected:
   `tests/focusReadBudget.test.tsx`) rest on. That is a design issue with its own
   device pass, not a bug fix.
 
-So Android hardware back is unchanged: `GO_BACK` still resolves to Stitches, then
-exits. A **post-commit** landing — create, import, save-as-pattern, delete —
-keeps `router.replace(...)`; it is the one place the departed route is meant to
-be unreachable, and every back control still lands right after it.
-`tests/backControlConvention.test.ts` walks `src/` and fails on four carriers:
-`canGoBack`, `router.back(`, `.goBack(` and a destructured `back`
+**Android system back lands where the on-screen control does** (owner decision
+on #73, 2026-11-29). One primitive owns a screen's parent:
+`useBackToParent(parent)` (`src/ui/navigation/useBackToParent.ts`) returns the
+on-screen control's handler, and while — only while — the screen is focused it
+registers a `BackHandler` `hardwareBackPress` listener that calls the same
+`router.navigate(parent)` and returns `true`. Every back-control screen gets its
+handler from it; none calls `router.navigate` for its back itself. Three
+properties carry the mechanism, each pinned in
+`tests/systemBackNavigation.test.tsx`:
+
+- **Focus-scoped, never mount-scoped.** Every route here stays mounted once
+  visited (the hidden-tab property above), so a mount-scoped listener on a
+  pattern the maker left would keep answering system back from every other
+  screen, the libraries included. `useFocusEffect` adds it on focus and removes
+  it on blur.
+- **Registered once per focus.** `BackHandler` calls listeners newest-first and
+  stops at the first `true`. `CraftConfirmDialog` registers when it opens, after
+  the screen's focus did, so an open dialog still takes the first press and
+  cancels. The listener reads the latest handler through a ref rather than
+  re-registering when it changes; a re-registration while the dialog is open
+  would put the screen's listener above the dialog's. (The editors also memoize
+  their object `parent`; the two defences are redundant, and only removing both
+  reddens the dialog tests.)
+- **Ahead of expo-router's container listener.** The container
+  (`expo-router/build/fork/useBackButton.native.js`) answers system back with
+  `canGoBack() ? goBack() : false`, i.e. Stitches from any child route. It
+  registers in the container's first commit while `DatabaseGate` is still
+  initializing; screens focus in a later commit, so theirs are newer and run
+  first. Consuming the press (`return true`) keeps the container from also
+  dispatching its `GO_BACK`.
+
+A **library root** (Stitches, Patterns, Guides) has no on-screen back control
+and no listener, so the navigator still answers: Patterns or Guides → Stitches
+(`'firstRoute'`), Stitches → the app exits. `backBehavior="history"` was
+re-measured for this decision and stays rejected: after the on-screen control's
+`navigate` to the library, `GO_BACK` re-enters the pattern just left, and after
+a delete's `replace` it re-enters the deleted pattern's editor.
+
+A **post-commit** landing — create, import, save-as-pattern, delete — keeps
+`router.replace(...)`; it is the one place the departed route is meant to be
+unreachable, and every back control (and system back) still lands right after
+it. `tests/backControlConvention.test.ts` walks `src/` and fails on four
+carriers: `canGoBack`, `router.back(`, `.goBack(` and a destructured `back`
 (`const { back } = useRouter()`). It does not catch every spelling — an alias,
 optional chaining, a raw `GO_BACK` dispatch or a `'..'` href get past it — so a
-new back control also needs its own behavioural test. A post-commit `replace` to
-a library leaves a one-entry tab history, so Android hardware back from that
-library exits the app; that is pre-existing and recorded for #16 in
-`docs/runbooks/deferred-smokes/073-issue-73.md`. Introducing nested per-tab
-stacks is the change that would retire the guard.
+new back control also needs its own behavioural test. Its second block fails a
+back-control screen (hand-listed, or any `.tsx` holding a `"Back to …"` label)
+that does not call `useBackToParent`, and any `hardwareBackPress` listener
+outside the primitive and `CraftConfirmDialog`. **Open, pre-existing:** a
+post-commit `replace` to a library leaves a one-entry tab history, so system back
+right after a delete lands on Patterns or Guides exits the app instead of
+stepping to Stitches; measured in `tests/systemBackNavigation.test.tsx` and
+recorded in `docs/runbooks/deferred-smokes/073-issue-73.md`. Introducing nested
+per-tab stacks is the change that would retire both the guard and the
+primitive's listener.
 
 Two further shared conventions, introduced by the pattern editor (issue #5):
 
