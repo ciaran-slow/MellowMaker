@@ -1179,7 +1179,9 @@ properties carry the mechanism, each pinned in
 - **Registered once per focus.** `BackHandler` calls listeners newest-first and
   stops at the first `true`. `CraftConfirmDialog` registers when it opens, after
   the screen's focus did, so an open dialog still takes the first press and
-  cancels. The listener reads the latest handler through a ref rather than
+  cancels. That ordering holds only because a dialog never outlives its
+  screen's focus (the next convention): a dialog left open across a blur would
+  meet the screen's freshly re-registered listener on return, and lose to it. The listener reads the latest handler through a ref rather than
   re-registering when it changes; a re-registration while the dialog is open
   would put the screen's listener above the dialog's. (The editors also memoize
   their object `parent`; the two defences are redundant, and only removing both
@@ -1212,8 +1214,8 @@ that does not call `useBackToParent`, and any `hardwareBackPress` listener
 outside the primitive and `CraftConfirmDialog`. **Open, pre-existing:** a
 post-commit `replace` to a library leaves a one-entry tab history, so system back
 right after a delete lands on Patterns or Guides exits the app instead of
-stepping to Stitches; measured in `tests/systemBackNavigation.test.tsx` and
-recorded in `docs/runbooks/deferred-smokes/073-issue-73.md`. Introducing nested
+stepping to Stitches; measured in `tests/systemBackNavigation.test.tsx`,
+recorded in `docs/runbooks/deferred-smokes/073-issue-73.md`, and tracked as #95. Introducing nested
 per-tab stacks is the change that would retire both the guard and the
 primitive's listener.
 
@@ -1230,7 +1232,21 @@ Two further shared conventions, introduced by the pattern editor (issue #5):
   accessible confirmation surface: an in-tree overlay (not a React Native
   `Modal`, to stay testable and match the no-portal habit) that announces its
   message as an assertive `alert`, spells the consequence out in words rather
-  than colour, and on Android cancels on the hardware back button. Deliberate
+  than colour, and on Android cancels on the hardware back button. **A
+  confirmation never outlives its screen's focus** (#73): the overlay leaves the
+  tab bar reachable and the screen stays mounted when hidden, so when the screen
+  blurs with the dialog open, the dialog cancels itself through its own
+  `onCancel` (the same path as "Keep …"). This is the primitive's property, not
+  each owner's, so the only owner obligation is that `onCancel` closes the
+  dialog. Before it, a dialog left by a tab press reappeared on return — where
+  the screen's re-registered system-back listener outranked it and took the
+  press to the screen behind — carried over onto another pattern's editor (where
+  "Yes, delete" would delete the pattern on screen), and swallowed a system back
+  on a library root from the hidden screen. `tests/systemBackNavigation.test.tsx`
+  pins the cancel per owner (both editors, and the counter's Reset on both
+  working views); `tests/backControlConvention.test.ts` walks `src/` for
+  `<CraftConfirmDialog` and fails an owner that is not listed with its case.
+  Deliberate
   deletion of a whole pattern is confirmed through it because confirming
   discards the pattern's saved progress; lower-stakes edits such as removing a
   single step during editing stay immediate.
