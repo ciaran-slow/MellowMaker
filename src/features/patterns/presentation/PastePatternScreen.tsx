@@ -15,7 +15,10 @@ import {
   sectionControlLabel,
   sectionHeadingLabel,
 } from '@/features/patterns/presentation/patternLabels';
-import { patternPasteRejectionMessage } from '@/features/patterns/presentation/patternPasteLabels';
+import {
+  pasteKeepingLabel,
+  patternPasteRejectionMessage,
+} from '@/features/patterns/presentation/patternPasteLabels';
 import {
   usePatternPaste,
   type PatternPaste,
@@ -97,7 +100,7 @@ export function PastePatternScreen() {
       */}
       <CraftAnnouncement
         className="text-label text-ink"
-        message={phase.kind === 'review' ? phase.found : ''}
+        message={reviewSummary(phase)}
       />
 
       {phase.kind === 'input' ? (
@@ -107,6 +110,21 @@ export function PastePatternScreen() {
       )}
     </Screen>
   );
+}
+
+/**
+ * The parse outcome while the draft still holds every step it found; once the
+ * maker removes one, the live count (issue #93 verify: the line went stale).
+ */
+function reviewSummary(phase: PatternPaste['phase']): string {
+  if (phase.kind !== 'review') {
+    return '';
+  }
+
+  const kept = phase.draft.sections.filter((section) => section.steps.length > 0);
+  const steps = kept.reduce((total, section) => total + section.steps.length, 0);
+
+  return steps === phase.foundSteps ? phase.found : pasteKeepingLabel(kept.length, steps);
 }
 
 type PasteInputProps = {

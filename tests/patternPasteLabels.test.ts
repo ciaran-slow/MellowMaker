@@ -3,6 +3,7 @@
 import type { PastedPatternRejection } from '@/domain/patterns/pastedPattern';
 import {
   pasteFoundLabel,
+  pasteKeepingLabel,
   patternPasteRejectionMessage,
   patternPasteRejectionMessages,
 } from '@/features/patterns/presentation/patternPasteLabels';
@@ -33,5 +34,12 @@ describe('pattern paste copy', () => {
     expect(pasteFoundLabel(1, 42)).toBe('Found 42 steps.');
     expect(pasteFoundLabel(1, 1)).toBe('Found 1 step.');
     expect(pasteFoundLabel(2, 1)).toBe('Found 2 sections and 1 step.');
+  });
+
+  it('says how many sections and steps will be kept once some are removed', () => {
+    expect(pasteKeepingLabel(3, 13)).toBe('Keeping 3 sections and 13 steps.');
+    expect(pasteKeepingLabel(1, 13)).toBe('Keeping 13 steps.');
+    expect(pasteKeepingLabel(1, 1)).toBe('Keeping 1 step.');
+    expect(pasteKeepingLabel(2, 1)).toBe('Keeping 2 sections and 1 step.');
   });
 });

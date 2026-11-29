@@ -265,6 +265,21 @@ Finished size: about 8 cm tall`,
       expect(announce).toHaveBeenCalledWith('Found 3 sections and 14 steps.');
     });
 
+    it('replaces the "Found" line with the live count once a step is removed (verify finding 5)', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await renderScreen();
+      await pasteAndReview(F1);
+      await fireEvent.press(screen.getByRole('button', { name: 'Delete step 12' }));
+
+      expect(screen.queryByText('Found 3 sections and 14 steps.')).not.toBeOnTheScreen();
+      expect(screen.getByText('Keeping 3 sections and 13 steps.')).toBeOnTheScreen();
+      // Editing a step's text changes no count, so the line does not change.
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit step 1' }));
+      await fireEvent.changeText(screen.getByLabelText('Edit step 1'), 'Rnd 1: 6 sc in a magic ring (6)');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save step 1' }));
+      expect(screen.getByText('Keeping 3 sections and 13 steps.')).toBeOnTheScreen();
+    });
+
     it('announces "Found 4 steps." for a one-section paste (F2)', async () => {
       jest.replaceProperty(Platform, 'OS', 'ios');
       await renderScreen();

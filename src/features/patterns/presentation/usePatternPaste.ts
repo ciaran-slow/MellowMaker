@@ -28,6 +28,8 @@ export type PatternPastePhase =
       readonly draft: ReviewDraft;
       /** "Found 3 sections and 14 steps." — fixed at the parse, spoken once. */
       readonly found: string;
+      /** The step count `found` names, so the screen can tell when it went stale. */
+      readonly foundSteps: number;
       /** Why the last Save did not write: a field rule or a failed write. */
       readonly saveError: string | undefined;
       /** The last Save's write threw; the Save control reads "Try again". */
@@ -100,14 +102,13 @@ export function usePatternPaste(): PatternPaste {
     }
 
     const draft = toReviewDraft(result.draft);
+    const foundSteps = draft.sections.reduce((total, section) => total + section.steps.length, 0);
     committedRef.current = false;
     setPhase({
       kind: 'review',
       draft,
-      found: pasteFoundLabel(
-        draft.sections.length,
-        draft.sections.reduce((total, section) => total + section.steps.length, 0),
-      ),
+      found: pasteFoundLabel(draft.sections.length, foundSteps),
+      foundSteps,
       saveError: undefined,
       saveFailed: false,
     });

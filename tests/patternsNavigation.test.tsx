@@ -486,6 +486,30 @@ describe('paste a pattern (issue #93)', () => {
     expect(screen.queryByText('Found 4 steps.')).not.toBeOnTheScreen();
   });
 
+  it('a second paste in the same session reviews and saves too (verify S1)', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns/paste' });
+    await result;
+
+    await fireEvent.changeText(await screen.findByLabelText('Pasted pattern text'), F2);
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save pattern' }));
+    await screen.findByRole('header', { name: 'Simple Granny Square Coaster' });
+
+    await openPasteFromNewPattern(result);
+    await fireEvent.changeText(screen.getByLabelText('Pasted pattern text'), F4);
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save pattern' }));
+
+    const database = await createAppDatabase();
+    const saved = database.repositories.patterns
+      .listPatterns()
+      .find((pattern) => pattern.title === 'Little Frog');
+    expect(saved).toBeDefined();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${saved?.id}`);
+    });
+  });
+
   it('keeps an abandoned, edited draft across a tab switch', async () => {
     const result = renderRouter(routes, { initialUrl: '/patterns/paste' });
     await result;

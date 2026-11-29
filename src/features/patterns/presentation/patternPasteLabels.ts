@@ -35,6 +35,20 @@ export function pasteFoundLabel(sectionCount: number, stepCount: number): string
   return `Found ${sectionCount} sections and ${steps}.`;
 }
 
+/**
+ * Replaces the "Found …" line once the maker has removed steps, so the line on
+ * screen never names more steps than Save will keep: "Keeping 2 sections and 13
+ * steps." Only sections that still hold a step are counted.
+ */
+export function pasteKeepingLabel(sectionCount: number, stepCount: number): string {
+  const steps = stepCount === 1 ? '1 step' : `${stepCount} steps`;
+  if (sectionCount <= 1) {
+    return `Keeping ${steps}.`;
+  }
+
+  return `Keeping ${sectionCount} sections and ${steps}.`;
+}
+
 /** Shown, and spoken, when Save pattern's one write fails. */
 export const PATTERN_PASTE_SAVE_FAILED =
   "We couldn't save that pattern. Nothing was saved and your review is still here — try again.";

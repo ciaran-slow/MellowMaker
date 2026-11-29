@@ -227,6 +227,24 @@ describe('toCreateInput maps the reviewed draft onto the one write', () => {
     });
   });
 
+  it('refuses a blanked step with the step message (verify D1)', () => {
+    const draft = f4Draft();
+    const edited = editDraftStep(draft, keyOf(draft, 'Rnd 2: inc around (12)'), '   ');
+
+    expect(toCreateInput(edited)).toStrictEqual({
+      ok: false,
+      field: 'steps',
+      message: 'Write what this step does before adding it.',
+    });
+  });
+
+  it('saves a renamed section name trimmed (verify D2)', () => {
+    const draft = f4Draft();
+    const result = toCreateInput(renameDraftSection(draft, draft.sections[0]?.key ?? '', '  Head piece  '));
+
+    expect(result.ok && result.input.sections[0]?.title).toBe('Head piece');
+  });
+
   it('refuses an empty title with the title message', () => {
     expect(toCreateInput({ ...f4Draft(), title: '   ' })).toStrictEqual({
       ok: false,

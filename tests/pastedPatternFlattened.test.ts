@@ -1,0 +1,401 @@
+/** @jest-environment node */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  parsePastedPattern,
+  type ParsePastedPatternResult,
+  type PastedPatternDraft,
+} from '@/domain/patterns/pastedPattern';
+
+/**
+ * Issue #93, owner device check (https://github.com/ciaran-slow/MellowMaker/issues/93#issuecomment-7251576532):
+ * the text a phone puts on the clipboard when a chat assistant's rendered
+ * answer is selected and copied. It is not markdown — headings are plain lines,
+ * tables are flattened to one cell per line, bullets are indented `•`, numbered
+ * items are an indented number then a run of spaces or a tab, and citation
+ * lines ride along. The fixtures are files, read byte for byte, because the
+ * whitespace is the shape. Every expected value is written literally.
+ */
+
+function fixture(name: string): string {
+  return readFileSync(join(__dirname, 'fixtures', 'pasted', name), 'utf8');
+}
+
+function draftOf(result: ParsePastedPatternResult): PastedPatternDraft {
+  if (!result.ok) {
+    throw new Error(`Expected a draft, got the rejection "${result.reason}".`);
+  }
+
+  return result.draft;
+}
+
+const OWNER_PASTE = fixture('chatgpt-select-copy-pokeball.txt');
+
+const OWNER_NOTES = `We'll make it as one little stuffed ball, with a red top, white bottom, black middle band and the classic button on the front.
+
+Beginner friendly
+US crochet terminology
+
+What you'll need
+- Red yarn
+- White yarn
+- Black yarn
+- Small amount of grey yarn (optional, for button detail)
+- 3.5 mm or 4 mm crochet hook
+- Polyester toy stuffing
+- Yarn needle
+- Stitch marker
+- Scissors
+
+Crochet abbreviations
+MR — Magic ring
+SC — Single crochet
+INC — Increase (2 SC in one stitch)
+DEC — Decrease (invisible decrease)
+ST — Stitch
+SL ST — Slip stitch
+
+Part 1: The Poké Ball
+We'll crochet in continuous rounds, starting at the top.
+
+Finished result
+You should have a cute, round Poké Ball with:
+- 🔴 Red upper half
+- ⚫ Black middle stripe
+- ⚪ White lower half
+- ⚪ White central button with black edging
+
+My tip: Keep your stitches nice and tight so the stuffing doesn't show through. If you're new to amigurumi, use a stitch marker to keep track of the beginning of each round.
+You could also make a whole little collection using this exact pattern, changing the colours to make Great Balls, Ultra Balls and Master Balls!`;
+
+describe("the owner's real paste (a select-and-copy of a chat answer)", () => {
+  it('is the committed fixture, byte for byte', () => {
+    // 209 lines, 5 018 bytes, the indented `•` and spaced list numbers intact.
+    expect(Buffer.byteLength(OWNER_PASTE, 'utf8')).toBe(5018);
+    expect(OWNER_PASTE.split('\n')).toHaveLength(210);
+    expect(OWNER_PASTE).toContain('\n    •    Red yarn\n');
+    expect(OWNER_PASTE).toContain('\n    1    Round 1: 6 SC into MR (6).\n');
+  });
+
+  it('reads as the title, the notes and five sections, exactly', () => {
+    expect(parsePastedPattern(OWNER_PASTE)).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Poké Ball Pattern',
+        notes: OWNER_NOTES,
+        sections: [
+          {
+            name: 'Red section',
+            steps: [
+              'Round 1: 6 SC into MR (6)',
+              'Round 2: INC around (12)',
+              'Round 3: (1 SC, INC) repeat 6 times (18)',
+              'Round 4: (2 SC, INC) repeat 6 times (24)',
+              'Round 5: (3 SC, INC) repeat 6 times (30)',
+              'Round 6: (4 SC, INC) repeat 6 times (36)',
+              'Round 7: (5 SC, INC) repeat 6 times (42)',
+              'Round 8: (6 SC, INC) repeat 6 times (48)',
+              'Round 9: (7 SC, INC) repeat 6 times (54)',
+              'Round 10: (8 SC, INC) repeat 6 times (60)',
+            ],
+          },
+          {
+            name: 'Black middle band',
+            steps: ['Change to black yarn.', 'Round 11: SC around (60)', 'Round 12: SC around (60)'],
+          },
+          {
+            name: 'White section',
+            steps: [
+              'Change to white yarn.',
+              'Round 13: SC around (60)',
+              'Round 14: SC around (60)',
+              'Round 15: (8 SC, DEC) repeat 6 times (54)',
+              'Round 16: (7 SC, DEC) repeat 6 times (48)',
+              'Round 17: (6 SC, DEC) repeat 6 times (42)',
+              'Round 18: (5 SC, DEC) repeat 6 times (36)',
+              'Round 19: (4 SC, DEC) repeat 6 times (30)',
+              'Round 20: (3 SC, DEC) repeat 6 times (24)',
+              'Round 21: (2 SC, DEC) repeat 6 times (18)',
+              'Round 22: (1 SC, DEC) repeat 6 times (12)',
+              'Stuff your Poké Ball firmly before the opening gets too small.',
+              'Round 23: DEC around (6 stitches).',
+              'Fasten off, thread the yarn through the remaining stitches and pull closed.',
+            ],
+          },
+          {
+            name: 'Part 2: The Poké Ball button',
+            steps: [
+              'This is the little circle in the middle of the Poké Ball.',
+              'Using white yarn:',
+              'Round 1: 6 SC into MR (6).',
+              'Round 2: INC around (12).',
+              'Change to black yarn.',
+              'Round 3: (1 SC, INC) repeat 6 times (18).',
+              'SL ST and fasten off, leaving a long tail for sewing.',
+              'This creates a white button with a black border.',
+            ],
+          },
+          {
+            name: 'Part 3: Assembly',
+            steps: [
+              'Position the button in the centre of the black band on the front of your Poké Ball.',
+              'Sew it securely into place using your yarn needle.',
+              'Weave in all loose ends.',
+              'Give your Poké Ball a little squeeze to shape it nicely.',
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it('loses no word of the paste but the citations, the image count and the table header cells', () => {
+    const draft = draftOf(parsePastedPattern(OWNER_PASTE));
+    const kept = [draft.title ?? '', draft.notes ?? '', ...draft.sections.flatMap((s) => [s.name ?? '', ...s.steps])].join('\n');
+    const dropped = new Set(['Round', 'Instructions', 'Stitch count', 'Abbreviation', 'Meaning', '10']);
+    const missing = OWNER_PASTE.split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.includes('(https://') && !dropped.has(line))
+      .flatMap((line) => line.replace(/^(?:•|\d{1,2})\s+/, '').split(/\s+/))
+      .map((word) => word.replace(/[🔴⚪⚫🧶]/gu, ''))
+      .filter((word) => word !== '' && !kept.includes(word));
+
+    // The pleasantry sentence before the pattern starts ("Here's a simple
+    // beginner-friendly Poké Ball pattern!") is the one drop; these are its
+    // words that appear nowhere else.
+    expect([...new Set(missing)]).toStrictEqual(["Here's", 'simple', 'beginner-friendly', 'pattern!']);
+  });
+});
+
+describe('flattened samples (same clipboard shape, not markdown)', () => {
+  it('a beanie in rows: a two-column Row / Instructions table', () => {
+    expect(parsePastedPattern(fixture('flattened-beanie-rows.txt'))).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Easy Beanie',
+        notes: "It's worked flat and seamed.\n\nMaterials\n- Worsted yarn\n- 5 mm hook",
+        sections: [
+          {
+            name: 'Body',
+            steps: [
+              'Row 1: Ch 41, hdc in 3rd ch from hook and across',
+              'Row 2: Ch 2, turn, hdc in back loop across',
+              'Row 3: Ch 2, turn, hdc in back loop across',
+            ],
+          },
+          {
+            name: 'Finishing',
+            steps: ['Fold the piece in half and sew the side seam.', 'Weave in ends.'],
+          },
+        ],
+      },
+    });
+  });
+
+  it('a range in the first column is ONE step (owner decision 1)', () => {
+    expect(parsePastedPattern(fixture('flattened-range-table.txt'))).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Little Ball',
+        sections: [
+          {
+            steps: [
+              'Round 1: 6 sc in MR (6)',
+              'Round 2: Inc around (12)',
+              'Round 3–5: Sc around (12)',
+              'Round 6: Dec around (6)',
+              'Fasten off.',
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it('a four-column table: a further column follows " — ", a dash cell is left out', () => {
+    expect(parsePastedPattern(fixture('flattened-four-columns.txt'))).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Chick',
+        sections: [
+          {
+            name: 'Body',
+            steps: [
+              'Round 1: 6 sc in MR (6) — Yellow yarn',
+              'Round 2: Inc around (12)',
+              'Round 3: (Sc, inc) x6 (18) — Black middle band',
+              'Round 4: Sc around (18) — Place eyes between rounds 3 and 4',
+              'Stuff firmly.',
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it('tab-separated and non-breaking-space list numbers are stripped as list markup', () => {
+    const raw = fixture('flattened-tabs-nbsp.txt');
+    // Guard-liveness: the fixture really carries a tab and a non-breaking space.
+    expect(raw).toContain('\t1\t');
+    expect(raw).toContain(' 3 ');
+    expect(parsePastedPattern(raw)).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Granny Square Coaster',
+        notes: "What you'll need\n- Cotton yarn",
+        sections: [
+          {
+            name: 'Square',
+            steps: [
+              'Ch 4, join with sl st to form a ring.',
+              'Ch 3, 2 dc in ring, ch 2, (3 dc, ch 2) 3 times, join.',
+              'Sl st to the next ch-2 space.',
+              'Fasten off and weave in ends.',
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it('no tables: plain headings with no blank line before them, `•` bullets as steps', () => {
+    expect(parsePastedPattern(fixture('flattened-bullets-headings.txt'))).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Tiny Whale',
+        notes: 'Beginner friendly',
+        sections: [
+          {
+            name: 'Body',
+            steps: ['Rnd 1: 6 sc in MR (6)', 'Rnd 2: Inc around (12)', '(Sc, inc) x6 (18)'],
+          },
+          {
+            name: 'Tail',
+            steps: ['Ch 6, sl st back along the chain.', 'Sew to the back of the body.'],
+          },
+          { name: 'Finishing', steps: ['Embroider the eyes.'] },
+        ],
+      },
+    });
+  });
+
+  it('a ragged table keeps every cell visible, joined by " | ", and never misaligns', () => {
+    // Round 2 lost its count and round 4 is cut short: neither borrows the
+    // next line as its count, and "Stuff firmly." stays its own step.
+    expect(parsePastedPattern(fixture('flattened-ragged-table.txt'))).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Mini Egg',
+        sections: [
+          {
+            steps: [
+              'Round 1: 6 sc in MR (6)',
+              'Round 2 | Inc around',
+              'Round 3: (Sc, inc) x6 (18)',
+              'Round 4 | Sc around',
+              'Stuff firmly.',
+            ],
+          },
+        ],
+      },
+    });
+  });
+});
+
+describe('flattened negatives', () => {
+  const B = '    •    ';
+
+  it('keeps a bare number that is not in a table and not after a citation, as a step', () => {
+    const raw = `Coaster\nBase\n${B}Ch 4, join.\n12\n${B}Fasten off.`;
+    expect(draftOf(parsePastedPattern(raw)).sections).toStrictEqual([
+      { name: 'Base', steps: ['Ch 4, join.', '12', 'Fasten off.'] },
+    ]);
+  });
+
+  it('reads a short capitalised "Fasten off" as a step, not a heading', () => {
+    const raw = `Ball\nRound\nInstructions\n1\n6 sc in MR\nFasten off\n${B}Weave in ends`;
+    expect(draftOf(parsePastedPattern(raw)).sections).toStrictEqual([
+      { steps: ['Round 1: 6 sc in MR', 'Fasten off', 'Weave in ends'] },
+    ]);
+  });
+
+  it('never reads a heading-like table cell as a heading', () => {
+    // "Black middle band" is a section heading in the owner's paste; here it is
+    // a Notes cell and must stay inside its round.
+    const draft = draftOf(parsePastedPattern(fixture('flattened-four-columns.txt')));
+    expect(draft.sections.map((section) => section.name)).toStrictEqual(['Body']);
+    expect(draft.sections[0]?.steps[2]).toBe('Round 3: (Sc, inc) x6 (18) — Black middle band');
+  });
+
+  it('ends an abbreviation table at a `Part 1:` heading right after it', () => {
+    const raw = `Ball\n${B}Hook\nAbbreviation\nMeaning\nSC\nSingle crochet\nPart 1: Body\nRnd 1: 6 sc in MR (6)`;
+    expect(parsePastedPattern(raw)).toStrictEqual({
+      ok: true,
+      draft: {
+        title: 'Ball',
+        notes: '- Hook\nSC — Single crochet',
+        sections: [{ name: 'Part 1: Body', steps: ['Rnd 1: 6 sc in MR (6)'] }],
+      },
+    });
+  });
+
+  it('a markdown paste with a short line after a step still needs a blank line to be a heading', () => {
+    // Without a flattened signal the markdown rule holds: "Body" here is a step.
+    expect(
+      draftOf(parsePastedPattern('Ball\n\nRnd 1: 6 sc in MR (6)\nBody\nRnd 2: inc around (12)')).sections,
+    ).toStrictEqual([{ steps: ['Rnd 1: 6 sc in MR (6)', 'Body', 'Rnd 2: inc around (12)'] }]);
+  });
+});
+
+describe('citation noise: the exact rule', () => {
+  // A line is citation noise when the WHOLE line is `<label> (<url>)`, the url
+  // has no space, its host is images.openai.com or it carries
+  // utm_source=chatgpt.com, and the label has no round label and no sentence
+  // break. A bare 1–3 digit line right after one (blank lines between allowed)
+  // is the image count and goes with it. Nothing else is noise.
+  it('drops an image line, a source line and the image count after them', () => {
+    const raw = [
+      'Ball',
+      'Ball pattern (https://images.openai.com/static-rsc-4/abc?purpose=inline)',
+      '',
+      '10',
+      'example.com (https://example.com/ball?utm_source=chatgpt.com)',
+      'Rnd 1: 6 sc in MR (6)',
+    ].join('\n');
+    expect(parsePastedPattern(raw)).toStrictEqual({
+      ok: true,
+      draft: { title: 'Ball', sections: [{ steps: ['Rnd 1: 6 sc in MR (6)'] }] },
+    });
+  });
+
+  it('keeps a step that carries an ordinary link in parentheses', () => {
+    const raw = 'Ball\n\nRnd 1: 6 sc in MR (6)\nSew the eyes on (see https://example.com/eyes)';
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'Sew the eyes on (see https://example.com/eyes)',
+    ]);
+  });
+
+  it('keeps a round that ends with a citation link', () => {
+    const raw = 'Ball\n\nRnd 1: 6 sc in MR (6) (https://images.openai.com/x?purpose=inline)';
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6) (https://images.openai.com/x?purpose=inline)',
+    ]);
+  });
+
+  it('keeps a sentence with a source link run on after it', () => {
+    const raw =
+      'Ball\n\nRnd 1: 6 sc in MR (6)\nStuff firmly. ballwool.com (https://ballwool.com/x?utm_source=chatgpt.com)';
+    expect(draftOf(parsePastedPattern(raw)).sections[0]?.steps).toStrictEqual([
+      'Rnd 1: 6 sc in MR (6)',
+      'Stuff firmly. ballwool.com (https://ballwool.com/x?utm_source=chatgpt.com)',
+    ]);
+  });
+
+  it('keeps a bare number that follows a real line, not a citation', () => {
+    const raw = 'Ball\n\n10\n\nRnd 1: 6 sc in MR (6)';
+    expect(draftOf(parsePastedPattern(raw)).notes).toBe('10');
+  });
+});
