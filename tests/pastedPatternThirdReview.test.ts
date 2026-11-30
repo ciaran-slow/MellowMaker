@@ -471,3 +471,39 @@ describe('the third review’s surviving mutations, pinned', () => {
     });
   });
 });
+
+describe('fix loop 3 mutation self-check: guards no case reached', () => {
+  it('a row whose only cell is a number is kept verbatim: the instruction or the count is missing, not known which', () => {
+    expect(stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', '1', '6 sc in MR', '6', '2', '12', '3', 'sc around', '12'))).toStrictEqual([
+      'Round 1: 6 sc in MR (6)',
+      'Round 2',
+      '12',
+      'Round 3: sc around (12)',
+    ]);
+  });
+
+  it('a row missing its count is kept verbatim when a cell after the instruction starts with a digit but is no count', () => {
+    expect(
+      stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', 'Notes', '1', '6 sc in MR', '6', 'Red', '2', 'Inc around', '2 strands held together', '3', 'sc around', '18', 'Blue')),
+    ).toStrictEqual(['Round 1: 6 sc in MR (6) — Red', 'Round 2', 'Inc around', '2 strands held together', 'Round 3: sc around (18)', 'Blue']);
+  });
+
+  it('a markdown list or heading line is never a flattened table cell', () => {
+    expect(draftOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', '1', '6 sc in MR', '6', '2', 'inc around', '1. **Part 1: The ball**', 'Rnd 1: 4 sc in MR (4)')).sections).toStrictEqual([
+      { steps: ['Round 1: 6 sc in MR (6)', 'Round 2: inc around'] },
+      { name: 'Part 1: The ball', steps: ['Rnd 1: 4 sc in MR (4)'] },
+    ]);
+  });
+
+  it('a pipe header row over its own rule starts a new table', () => {
+    expect(
+      stepsOf('Ball\n\n| Round | Instructions |\n|---|---|\n| 1 | 6 sc in MR |\n| Round | Instructions |\n|---|---|\n| 1 | 4 sc in MR |'),
+    ).toStrictEqual(['Round 1: 6 sc in MR', 'Round 1: 4 sc in MR']);
+  });
+
+  it('an image caption between two list items is kept, its link cut', () => {
+    expect(draftOf('Ball\n\nMaterials\n- Yarn\nYarn photo (https://images.openai.com/a?purpose=inline)\n- Hook\n\nRnd 1: 6 sc in MR (6)').notes).toBe(
+      'Materials\n- Yarn\nYarn photo\n- Hook',
+    );
+  });
+});
