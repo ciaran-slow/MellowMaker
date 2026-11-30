@@ -184,3 +184,65 @@ describe('item 3: a repeated number at the end of a table is the count when ever
   });
 });
 
+
+describe('item 4: `Step N:` is a step, or a heading over list items', () => {
+  it.each([
+    ['plain', (n: number, text: string) => `Step ${n}: ${text}`],
+    ['with the label in bold', (n: number, text: string) => `**Step ${n}:** ${text}`],
+  ])('Flower Bookmark (%s): three steps kept as written', (_how, write) => {
+    const paste = lines(
+      'Flower Bookmark',
+      '',
+      write(1, 'Ch 5 and join with a sl st to form a ring.'),
+      write(2, 'Ch 1, work 10 sc into the ring, join.'),
+      write(3, 'Fasten off.'),
+    );
+
+    expect(draftOf(paste)).toStrictEqual({
+      title: 'Flower Bookmark',
+      sections: [
+        {
+          steps: [
+            'Step 1: Ch 5 and join with a sl st to form a ring.',
+            'Step 2: Ch 1, work 10 sc into the ring, join.',
+            'Step 3: Fasten off.',
+          ],
+        },
+      ],
+    });
+  });
+
+  it('a flattened tutorial with `Step N:` titles over bullets after a materials list: one section per step title', () => {
+    const paste = lines(
+      'Easy Coaster',
+      "What you'll need",
+      '    •    Cotton yarn',
+      '    •    4 mm hook',
+      'Step 1: Make the foundation chain',
+      '    •    Ch 11.',
+      '    •    Turn.',
+      'Step 2: Work the rows',
+      '    •    Sc in 2nd ch from hook and across (10).',
+      '    •    Repeat for 10 rows.',
+      'Step 3: Finish',
+      '    •    Fasten off and weave in the ends.',
+    );
+
+    expect(draftOf(paste)).toStrictEqual({
+      title: 'Easy Coaster',
+      notes: "What you'll need\n- Cotton yarn\n- 4 mm hook",
+      sections: [
+        { name: 'Step 1: Make the foundation chain', steps: ['Ch 11.', 'Turn.'] },
+        { name: 'Step 2: Work the rows', steps: ['Sc in 2nd ch from hook and across (10).', 'Repeat for 10 rows.'] },
+        { name: 'Step 3: Finish', steps: ['Fasten off and weave in the ends.'] },
+      ],
+    });
+  });
+
+  it('a short `Step N:` line with no list under it is a step, not a heading', () => {
+    expect(stepsOf(lines('Coaster', '', 'Step 1: Make the chain', 'Step 2: Work the rows'))).toStrictEqual([
+      'Step 1: Make the chain',
+      'Step 2: Work the rows',
+    ]);
+  });
+});

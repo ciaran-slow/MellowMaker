@@ -183,6 +183,14 @@ const ROUND_LABEL =
 const ROUND_ONLY =
   /^(?:rounds|round|rnds|rnd|rows|row|r)\s*\d+(?:\s*(?:-|–|—|to|through|thru)\s*\d+)?\s*:?$/i;
 
+/**
+ * `Step 1: Ch 5 and join…`, `Step 2 - Work the rows`: a step label with text
+ * after it. Kept as written, as a step — or, when it is a short title over list
+ * items, as a section heading (`Step 1: Make the foundation chain` over `•`
+ * bullets). Group 1 is the text after the label.
+ */
+const STEP_LABEL = /^step\s*\d{1,3}\s*(?:[:.)]|\s[-–—]\s)\s*(\S.*)$/i;
+
 /** `Part 1: The Poké Ball`, `Section 2 - Ears`, `Part 3`: a part heading, blank line or not. */
 const PART_HEADING = /^(?:part|section)\s+\d{1,3}(?:\s*[:.\-–—]\s*\S.*)?$/i;
 
@@ -403,9 +411,20 @@ function startsWithOpener(line: ClassifiedLine): boolean {
   return startsWithAny(line.bare, STEP_OPENERS);
 }
 
-/** A line that is a step wherever it appears: a round/row label or a step opener. */
+function hasStepLabel(line: ClassifiedLine): boolean {
+  return STEP_LABEL.test(line.bare);
+}
+
+/** `Step 1: Make the foundation chain`: a step label, then a short title (six words at most, no sentence end). */
+function isStepTitle(line: ClassifiedLine): boolean {
+  const title = STEP_LABEL.exec(line.bare)?.[1];
+
+  return line.list === 'none' && title !== undefined && wordCount(title) <= 6 && !TERMINAL_PUNCTUATION.test(title);
+}
+
+/** A line that is a step wherever it appears: a round/row/step label or a step opener. */
 function isStepLike(line: ClassifiedLine): boolean {
-  return hasRoundLabel(line) || startsWithOpener(line);
+  return hasRoundLabel(line) || hasStepLabel(line) || startsWithOpener(line);
 }
 
 function isChatty(line: ClassifiedLine): boolean {
@@ -1714,7 +1733,9 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
       return;
     }
 
-    const shape = headingShape(line, flattened);
+    // A short `Step N: <title>` over list items heads them; otherwise it is a step.
+    const stepHeading = isStepTitle(line) && (lineAt(nextContent[index] ?? -1)?.list ?? 'none') !== 'none';
+    const shape = stepHeading ? 'strong' : headingShape(line, flattened);
     if (shape !== 'none') {
       const name = headingText(line);
       // A notes heading's lines are notes, unless a round comes straight under
@@ -1752,6 +1773,7 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
       // and prose paragraphs stay (`My tip: …`).
       const leavesBlock =
         hasRoundLabel(line) ||
+        hasStepLabel(line) ||
         (line.list === 'number' && (blockNumbered === false || (line.afterBlank && /^1\b/.test(line.listNumber ?? '')))) ||
         (line.afterBlank && line.list !== 'bullet' && startsWithOpener(line));
       if (!leavesBlock) {
