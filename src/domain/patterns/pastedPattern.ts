@@ -1438,6 +1438,11 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
   let titleDone = false;
   let inSteps = false;
   let inNotesBlock = false;
+  /**
+   * Whether the notes block's last line was a numbered item (a numbered
+   * materials list); `undefined` right under its heading.
+   */
+  let blockNumbered: boolean | undefined;
   let headingOpen = false;
   const joined: boolean[] = units.map(() => false);
 
@@ -1550,11 +1555,6 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
         nextIsGlossary(index) ||
         (kind === 'exact' && !nextIsRound(index)) ||
         (kind === 'led' && !nextIsStepLike(index));
-      if (inNotesBlock && shape === 'bare' && !notesHeading && !nextIsStepLike(index)) {
-        // A short plain line inside a materials or closing block stays there.
-        placeLine('notes', notesLine(line));
-        return;
-      }
       if (shape === 'colon' && headingOpen && !notesHeading) {
         // `## Body` then `Yellow yarn:`: the lead-in does not displace the part.
         placeLine('step', line.text);
@@ -1562,6 +1562,7 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
       }
       if (notesHeading) {
         inNotesBlock = true;
+        blockNumbered = undefined;
         headingOpen = false;
         placeLine('notes', line.bare, { closesHeading: true });
         return;
@@ -1574,9 +1575,17 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
     }
 
     if (inNotesBlock) {
+      // A notes heading claims only the block under it. A heading-like line
+      // has already ended it (above); so does a change of block: a round, a
+      // numbered list after lines that were not one, or a stitch-verb line
+      // after a blank, or a list restarting at 1 after a blank. Its list items
+      // and prose paragraphs stay (`My tip: …`).
       const leavesBlock =
-        hasRoundLabel(line) || (line.afterBlank && line.list !== 'bullet' && startsWithOpener(line));
+        hasRoundLabel(line) ||
+        (line.list === 'number' && (blockNumbered === false || (line.afterBlank && /^1\b/.test(line.listNumber ?? '')))) ||
+        (line.afterBlank && line.list !== 'bullet' && startsWithOpener(line));
       if (!leavesBlock) {
+        blockNumbered = line.list === 'number';
         placeLine('notes', notesLine(line));
         return;
       }

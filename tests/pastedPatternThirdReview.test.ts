@@ -197,3 +197,101 @@ describe('fix loop 3: pastes the prescribed walk alone reads wrong (each pinned)
     ]);
   });
 });
+
+const B = '    •    ';
+/** A flattened numbered item: an indented number, then a run of spaces. */
+const item = (n: number, text: string) => `    ${n}    ${text}`;
+/** Flattened list items, two blank lines apart as in the owner's paste. */
+const spaced = (...items: readonly string[]) => items.join('\n\n\n');
+
+describe('blocker 2: a notes block ends at the next heading or at a change of block', () => {
+  const MATERIALS = { title: 'Mini Ball', notes: 'Materials\n- Scrap yarn\n- 3 mm hook' };
+
+  it('`Instructions` after a materials list is a section with its numbered steps (refused as no-steps at 4c86a7c)', () => {
+    expect(
+      draftOf('Mini Ball\n\nMaterials\n- Scrap yarn\n- 3 mm hook\n\nInstructions\n1. 6 sc in magic ring (6)\n2. 2 sc in each st (12)\n3. Sc around (12)\n4. Fasten off.'),
+    ).toStrictEqual({
+      ...MATERIALS,
+      sections: [{ name: 'Instructions', steps: ['6 sc in magic ring (6)', '2 sc in each st (12)', 'Sc around (12)', 'Fasten off.'] }],
+    });
+  });
+
+  it.each([
+    ['6 sc in magic ring (6)'],
+    ['Create a magic ring with 6 sc (6)'],
+    ['Form a magic ring and work 6 sc into it.'],
+    ['Foundation: ch 21.'],
+    ['Crochet 6 sc into a magic ring (6)'],
+  ])('`Body` over an unnumbered first line `%s` is a section of steps', (first) => {
+    expect(draftOf(`Mini Ball\n\nMaterials\n- Scrap yarn\n- 3 mm hook\n\nBody\n${first}\nSc around (12)`)).toStrictEqual({
+      ...MATERIALS,
+      sections: [{ name: 'Body', steps: [first, 'Sc around (12)'] }],
+    });
+  });
+
+  it('a numbered list after a materials list with no heading at all is steps (A32)', () => {
+    expect(draftOf('Mini Ball\n\nMaterials\n- Scrap yarn\n- 3 mm hook\n\n1. 6 sc in magic ring (6)\n2. 2 sc in each st (12)\n3. Fasten off.')).toStrictEqual({
+      ...MATERIALS,
+      sections: [{ steps: ['6 sc in magic ring (6)', '2 sc in each st (12)', 'Fasten off.'] }],
+    });
+  });
+
+  it('flattened: `What you’ll need` bullets, then `Head` over list-numbered rounds', () => {
+    expect(
+      draftOf(
+        [
+          'Tiny Octopus',
+          "What you'll need",
+          spaced(`${B}Cotton yarn`, `${B}3 mm hook`),
+          'Head',
+          spaced(item(1, '6 sc in a magic ring (6)'), item(2, '2 sc in each st (12)'), item(3, '(1 sc, inc) repeat 6 times (18)')),
+          'Tentacles (make 8)',
+          item(1, 'Ch 12.'),
+        ].join('\n'),
+      ),
+    ).toStrictEqual({
+      title: 'Tiny Octopus',
+      notes: "What you'll need\n- Cotton yarn\n- 3 mm hook",
+      sections: [
+        { name: 'Head', steps: ['6 sc in a magic ring (6)', '2 sc in each st (12)', '(1 sc, inc) repeat 6 times (18)'] },
+        { name: 'Tentacles (make 8)', steps: ['Ch 12.'] },
+      ],
+    });
+  });
+
+  it('flattened: `Head`, a sentence, then a table, after a materials list', () => {
+    expect(
+      draftOf(
+        ['Tiny Octopus', "What you'll need", `${B}Cotton yarn`, 'Head', 'The head is worked in a spiral.', 'Round', 'Instructions', 'Stitch count', '1', '6 SC into MR', '6', '2', 'INC around', '12'].join('\n'),
+      ),
+    ).toStrictEqual({
+      title: 'Tiny Octopus',
+      notes: "What you'll need\n- Cotton yarn",
+      sections: [{ name: 'Head', steps: ['The head is worked in a spiral.', 'Round 1: 6 SC into MR (6)', 'Round 2: INC around (12)'] }],
+    });
+  });
+
+  it('owner decision 6 after a `Tips` block: `Eyes` over one sentence is a one-step section', () => {
+    expect(
+      draftOf(
+        ['Tiny Octopus', 'Head', item(1, 'Round 1: 6 sc in a magic ring (6)'), 'Tips', `${B}Use a marker.`, 'Eyes', 'Two French knots between rounds 3 and 4.', 'Tentacles (make 8)', item(1, 'Ch 12.')].join('\n'),
+      ),
+    ).toStrictEqual({
+      title: 'Tiny Octopus',
+      notes: 'Tips\n- Use a marker.',
+      sections: [
+        { name: 'Head', steps: ['Round 1: 6 sc in a magic ring (6)'] },
+        { name: 'Eyes', steps: ['Two French knots between rounds 3 and 4.'] },
+        { name: 'Tentacles (make 8)', steps: ['Ch 12.'] },
+      ],
+    });
+  });
+
+  it('a numbered materials list stays in the notes; a list restarting at 1 after a blank is the steps', () => {
+    expect(draftOf('Ball\n\nMaterials\n1. Yarn\n2. Hook\n\n1. 6 sc in MR (6)\n2. Inc around (12)')).toStrictEqual({
+      title: 'Ball',
+      notes: 'Materials\n1. Yarn\n2. Hook',
+      sections: [{ steps: ['6 sc in MR (6)', 'Inc around (12)'] }],
+    });
+  });
+});
