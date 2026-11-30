@@ -266,3 +266,38 @@ describe('item 5: a whole round written as a markdown heading is a step', () => 
     ]);
   });
 });
+
+describe('item 6: unlabelled steps after a materials block with no heading', () => {
+  it('Mini Ball: four steps after the materials', () => {
+    const paste = lines(
+      'Mini Ball', '', 'Materials:', 'Scrap yarn', '3 mm hook', '',
+      '6 sc in magic ring', '2 sc in each st (12)', 'sc around (12)', 'Fasten off',
+    );
+
+    expect(draftOf(paste)).toStrictEqual({
+      title: 'Mini Ball',
+      notes: 'Materials:\nScrap yarn\n3 mm hook',
+      sections: [{ steps: ['6 sc in magic ring', '2 sc in each st (12)', 'sc around (12)', 'Fasten off'] }],
+    });
+  });
+
+  it('a line ending in a stitch count also leaves the block', () => {
+    expect(stepsOf(lines('Mini Ball', '', 'Materials:', 'Scrap yarn', '', 'All around, sc in each st (12)', 'Fasten off'))).toStrictEqual([
+      'All around, sc in each st (12)',
+      'Fasten off',
+    ]);
+  });
+
+  it('a prose paragraph after the blank stays in the notes', () => {
+    expect(
+      parsePastedPattern(lines('Mini Ball', '', 'Materials:', 'Scrap yarn', '', 'Choose a soft yarn (12 colours work).', 'Any hook will do')),
+    ).toStrictEqual({ ok: false, reason: 'no-steps' });
+  });
+
+  it('inside the block, with no blank line before it, a stitch-shaped line is still a materials line', () => {
+    expect(parsePastedPattern(lines('Mini Ball', '', 'Materials:', 'Scrap yarn', '4 sts markers (4)', '2 dc hooks'))).toStrictEqual({
+      ok: false,
+      reason: 'no-steps',
+    });
+  });
+});

@@ -411,6 +411,21 @@ function startsWithOpener(line: ClassifiedLine): boolean {
   return startsWithAny(line.bare, STEP_OPENERS);
 }
 
+/** `2 sc in each st (12)`, `sc around (12 sts).`: a line ending in a parenthesised stitch count. */
+const STITCH_COUNT_END = /\(\s*\d{1,4}(?:\s*(?:sts?|stitches))?\s*\)\.?$/i;
+/** `6 sc in magic ring`, `2 dc in next st`: a number, then a stitch abbreviation. */
+const NUMBER_THEN_STITCH =
+  /^\d{1,3}\s+(?:sc|hdc|dc|tr|dtr|ch|sl\s?st|ss|inc|dec|sc2tog|hdc2tog|dc2tog|inv\s+dec|blo|flo|fpdc|bpdc|fpsc|bpsc)\b/i;
+
+/**
+ * An unlabelled instruction's shape, read only on the first line after a notes
+ * block has ended at a blank line: it ends in a stitch count or starts with a
+ * number and a stitch abbreviation.
+ */
+function hasStitchShape(line: ClassifiedLine): boolean {
+  return STITCH_COUNT_END.test(line.bare) || NUMBER_THEN_STITCH.test(line.bare);
+}
+
 function hasStepLabel(line: ClassifiedLine): boolean {
   return STEP_LABEL.test(line.bare);
 }
@@ -1769,20 +1784,28 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
     if (inNotesBlock) {
       // A notes heading claims only the block under it. A heading-like line
       // has already ended it (above); so does a change of block: a round, a
-      // numbered list after lines that were not one, or a stitch-verb line
-      // after a blank, or a list restarting at 1 after a blank. Its list items
-      // and prose paragraphs stay (`My tip: …`).
+      // numbered list after lines that were not one, or a list restarting at
+      // 1 after a blank, or after a blank a line shaped like an instruction: a
+      // stitch verb first, a stitch count last, or a number and a stitch
+      // abbreviation first (`6 sc in magic ring`). Its list items and prose
+      // paragraphs stay (`My tip: …`).
+      const stitchShaped = line.afterBlank && line.list !== 'bullet' && hasStitchShape(line);
       const leavesBlock =
         hasRoundLabel(line) ||
         hasStepLabel(line) ||
         (line.list === 'number' && (blockNumbered === false || (line.afterBlank && /^1\b/.test(line.listNumber ?? '')))) ||
-        (line.afterBlank && line.list !== 'bullet' && startsWithOpener(line));
+        (line.afterBlank && line.list !== 'bullet' && startsWithOpener(line)) ||
+        stitchShaped;
       if (!leavesBlock) {
         blockNumbered = line.list === 'number';
         placeLine('notes', notesLine(line));
         return;
       }
       inNotesBlock = false;
+      if (stitchShaped) {
+        placeLine('step', line.text);
+        return;
+      }
     }
 
     if (!inSteps && !isStepLike(line) && line.list !== 'number') {
