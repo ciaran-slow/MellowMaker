@@ -253,7 +253,8 @@ const fill = (unit: string, length: number) => unit.repeat(Math.ceil(length / un
 
 /**
  * One adversarial shape per look-ahead the parser keeps, at a quarter of the cap
- * and at the cap. Linear work grows about 4×; a quadratic scan grows about 16×.
+ * and at the cap. Linear work grows about 4×; a quadratic scan grows about 16×
+ * and, at the cap, takes seconds.
  */
 const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[] = [
   // The re-verify's B6: 37.6 s at b75f4f6.
@@ -268,7 +269,7 @@ const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[]
   ['a round label alone, a blank run, then its line', (length) => `### Round 1${'\n'.repeat(length / 2)}${fill('sc ', length / 2 - 12)}`],
   ['a notes heading over a blank run (next-round look-ahead)', (length) => fill('Size small\n\n\n\n\n\n\n\n', length)],
   ['an abbreviation table of many pairs', (length) => `Abbreviation\nMeaning\n${fill('SC\nSingle crochet\n', length - 21)}`],
-  ['a table whose counts all equal the next round (rival reading)', (length) => {
+  ['a table whose counts all equal the next round (a count, or the next row?)', (length) => {
     let rows = '';
     for (let round = 1; rows.length < length - 60; round += 1) {
       rows += `${round}\nsc around\n${round + 1}\n`;
@@ -276,7 +277,7 @@ const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[]
 
     return `Round\nInstructions\nStitch count\n${rows}`;
   }],
-  ['a four-column table whose counts all equal the next round (long rival chains, memoised)', (length) => {
+  ['a four-column table whose counts all equal the next round (two readings at every row)', (length) => {
     let rows = '';
     for (let round = 1; rows.length < length - 80; round += 1) {
       rows += `${round}\nsc around\n${round + 1}\nnote\n`;
@@ -284,13 +285,19 @@ const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[]
 
     return `Round\nInstructions\nStitch count\nNotes\n${rows}`;
   }],
-  ['a table broken after its first row (verbatim remainder)', (length) => `Round\nInstructions\nStitch count\n1\nsc\n${fill('6\nsc\n', length - 40)}`],
+  ['a table broken after its first row (rows kept verbatim, re-anchored)', (length) => `Round\nInstructions\nStitch count\n1\nsc\n${fill('6\nsc\n', length - 40)}`],
   ['closing lines after the last step', (length) => `Rnd 1: sc\n${fill('Enjoy!\n', length - 10)}`],
   ['citation lines', (length) => fill('Ball (https://images.openai.com/a)\n', length)],
   ['headings each followed by a blank line', (length) => fill('## Head\n\n', length)],
   ['a loose bulleted notes list', (length) => `Materials\n${fill('- yarn\n\n\n', length - 10)}`],
   ['pipe-table rows', (length) => `| Round | Instructions |\n|---|---|\n${fill('| 1 | sc |\n', length - 40)}`],
   ['one line of repeated " (http"', (length) => `${fill(' (http', length - 1)})`],
+  // Fix loop 3's look-aheads: the row walk's blank skipping, a labelled first
+  // row, an image caption's list neighbours, the markdown citation cut.
+  ['a table with a long blank run inside one row', (length) => `Round\nInstructions\nStitch count\n1\nsc\n${'\n'.repeat(length - 60)}6\n2\nsc\n6\n`],
+  ['a labelled first row, then a long blank run', (length) => `Row\nInstructions\nStitch count\nFoundation\nCh 21\n${'\n'.repeat(length - 60)}1\nsc\n20\n`],
+  ['image captions between bulleted items over blank runs', (length) => fill('    •    a\n\n\nCap (https://images.openai.com/a)\n\n\n', length)],
+  ['markdown chat citations in one line', (length) => `Rnd 1: sc${fill(' ([s](https://s.com/a?utm_source=chatgpt.com))', length - 12)}`],
 ];
 
 describe('guarantee 3: linear time', () => {
@@ -301,9 +308,16 @@ describe('guarantee 3: linear time', () => {
     expect(large.length).toBeGreaterThan(90_000);
 
     fastest(small); // warm the regexes
-    const ratio = fastest(large) / Math.max(fastest(small), 0.5);
-    expect(ratio).toBeLessThan(10);
-    expect(fastest(large)).toBeLessThan(1_000);
+    const smallBest = fastest(small);
+    const largeBest = fastest(large);
+    // The absolute bound is the falsifier: every quadratic found so far took
+    // 15–38 s at the cap. A ratio of two timings of a few milliseconds is noise
+    // on a shared runner (it reached 10 on CI at 4c86a7c), so the growth is
+    // only compared when the small input takes long enough to measure.
+    expect(largeBest).toBeLessThan(1_000);
+    if (smallBest >= 20) {
+      expect(largeBest / smallBest).toBeLessThan(10);
+    }
   });
 });
 
