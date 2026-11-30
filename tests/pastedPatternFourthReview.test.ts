@@ -115,6 +115,12 @@ describe('item 1: a word-labelled first row is closed by its own cells; its coun
     ).toStrictEqual(['Foundation: Ch 10 (10)', 'Row 1–3: Sc across (9)', 'Row 4: Dec at each end (7)']);
   });
 
+  it('a range first row not starting at 1 is confirmed by the number after its end', () => {
+    expect(
+      stepsOf(lines('Strip', 'Row', 'Instructions', 'Stitch count', 'Setup', 'Ch 10', '10', '5–7', 'Sc across', '11', '8', 'Sc across', '11')),
+    ).toStrictEqual(['Setup: Ch 10 (10)', 'Row 5–7: Sc across (11)', 'Row 8: Sc across (11)']);
+  });
+
   it('a one-row table that does not start at 1: the count is not taken over the row’s own number', () => {
     // `10` is confirmed by row 5's count `11`; `5` is confirmed by nothing.
     // Either could be the first row's number, so the table is kept as written.
