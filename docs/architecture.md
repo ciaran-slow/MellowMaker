@@ -1067,8 +1067,9 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   places every unit; (5) a heading with no step under it is kept and the draft
   assembled. No rule scans ahead without a bound: look-aheads read the
   precomputed next unit, and a table row looks ahead at most one row's width
-  (or two, to tell a count from the next row's number); an image caption reads
-  at most eight lines either side. `tests/pastedPatternGuarantees.test.ts` times
+  (or two, to tell a count from the next row's number); an image caption looks
+  for its nearest non-citation line on each side, passing over blank lines and
+  at most eight other citation lines. `tests/pastedPatternGuarantees.test.ts` times
   seventeen adversarial shapes at a quarter of the cap and at the cap: each must
   parse in under a second at the cap (every quadratic found so far took 15–38 s
   there), and the growth ratio (<10×) is asserted only when the small input
@@ -1116,10 +1117,14 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   heading-shaped line — which starts a section whatever its first line says
   (`Materials` / bullets / `Instructions` / `1. 6 sc in magic ring (6)`, or
   `Body` / `Foundation: ch 21.`) — or at a change of block: a labelled round
-  (**always** a step), a numbered list after lines that were not one (or one
-  restarting at `1` after a blank), or an unbulleted stitch-verb line after a
-  blank. A numbered list straight under the heading (`Materials` / `1. Yarn`)
-  is the block's own list.
+  (outside a table always a step, with heading markup or without — fix loop
+  4), a `Step N:` line, a numbered list after lines that were not one (or one
+  restarting at `1` after a blank), or, after a blank line, an unbulleted line
+  shaped like an instruction: a stitch verb first, a parenthesised stitch count
+  last (`2 sc in each st (12)`), or a number and a stitch abbreviation first
+  (`6 sc in magic ring`) — the last two are read only there (fix loop 4), and
+  such a line starts the steps. A numbered list straight under the heading
+  (`Materials` / `1. Yarn`) is the block's own list.
 - **A heading with nothing under it is never dropped** (the build's call): before
   the first step it is notes (`Beginner friendly`); after one it is a step at
   the end of the section before, where it was read (`Part 2: Spots` over
@@ -1129,16 +1134,22 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   colon line of five words or fewer that does not open with a stitch verb (and,
   straight under a part with no step yet, `## Body` / `Yellow yarn:` is a step);
   a bare line of four words or fewer, digit-free but for `(make N)`, after a
-  blank line (in a flattened paste no blank is needed). `(make N)` is kept in a
-  section's name.
+  blank line (in a flattened paste no blank is needed); and a short `Step N:
+  <title>` line — six words or fewer after the label, no sentence end —
+  directly over list items (`Step 1: Make the foundation chain` over `•`
+  bullets; fix loop 4). Any other `Step N: <text>` line (`Step 1: Ch 5 and join
+  with a sl st…`, `**Step 1:** …`) is a step kept as written. `(make N)` is
+  kept in a section's name.
 - **A round label on its own line** (`### Round 1`, `**Round 1:**`, `Round 1`)
   is joined to the next line as one step: `Round 1: 6 sc in magic ring (6)`. A
-  round line bolded whole is a round, not a part.
+  round line bolded whole, or written whole as a markdown heading (`### Round 1:
+  6 sc in MR (6)`, fix loop 4), is a round kept as `Round 1: 6 sc in MR (6)`,
+  not a part.
 - Before any section, prose and bulleted lists with no round label or stitch
   verb are notes (front matter, owner decision 2 — which is why plan sample F5,
   a bulleted tips answer with no heading and no step, is still refused
-  `no-steps`); a numbered list, a labelled round or a stitch-verb line starts the
-  steps. A round label may carry a count before its colon (`Rnd 1 (6 sts):`).
+  `no-steps`); a numbered list, a labelled round, a `Step N:` line or a
+  stitch-verb line starts the steps. A round label may carry a count before its colon (`Rnd 1 (6 sts):`).
 - **Tables.** A markdown table (`| Round | … |`, a `|---|` rule) or a
   **flattened** one (one cell per line) whose first header cell is a round/row
   word (`Round`, `Rnd`, `Rnd.`, `Row`, `Row(s)`, `Rows`, `Rounds`, `Step`, `#`,
@@ -1156,22 +1167,52 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   column's place in a full row, or, in a row with a cell missing, as the only
   digit-led cell after the instruction; a row whose cells cannot be placed that
   way keeps its number (`Round n`) and each cell as separate steps, and the walk
-  re-anchors at the next row's number. A first row labelled with a word
-  (`Foundation`, `MR`, `Start`) is composed under its label (`Foundation: Ch 21
-  (21)`) once the next number confirms the sequence. The table ends when a row
-  is complete or cannot grow and the next row's number does not follow; the
-  **last row** takes cells only up to its count, so a line after the table is
-  read as a line. **What is guaranteed:** a composed step only ever holds cells
-  that lie between its own row's number and the next row's number. Where a
-  number could be either (the `4` that is round 3's count or round 4's number),
-  one rule resolves it — a bare `4` with another `4` within the row's room is the
-  count, when the row after the second can be placed and the other reading does
-  not fit — and otherwise both rows are kept verbatim; and the last row after a
-  row with no count keeps its number as written (`3 / Stuff firmly / 4 / Dec
-  around` gives `Round 3: Stuff firmly`, `4`, `Dec around`), because `4` may be
-  round 3's count. Known limit: a last row whose instruction cell is empty reads
-  the line after the table as its instruction. A gap or repeat in the numbering
-  ends the table. A list item or heading line is never a table cell. In a pipe
+  re-anchors at the next row's number. A **first row labelled with a word**
+  (`Foundation`, `MR`, `Start`) is closed by its own cells (fix loop 4): at
+  most one per column, its count being its first count-shaped cell. The first
+  numbered row is, among the row numbers in that span other than the count:
+  the lowest one the next row's number confirms (it follows within one row's
+  width), else one reading 1; else the count itself when it reads 1 or the
+  next number confirms it (the label row then had no count: `Foundation` /
+  `Ch 21` / `1` / `Sc across` / `20` / `2`); else the lowest one. So `Shawl`'s
+  `Foundation` / `Ch 10` / `10` / `Loose chain` / `1` / … reads `Foundation:
+  Ch 10 (10) — Loose chain`, then `Row 1: …`. When the row taken is numbered as
+  the count or one more (`MR` / `Make a magic ring` / `1` / `Leave a tail` /
+  `2`), or the count was taken by confirmation alone over another number in
+  the span, the count could as well be the first row's number with every row
+  after it one row out of step, so the **whole table is kept as written**,
+  cell by cell, its numbers as pasted. The table ends when a row is complete
+  or cannot grow and the next row's number does not follow; the **last row**
+  takes cells only up to its count, so a line after the table is read as a
+  line — and so the last row's note, if it has one, is a step of its own after
+  it. Where a number could be either (the `4` that is round 3's count or round
+  4's number), one rule resolves it: a bare `4` with another `4` within the
+  row's room is the count when the row after the second can be placed and
+  either the other reading does not fit, or the table's own evidence settles
+  it (fix loop 4) — it has a count column, every earlier row was composed with
+  its count, the first `4` falls where this row's count goes, and nothing but
+  blank lines or dashes lies between the two (`11` / `(1 SC, DEC) repeat 6
+  times` / `12` / `12` / `DEC around` / `6` gives `Round 11: … (12)`, `Round
+  12: DEC around (6)`, and that last row may be followed by text). Otherwise
+  both rows are kept verbatim; and the last row after a row with no count keeps
+  its number as written (`3 / Stuff firmly / 4 / Dec around` gives `Round 3:
+  Stuff firmly`, `4`, `Dec around`), because `4` may be round 3's count.
+  **What is measured, not proved:** in tables with every cell present, or with
+  only count and note cells missing, no composed step was seen to hold another
+  row's cell or count, and no row number shown was one the table does not have
+  — over the property tests in `tests/pastedPatternGuarantees.test.ts`
+  (generated tables with counts colliding with row numbers on purpose, range
+  rows and labelled first rows) and 180 000 more tables generated the same way
+  in fix loop 4's own run. A table with an **empty instruction cell** is not
+  covered: a cell can then be composed in the wrong role. Nothing is lost in
+  any case, and the review shows every step. Known limits: a last row whose
+  instruction cell is empty reads the line after the table as its instruction;
+  a last row whose count is its own number plus one, followed by text (`5` /
+  `DEC around` / `6` / `Fasten off…`), keeps `6` as its own step; a real note
+  between the two equal numbers keeps both rows verbatim (in fix loop 4's model
+  of realistic amigurumi and row tables, 1.3 % of regular tables are left
+  partly uncomposed, down from 7.0 %). A gap or repeat in the numbering ends
+  the table. A list item or heading line is never a table cell. In a pipe
   table cells are explicit (an empty cell is empty) and a row that does not fit
   keeps every cell, joined by ` | `; a header row over its own `|---|` rule
   starts a new table.

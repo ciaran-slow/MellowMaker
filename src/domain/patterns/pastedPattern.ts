@@ -1069,11 +1069,13 @@ function firstNumberedRow(
  * starts are that row's cells — at most one per column, blank lines skipped. A
  * row whose cells read with certainty (`composeCells`) becomes one step; one
  * that does not keeps its number and each cell as separate steps, and the walk
- * re-anchors at the next row's number. So a cell is only ever composed with the
- * row whose number comes before it and whose next row's number comes after it.
+ * re-anchors at the next row's number. A first row labelled with a word is
+ * closed by its own cells (`firstNumberedRow`); when that reading is in doubt
+ * the whole table is kept as written.
  *
  * One ambiguity is resolved by rule: a line equal to `expected` followed by
- * another equal line is the row's count, and the second starts the next row.
+ * another equal line is the row's count, and the second starts the next row,
+ * when the other reading does not fit or the table's earlier rows settle it.
  * One is left unresolved: when the last row has no count and the row before it
  * had none either, its number could be that row's count, so the number is kept
  * as written and nothing after it is composed.
