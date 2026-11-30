@@ -624,6 +624,22 @@ interface CitationCut {
   readonly removed: string;
 }
 
+/**
+ * A bare domain a chat app prints before its source link (`ballwool.com`,
+ * `www.yarn-shop.co.uk`): its last label is two or more letters, and no label
+ * is a stitch abbreviation. So `Hook 3.5`, `U.S`, `ch-sp.rep` and `sc2tog.dec`
+ * are text, never cut.
+ */
+function isDomainWord(word: string): boolean {
+  const labels = word.split('.');
+
+  return (
+    BARE_DOMAIN.test(word) &&
+    /^[a-z]{2,}$/i.test(labels[labels.length - 1] ?? '') &&
+    labels.every((label) => !ABBREVIATIONS.includes(label.toLowerCase()))
+  );
+}
+
 /** A markdown chat citation: `([site](https://…utm_source=chatgpt.com))`. */
 const MARKDOWN_CITATION = / ?\(\[[^\]\n]{0,200}\]\(https?:\/\/[^\s()]*utm_source=chatgpt\.com[^\s()]*\)\)/g;
 
@@ -657,7 +673,7 @@ function citationOf(line: string): CitationCut | undefined {
   const removed = link ? [trimmed.slice(open)] : [];
   if (link && !image) {
     const word = /(?:^|\s)(\S+)$/.exec(kept)?.[1] ?? '';
-    if (BARE_DOMAIN.test(word) && /\.[a-z][a-z0-9-]*$/i.test(word)) {
+    if (isDomainWord(word)) {
       removed.unshift(word);
       kept = kept.slice(0, kept.length - word.length).trimEnd();
     }

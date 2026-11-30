@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { parsePastedPattern, type PastedPatternDraft } from '@/domain/patterns/pastedPattern';
+import { explainPastedPattern, parsePastedPattern, type PastedPatternDraft } from '@/domain/patterns/pastedPattern';
 
 import { losslessViolations } from './support/pastedPatternLosslessCheck';
 
@@ -299,5 +299,41 @@ describe('item 6: unlabelled steps after a materials block with no heading', () 
       ok: false,
       reason: 'no-steps',
     });
+  });
+});
+
+describe('item 7: a citation cut never takes text that is not a domain', () => {
+  const SOURCE = '(https://site.com/a?utm_source=chatgpt.com)';
+
+  it.each([
+    ['Hook 3.5', 'Hook 3.5'],
+    ['Made in the U.S', 'Made in the U.S'],
+    ['Work into the ch-sp.rep', 'Work into the ch-sp.rep'],
+    ['Finish with sc2tog.dec', 'Finish with sc2tog.dec'],
+    ['See the chart at ballwool.com', 'See the chart at'],
+    ['See the chart at www.yarn-shop.co.uk', 'See the chart at'],
+  ])('`%s (…source link)` keeps `%s`', (text, kept) => {
+    const report = explainPastedPattern(lines(`Round 1: ${text} ${SOURCE}`, 'Round 2: sc around (12)'));
+
+    expect(report.result).toStrictEqual({
+      ok: true,
+      draft: { sections: [{ steps: [`Round 1: ${kept}`, 'Round 2: sc around (12)'] }] },
+    });
+  });
+
+  it('an image card whose caption is a sentence keeps the sentence and cuts only the link', () => {
+    const paste = lines(
+      'Ball',
+      'Round 1: 6 sc in MR (6)',
+      'The finished ball should look like this. (https://images.openai.com/static-rsc-4/abc?purpose=inline)',
+      'Round 2: inc around (12)',
+    );
+
+    expect(stepsOf(paste)).toStrictEqual([
+      'Round 1: 6 sc in MR (6)',
+      'The finished ball should look like this.',
+      'Round 2: inc around (12)',
+    ]);
+    expect(losslessViolations(paste)).toStrictEqual([]);
   });
 });
