@@ -360,3 +360,62 @@ describe('blocker 3: a source link never takes real text with it', () => {
     ).toBe('10');
   });
 });
+
+describe('third review findings 1–3 and 7: abbreviation headings, front and closing matter, the title', () => {
+  it.each([['Abbreviations (US terms)'], ['Abbreviations Used'], ['Stitches & Abbreviations'], ['Stitch abbreviations'], ['Stitch key']])(
+    '`## %s` sends its `key – meaning` list to the notes, never the steps',
+    (heading) => {
+      expect(draftOf(`# Bee\n\n## ${heading}\n- ch – chain\n- sc = single crochet\n- MR: magic ring\n\n## Body\nRnd 1: 6 sc in MR (6)`)).toStrictEqual({
+        title: 'Bee',
+        notes: `${heading}\n- ch – chain\n- sc = single crochet\n- MR: magic ring`,
+        sections: [{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)'] }],
+      });
+    },
+  );
+
+  it.each([
+    ['Variations'], ['Care instructions'], ['Final thoughts'], ['Summary'], ['Customization ideas'], ['Customisation'],
+    ['Troubleshooting'], ['Optional additions'], ['Overview'], ['Time'], ['Before you start'], ['Skill level'],
+    ['Difficulty'], ['Finished size'], ['Gauge'], ['Tension'], ['Notes'], ['Tips'],
+  ])('`## %s` is front or closing matter: notes, not a section', (heading) => {
+    expect(draftOf(`# Bee\n\n## Body\nRnd 1: 6 sc in MR (6)\n\n## ${heading}\nA line about it.\n- And an item.`)).toStrictEqual({
+      title: 'Bee',
+      notes: `${heading}\nA line about it.\n- And an item.`,
+      sections: [{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)'] }],
+    });
+  });
+
+  it('a real part led by a notes keyword, with rounds under it, stays a section (`Tips of the ears (make 2)`)', () => {
+    expect(draftOf('# Fox\n\n## Head\nRnd 1: 6 sc in MR (6)\n\n## Tips of the ears (make 2)\nRnd 1: 4 sc in MR (4)').sections).toStrictEqual([
+      { name: 'Head', steps: ['Rnd 1: 6 sc in MR (6)'] },
+      { name: 'Tips of the ears (make 2)', steps: ['Rnd 1: 4 sc in MR (4)'] },
+    ]);
+  });
+
+  it.each([
+    ["I'd be happy to help! Here is a pattern for a little bee."],
+    ['What a fun project!'],
+    ['Bees are one of the most rewarding little amigurumi to make, and this one works up in under an hour'],
+    ['Sure thing'],
+    ['Great choice'],
+    ['Certainly'],
+    ["Here's your bee pattern"],
+  ])('after the intro line `%s`, the first `#` heading is the title', (intro) => {
+    expect(draftOf(`${intro}\n\n# Buzzy the Bee\n\nRnd 1: 6 sc in MR (6)`)).toStrictEqual({
+      title: 'Buzzy the Bee',
+      notes: intro,
+      sections: [{ steps: ['Rnd 1: 6 sc in MR (6)'] }],
+    });
+  });
+
+  it('a sentence is never the title, and after plain prose a bare line is not promoted to it', () => {
+    expect(draftOf('This bee is quick!\n\nBody\nRnd 1: 6 sc in MR (6)')).toStrictEqual({
+      notes: 'This bee is quick!',
+      sections: [{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)'] }],
+    });
+    // A stitch-verb sentence is not passed over as intro: it is the first step.
+    expect(draftOf('Make a magic ring.\nRnd 1: 6 sc in MR (6)')).toStrictEqual({
+      sections: [{ steps: ['Make a magic ring.', 'Rnd 1: 6 sc in MR (6)'] }],
+    });
+  });
+});

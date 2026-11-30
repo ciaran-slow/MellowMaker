@@ -147,7 +147,13 @@ const NOTES_KEYWORDS = [
   'stitch guide', 'special stitches', 'gauge', 'tension', 'finished size', 'size', 'dimensions',
   'notes', 'pattern notes', 'tips', 'tip', 'my tip', 'pro tip', 'top tip', 'skill level',
   'difficulty', 'terms', 'terminology', 'finished result', 'final result', 'end result',
+  'variations', 'care instructions', 'care', 'final thoughts', 'summary', 'customization ideas',
+  'customisation ideas', 'customization', 'customisation', 'troubleshooting', 'optional additions',
+  'overview', 'time', 'before you start', 'stitch key',
 ];
+
+/** A heading holding one of these anywhere is an abbreviation list's: `Abbreviations (US terms)`, `Stitches & Abbreviations`. */
+const ABBREVIATION_HEADING = /\b(?:abbreviations?|abbrevs?\.?|stitch key)\b/i;
 
 /** A short heading ending in one of these is notes too: `Crochet abbreviations`, `US crochet terminology`. */
 const NOTES_TAIL_WORDS = ['abbreviations', 'terminology', 'materials', 'supplies', 'notes', 'tips', 'gauge', 'tools'];
@@ -495,7 +501,9 @@ function notesHeadingKind(name: string): 'exact' | 'led' | undefined {
   if (new RegExp(MAKE_GROUP.source, 'i').test(text) || /\bof\b/.test(text)) {
     return undefined;
   }
-  if (NOTES_KEYWORDS.some((keyword) => text === keyword || text === `${keyword}s`)) {
+  if (NOTES_KEYWORDS.some((keyword) => text === keyword || text === `${keyword}s`) || ABBREVIATION_HEADING.test(text)) {
+    // An abbreviation list's entries start with stitch abbreviations (`ch – chain`),
+    // so its heading must not yield to a stitch-verb line, only to a round.
     return 'exact';
   }
 
@@ -1467,6 +1475,8 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
   const placements: Placement[] = [];
   let title: string | undefined;
   let titleDone = false;
+  /** Intro prose that is not an assistant's opener came before the title. */
+  let introProse = false;
   let inSteps = false;
   let inNotesBlock = false;
   /**
@@ -1532,12 +1542,25 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
       place(target, text, [unit.at], line, extra);
 
     if (!titleDone) {
-      if (isOpenerSentence(line)) {
+      // Intro lines before the title go to the notes (owner decision 5): an
+      // assistant's opener, any sentence or long line, and an unpunctuated
+      // pleasantry (`Sure thing`) with a heading under it. After prose that is
+      // not an opener, only a `#` or bold heading is taken as the title.
+      const next = lineAt(nextContent[index] ?? -1);
+      const headingNext = next !== undefined && (next.markdownHeading || next.boldOnly);
+      const opener = isOpenerSentence(line) || (line.list === 'none' && isChatty(line) && headingNext);
+      const intro =
+        line.list === 'none' &&
+        !isStepLike(line) &&
+        !line.markdownHeading &&
+        (/[.!?:]$/.test(line.bare) || wordCount(line.bare) > 8);
+      if (opener || intro) {
+        introProse ||= !opener;
         placeLine('notes', notesLine(line));
         return;
       }
       titleDone = true;
-      const read = titleFrom(line);
+      const read = introProse && !line.markdownHeading && !line.boldOnly ? undefined : titleFrom(line);
       if (read !== undefined) {
         title = read.title;
         if (read.label !== undefined) {
