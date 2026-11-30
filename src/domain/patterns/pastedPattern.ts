@@ -214,15 +214,30 @@ const TITLE_PREFIX = /^(?:pattern|title)\s*:\s*/i;
 /** A flattened or markdown table cell holding a round number or range. */
 const ROW_NUMBER =
   /^(?:(?:rounds?|rnds?|rows?|r)\s*)?(\d{1,3})(?:\s*(?:-|–|—|to)\s*(\d{1,3}))?$/i;
-/** A stitch-count cell: `6`, `(6)`, `60 sts`, `12 stitches`. */
-const COUNT_CELL = /^\(?\d{1,4}\)?(?:\s*(?:sts?|stitches)\.?)?$/i;
-const EMPTY_CELL = /^[-–—]?$/;
+/**
+ * A stitch-count cell: it starts with a digit and is a count, not an
+ * instruction — `6`, `(6)`, `12 (+6)`, `60 (66, 72)`, `6 sc`, `60 sts`,
+ * `12 stitches`, `12 sts total`. `2 sc in each st` is not one.
+ */
+const COUNT_CELL =
+  /^\(?\d{1,4}\)?(?:\s*\([^()]{1,16}\))?(?:\s*(?:sts?|stitches|sc|hdc|dc)\.?)?(?:\s+total)?$/i;
+/** A cell that is a number and nothing else: never an instruction. */
+const NUMBER_CELL = /^\(?\d{1,4}\)?$/;
+/** A cell written as empty: a dash. (An empty line is skipped, never a cell.) */
+const EMPTY_CELL = /^[-–—]$/;
 
-/** First header cell of a round table. */
-const ROUND_TABLE_LABELS = ['round', 'rounds', 'rnd', 'rnds', 'row', 'rows', 'r', 'round #', 'row #', 'rnd #', 'step'];
+/** First header cell of a round table, and the word a composed row is labelled with. */
+const ROUND_TABLE_LABELS: ReadonlyMap<string, string> = new Map([
+  ['round', 'Round'], ['rounds', 'Round'], ['round(s)', 'Round'], ['round number', 'Round'], ['round #', 'Round'],
+  ['rnd', 'Rnd'], ['rnd.', 'Rnd'], ['rnds', 'Rnd'], ['rnd #', 'Rnd'],
+  ['row', 'Row'], ['rows', 'Row'], ['row(s)', 'Row'], ['row number', 'Row'], ['row #', 'Row'],
+  ['r', 'R'], ['step', 'Step'], ['steps', 'Step'], ['#', '#'],
+]);
 /** Words a round table's later header cells are made of (closed list). */
 const TABLE_HEADER_WORD =
   /\b(?:instructions?|directions?|what to do|steps?|stitch(?:es)?|sts?|count|total|notes?|comments?|colou?r|yarn|description|details|pattern)\b/i;
+/** A later header cell naming the stitch-count column. */
+const COUNT_HEADER = /^(?:(?:total |end |st |stitch )?count|total(?: stitches| sts)?|stitches|sts|st|number of stitches|# sts|# of sts|stitch total)$/i;
 /** First, then second header cell of an abbreviation table. */
 const GLOSSARY_FIRST = ['abbreviation', 'abbreviations', 'abbr', 'abbr.', 'abbrev', 'abbrev.', 'term', 'symbol'];
 const GLOSSARY_SECOND = [
@@ -237,8 +252,6 @@ const ABBREVIATIONS = [
 ];
 /** Widest table read; a wider header is not read as a table. */
 const MAX_TABLE_COLUMNS = 6;
-/** Lines allowed between a table's header and its first numbered row (`Start` / `Magic ring`). */
-const MAX_LINES_BEFORE_FIRST_ROW = 4;
 
 /** Hosts and markers of a chat app's own citation links. */
 const CITATION_IMAGE_HOST = 'images.openai.com';
@@ -403,7 +416,7 @@ function isOpenerSentence(line: ClassifiedLine): boolean {
 function isTableLabelWord(cell: string): boolean {
   const lower = lowerOf(cell);
 
-  return ROUND_TABLE_LABELS.includes(lower) || GLOSSARY_FIRST.includes(lower);
+  return ROUND_TABLE_LABELS.has(lower) || GLOSSARY_FIRST.includes(lower);
 }
 
 /**
@@ -646,6 +659,8 @@ interface RowNumber {
   readonly end: number;
   /** The cell carries its own label (`R4`, `Rnd 4`). */
   readonly labelled: boolean;
+  /** A bare number, not a range or a labelled cell. */
+  readonly bare: boolean;
 }
 
 function rowNumberOf(cell: string | null): RowNumber | undefined {
@@ -656,32 +671,9 @@ function rowNumberOf(cell: string | null): RowNumber | undefined {
 
   const start = Number(match[1]);
   const end = match[2] === undefined ? start : Number(match[2]);
+  const labelled = /^[a-z]/i.test(cell);
 
-  return { start, end, labelled: /^[a-z]/i.test(cell) };
-}
-
-type ColumnRole = 'label' | 'instruction' | 'count' | 'extra';
-
-function columnRoles(header: readonly string[]): ColumnRole[] {
-  const roles: ColumnRole[] = ['label'];
-  let haveInstruction = false;
-  for (const cell of header.slice(1)) {
-    const lower = lowerOf(cell);
-    const isCount =
-      lower.includes('count') ||
-      lower.includes('total') ||
-      (haveInstruction && ['stitches', 'sts', 'st', '# sts', '# of sts'].includes(lower));
-    if (isCount) {
-      roles.push('count');
-    } else if (!haveInstruction) {
-      roles.push('instruction');
-      haveInstruction = true;
-    } else {
-      roles.push('extra');
-    }
-  }
-
-  return roles;
+  return { start, end, labelled, bare: !labelled && match[2] === undefined };
 }
 
 function isHeaderCell(cell: string | null): cell is string {
@@ -695,100 +687,142 @@ function isHeaderCell(cell: string | null): cell is string {
   );
 }
 
-/** Does a present, non-blank `cell` fit a column of this role? */
-function fitsColumn(role: ColumnRole | undefined, cell: string): boolean {
-  if (role === 'count') {
-    return COUNT_CELL.test(cell) || EMPTY_CELL.test(cell);
-  }
-
-  return role !== undefined && rowNumberOf(cell) === undefined && !isTableLabelWord(cell);
+/** A line that starts the row numbered `expected`: that number, or a range starting at it. */
+function isBoundary(cell: string | null, expected: number): boolean {
+  return rowNumberOf(cell)?.start === expected;
 }
 
-/** A table cell that reads as an instruction: a stitch verb or abbreviation first. */
-function isInstructionCell(cell: string | null): boolean {
-  return cell !== null && startsWithAny(cell.replace(/^[(*\s]+/, ''), STEP_OPENERS);
+/**
+ * What a round table's header says: the word its rows are labelled with, how
+ * many columns it has, and which column (if any) holds the stitch count.
+ */
+interface TableShape {
+  readonly word: string;
+  readonly width: number;
+  /** Header index of the count column, or -1. */
+  readonly countColumn: number;
+  /** Header index of the instruction column (the first column that is not the count). */
+  readonly instructionColumn: number;
 }
 
-function composeRowLabel(headerLabel: string, cell: string, number: RowNumber): string {
+function tableShape(header: readonly string[]): TableShape {
+  const countColumn = header.findIndex((cell, column) => column > 0 && COUNT_HEADER.test(cell.trim()));
+  const instructionColumn = countColumn === 1 && header.length > 2 ? 2 : 1;
+
+  return {
+    word: ROUND_TABLE_LABELS.get(lowerOf(header[0] ?? '')) ?? header[0] ?? '',
+    width: header.length,
+    countColumn,
+    instructionColumn,
+  };
+}
+
+function rowLabel(shape: TableShape, cell: string, number: RowNumber): string {
   if (number.labelled) {
     return cell;
   }
 
-  const word = headerLabel.replace(/\s*#$/, '');
-
-  return word.length === 1 ? `${word}${cell}` : `${word} ${cell}`;
+  return shape.word.length === 1 ? `${shape.word}${cell}` : `${shape.word} ${cell}`;
 }
 
 /**
- * A full row becomes ONE step: `<label header> <n>: <instruction> (<count>)`,
- * any further column appended after ` — `. The label and count are kept as
- * written (owner decision 3); a range in the first column stays one step
- * (decision 1).
+ * One row's cells (its number excluded) as ONE step,
+ * `<lead>: <instruction> (<count>) — <note>`, or `undefined` when the cells
+ * cannot be placed with certainty — then the caller keeps them verbatim.
+ *
+ * - A **full** row (one cell per column) is read by position; its count
+ *   column must hold a count (`6`, `12 (+6)`, `6 sc`) or a dash.
+ * - A **short** row (a cell missing, as a clipboard writes an empty cell) is
+ *   read by shape: the first cell is the instruction; a cell starting with a
+ *   digit after it is the count, and only when it is the only one; any other
+ *   cell is a note, and only when the table has a column for it.
  */
-function composeRow(
-  header: readonly string[],
-  roles: readonly ColumnRole[],
+function composeCells(
+  shape: TableShape,
+  lead: string,
   cells: readonly string[],
-  number: RowNumber,
-): string {
-  const label = composeRowLabel(header[0] ?? '', cells[0] ?? '', number);
+): { readonly text: string; readonly counted: boolean } | undefined {
+  const { width, countColumn, instructionColumn } = shape;
   let instruction = '';
-  const counts: string[] = [];
-  const extras: string[] = [];
-  cells.forEach((cell, column) => {
-    if (column === 0 || EMPTY_CELL.test(cell)) {
-      return;
+  let count: string | undefined;
+  const notes: string[] = [];
+  if (cells.length === width - 1) {
+    for (const [index, cell] of cells.entries()) {
+      const column = index + 1;
+      if (column === countColumn) {
+        if (!EMPTY_CELL.test(cell) && !COUNT_CELL.test(cell)) {
+          return undefined;
+        }
+        count = EMPTY_CELL.test(cell) ? undefined : cell;
+      } else if (column === instructionColumn) {
+        instruction = EMPTY_CELL.test(cell) ? '' : cell;
+      } else if (!EMPTY_CELL.test(cell)) {
+        notes.push(cell);
+      }
     }
-    const role = roles[column];
-    if (role === 'instruction') {
-      instruction = cell;
-    } else if (role === 'count') {
-      counts.push(cell.replace(/^\(/, '').replace(/\)$/, ''));
-    } else {
-      extras.push(cell);
+  } else if (cells.length < width - 1) {
+    const [first, ...rest] = cells;
+    if (first !== undefined) {
+      if ((countColumn >= 0 && countColumn < instructionColumn) || NUMBER_CELL.test(first)) {
+        // A count where the instruction should be: which cell is missing is unknown.
+        return undefined;
+      }
+      instruction = EMPTY_CELL.test(first) ? '' : first;
     }
-  });
-
-  let step = instruction === '' ? label : `${label}: ${instruction}`;
-  for (const count of counts) {
-    step += ` (${count})`;
+    for (const cell of rest) {
+      if (EMPTY_CELL.test(cell)) {
+        continue;
+      }
+      if (/^\(?\d/.test(cell)) {
+        if (count !== undefined || countColumn < 0 || !COUNT_CELL.test(cell)) {
+          return undefined;
+        }
+        count = cell;
+      } else {
+        notes.push(cell);
+      }
+    }
+    if (notes.length > width - 2 - (countColumn >= 0 ? 1 : 0)) {
+      return undefined;
+    }
+  } else {
+    return undefined;
   }
-  for (const extra of extras) {
-    step += ` — ${extra}`;
+
+  let step = instruction === '' ? lead : `${lead}: ${instruction}`;
+  if (count !== undefined) {
+    step += ` (${/^\(\d+\)$/.test(count) ? count.slice(1, -1) : count})`;
+  }
+  for (const note of notes) {
+    step += ` — ${note}`;
   }
 
-  return step;
-}
-
-/** A pipe-table row that does not fit its header: every cell kept, joined with ` | `. */
-function composeRaggedRow(header: readonly string[], cells: readonly string[]): string {
-  const first = cells[0] ?? '';
-  const number = rowNumberOf(first);
-  const label = number === undefined ? first : composeRowLabel(header[0] ?? '', first, number);
-
-  return [label, ...cells.slice(1)].filter((cell) => cell !== '').join(' | ');
+  return { text: step, counted: count !== undefined };
 }
 
 /**
- * Rows read in sequence from a table position, and how the run of them ends:
- * `full` at the end of the text or a blank line; `text` at a line that is not a
- * number (the table is over); `cut` on a last row cut short by either; `break`
- * on a number that does not continue the rows — a cell the reading cannot
- * explain.
+ * Could these cells be one row, read as written or with its instruction cell
+ * missing (`6` / `Red yarn`: a count, then a note)?
  */
-interface Chain {
-  readonly rows: number;
-  readonly ending: 'full' | 'text' | 'cut' | 'break';
+function couldBeRow(shape: TableShape, cells: readonly string[]): boolean {
+  if (composeCells(shape, '', cells) !== undefined) {
+    return true;
+  }
+  const [first = '', ...rest] = cells;
+  const noteColumns = shape.width - 2 - (shape.countColumn >= 0 ? 1 : 0);
+
+  return (
+    shape.countColumn >= 0 &&
+    NUMBER_CELL.test(first) &&
+    rest.length <= noteColumns &&
+    rest.every((cell) => !/^\(?\d/.test(cell))
+  );
 }
 
 interface Cells {
   /** The trimmed text of line `index`; `null` past the end or on a citation line. */
   at(index: number): string | null;
   readonly count: number;
-}
-
-function range(from: number, to: number): number[] {
-  return Array.from({ length: to - from }, (_unused, offset) => from + offset);
 }
 
 /** A table cell kept as its own step, or dropped when it holds no letter or digit. */
@@ -798,28 +832,88 @@ function keptCell(at: number, cell: string): Unit {
     : { kind: 'drop', at, reason: 'markup-only' };
 }
 
+/** The first non-blank line at or after `from` (`count` if none). */
+function nonBlankFrom(cells: Cells, from: number): number {
+  let index = from;
+  while (cells.at(index) === '') {
+    index += 1;
+  }
+
+  return index;
+}
+
 /**
- * A flattened round table: a label header cell (`Round`), one to five more
- * header cells from a closed vocabulary, then rows of exactly that many cells.
+ * The line where the row numbered `expected` starts, looking at most `limit`
+ * non-blank lines ahead from `from` and never past another table's header —
+ * or -1.
+ */
+function boundaryWithin(cells: Cells, from: number, expected: number, limit: number): number {
+  let index = from;
+  for (let seen = 0; seen < limit; seen += 1) {
+    index = nonBlankFrom(cells, index);
+    const cell = cells.at(index);
+    if (cell === null || isTableLabelWord(cell)) {
+      return -1;
+    }
+    if (isBoundary(cell, expected)) {
+      return index;
+    }
+    index += 1;
+  }
+
+  return -1;
+}
+
+/**
+ * The cells of the row whose next number is `expected`, from `from`: up to
+ * that number (a bare repeat of it inside the row's room is a cell), or to the
+ * end of the text. `undefined` when the number does not come within the row.
+ */
+function cellsBefore(cells: Cells, from: number, expected: number, width: number): string[] | undefined {
+  const found: string[] = [];
+  for (let index = nonBlankFrom(cells, from); ; index = nonBlankFrom(cells, index + 1)) {
+    const cell = cells.at(index);
+    const room = width - 1 - found.length;
+    if (
+      cell === null ||
+      (isBoundary(cell, expected) &&
+        !(room > 0 && rowNumberOf(cell)?.bare === true && boundaryWithin(cells, index + 1, expected, room) >= 0))
+    ) {
+      return found;
+    }
+    if (room <= 0) {
+      return undefined;
+    }
+    found.push(cell);
+  }
+}
+
+/**
+ * A flattened round table: a label header cell (`Round`, `Rnd.`, `Row(s)`,
+ * `#`), one to five more header cells from a closed vocabulary, then rows.
  *
- * **Rows are composed by strict chunking only.** A chunk is accepted when its
- * first cell is the next round in sequence (a range counts as its last round),
- * every cell is present and non-blank, and every cell fits its column (a count
- * column holds a count; no other column holds a round number). An accepted chunk
- * is confirmed by what follows it: the next chunk, a blank line or the end. The
- * last, unconfirmed chunk is composed only through its last count column — a
- * free-text column after it might be the next line — and not at all when one of
- * its cells could be the next round's number.
+ * **Rows are read by anchoring on the row-number sequence**, never on what a
+ * cell says: `expected` is the next row's number, and a row starts at a bare
+ * line equal to it (or a range starting at it). The lines between two row
+ * starts are that row's cells — at most one per column, blank lines skipped. A
+ * row whose cells read with certainty (`composeCells`) becomes one step; one
+ * that does not keeps its number and each cell as separate steps, and the walk
+ * re-anchors at the next row's number. So a cell is only ever composed with the
+ * row whose number comes before it and whose next row's number comes after it.
  *
- * A row that fails is **irregular**: its round number becomes a step of its own
- * (`Round 3`) and each of its cells another, verbatim, until a chunk fits again.
- * No cell is ever looked ahead for, borrowed, or attached to another round. A
- * gap or repeat in the numbering ends the table; the lines after it are
- * ordinary lines.
+ * One ambiguity is resolved by rule: a line equal to `expected` followed by
+ * another equal line is the row's count, and the second starts the next row.
+ * One is left unresolved: when the last row has no count and the row before it
+ * had none either, its number could be that row's count, so the number is kept
+ * as written and nothing after it is composed.
+ *
+ * The table ends when a row is complete or cannot grow and the next row's
+ * number does not follow; the last row takes cells only up to its count, so a
+ * line after the table is never read as a note.
  */
 function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number | undefined {
   const label = cells.at(at);
-  if (label === null || !ROUND_TABLE_LABELS.includes(lowerOf(label))) {
+  if (label === null || !ROUND_TABLE_LABELS.has(lowerOf(label))) {
     return undefined;
   }
 
@@ -833,237 +927,189 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
     return undefined;
   }
 
-  const firstRowAt = index;
-  while (
-    index - firstRowAt < MAX_LINES_BEFORE_FIRST_ROW &&
-    cells.at(index) !== null &&
-    rowNumberOf(cells.at(index)) === undefined
-  ) {
-    index += 1;
-  }
-  if (rowNumberOf(cells.at(index)) === undefined) {
-    return undefined;
-  }
-
-  for (const line of range(at, firstRowAt)) {
-    out.push({ kind: 'drop', at: line, reason: 'table-header-cell' });
-  }
-  for (const line of range(firstRowAt, index)) {
-    const cell = cells.at(line) ?? '';
-    out.push(cell === '' ? { kind: 'line', at: line, raw: '' } : keptCell(line, cell));
-  }
-
-  const roles = columnRoles(header);
-  const width = header.length;
-  const chains = new Map<number, Chain>();
-  const instructionColumn = Math.max(1, roles.indexOf('instruction'));
-
-  /** The round number of a chunk that fits at `start`, continuing `expected`. */
-  function chunkAt(start: number, expected: number | undefined): RowNumber | undefined {
-    const number = rowNumberOf(cells.at(start));
-    if (number === undefined || (expected !== undefined && number.start !== expected)) {
+  const shape = tableShape(header);
+  const { width } = shape;
+  const headerEnd = index;
+  let first = nonBlankFrom(cells, index);
+  /** A first row with a word for its number (`Foundation`, `MR`, `Start`): its line. */
+  let labelRow = -1;
+  if (rowNumberOf(cells.at(first)) === undefined) {
+    // The first row's number is the first number the sequence confirms: the
+    // next row's number follows it within one row's width.
+    labelRow = first;
+    let candidate = labelRow + 1;
+    first = -1;
+    for (let seen = 0; seen < width && first < 0; seen += 1) {
+      candidate = nonBlankFrom(cells, candidate);
+      const number = rowNumberOf(cells.at(candidate));
+      if (number !== undefined && boundaryWithin(cells, candidate + 1, number.end + 1, width) >= 0) {
+        first = candidate;
+      }
+      candidate += 1;
+    }
+    if (first < 0) {
       return undefined;
     }
-    for (let column = 1; column < width; column += 1) {
-      const cell = cells.at(start + column);
-      if (cell === null || cell === '' || !fitsColumn(roles[column], cell)) {
-        return undefined;
-      }
-    }
-
-    return number;
   }
 
-  /**
-   * The row at `start` could be a table's last row with a cell missing: its
-   * number and instruction fit, then the text ends, a blank line comes, or a
-   * cell that does not fit its column (the line after the table).
-   */
-  function isCutShort(start: number): boolean {
-    if (rowNumberOf(cells.at(start)) === undefined) {
-      return false;
-    }
-    for (let column = 1; column < width; column += 1) {
-      const cell = cells.at(start + column);
-      if (start + column >= cells.count || cell === null || cell === '' || !fitsColumn(roles[column], cell)) {
-        return column >= 2;
-      }
-    }
-
-    return false;
+  for (let line = at; line < headerEnd; line += 1) {
+    out.push({ kind: 'drop', at: line, reason: 'table-header-cell' });
   }
 
-  /** How a run of rows ends at `at`, the cell where the next row would start. */
-  function endingAt(at: number, expected: number): Chain['ending'] | undefined {
-    if (at >= cells.count || cells.at(at) === '') {
-      return 'full';
-    }
-    const number = rowNumberOf(cells.at(at));
-    if (number === undefined) {
-      return 'text';
-    }
-
-    return number.start === expected ? undefined : 'break';
-  }
-
-  /**
-   * The rows that read in sequence from a row number at `start`, and how the
-   * run ends. Memoised, so every line is read into a chain once (linear).
-   */
-  function chainFrom(start: number): Chain {
-    const path: number[] = [];
-    let at = start;
-    let tail: Chain | undefined;
-    while (tail === undefined) {
-      const known = chains.get(at);
-      const number = known === undefined ? chunkAt(at, undefined) : undefined;
-      if (known !== undefined) {
-        tail = known;
-      } else if (number === undefined) {
-        tail = { rows: 0, ending: isCutShort(at) ? 'cut' : 'break' };
-        chains.set(at, tail);
+  /** Blank lines are kept as blank; the rest become the cells of one row. */
+  const nonBlank = (from: number, to: number) => {
+    const kept: number[] = [];
+    for (let line = from; line < to; line += 1) {
+      if (cells.at(line) === '') {
+        out.push({ kind: 'line', at: line, raw: '' });
       } else {
-        path.push(at);
-        const ending = endingAt(at + width, number.end + 1);
-        if (ending === undefined) {
-          at += width;
-        } else {
-          tail = { rows: 0, ending };
-        }
+        kept.push(line);
       }
     }
-    let chain = tail;
-    for (let step = path.length - 1; step >= 0; step -= 1) {
-      chain = { rows: chain.rows + 1, ending: chain.ending };
-      chains.set(path[step] ?? -1, chain);
+
+    return kept;
+  };
+  const verbatim = (lead: Unit | undefined, lines: readonly number[]) => {
+    if (lead !== undefined) {
+      out.push(lead);
+    }
+    for (const line of lines) {
+      out.push(keptCell(line, cells.at(line) ?? ''));
+    }
+  };
+  /** Composes one row, or keeps it verbatim; true when it was given no count. */
+  const emit = (leadAt: number, lead: string, lines: readonly number[], doubtful = false) => {
+    const row = doubtful ? undefined : composeCells(shape, lead, lines.map((line) => cells.at(line) ?? ''));
+    if (row === undefined) {
+      verbatim({ kind: 'cell', at: leadAt, text: lead }, lines);
+    } else {
+      out.push({ kind: 'row', lines: [leadAt, ...lines], text: row.text });
     }
 
-    return chains.get(start) ?? tail;
+    return row?.counted !== true;
+  };
+
+  if (labelRow >= 0) {
+    const lines = nonBlank(labelRow + 1, first);
+    if (lines.length > width - 1) {
+      verbatim(undefined, [labelRow, ...lines]);
+    } else {
+      emit(labelRow, cells.at(labelRow) ?? '', lines);
+    }
   }
 
-  /**
-   * A fitting chunk is trusted unless one of its cells could be the next
-   * round's number (round 3's count `4` before round 4) — a rival reading in
-   * which this row is short. Then it is trusted only when the rows as written
-   * run to the end of the text, or when the rival reading meets a number it
-   * cannot explain while the rows as written do not, or run on for longer.
-   * Where both readings explain every cell and the rival's row reads as an
-   * instruction (round 3 `Stuff firmly` / `4` / `Dec around and fasten off` at
-   * the end of a table), nothing is composed.
-   */
-  function isTrusted(start: number, number: RowNumber): boolean {
-    let rivalRows = -1;
-    let rivalExplainsAll = false;
-    for (let column = 1; column < width; column += 1) {
-      if (rowNumberOf(cells.at(start + column))?.start === number.end + 1) {
-        const chain = chainFrom(start + column);
-        rivalRows = Math.max(rivalRows, chain.rows);
-        // The rival is only as plausible as its own instruction cell reads.
-        rivalExplainsAll ||= chain.ending !== 'break' && isInstructionCell(cells.at(start + column + instructionColumn));
+  let start = first;
+  /** The row before had no count: its next number could have been that count. */
+  let previousShort = false;
+  /** This row's number could be the row before's count: none of it is composed. */
+  let doubtful = false;
+  for (;;) {
+    const number = rowNumberOf(cells.at(start)) ?? { start: 0, end: 0, labelled: false, bare: true };
+    const lead = rowLabel(shape, cells.at(start) ?? '', number);
+    const expected = number.end + 1;
+    const lines: number[] = [];
+    let index = start + 1;
+    let next = -1;
+    let reanchored = false;
+    for (;;) {
+      const cell = cells.at(index);
+      if (cell === null) {
+        break;
       }
-    }
-    if (rivalRows < 0) {
-      return true;
-    }
-
-    const ending = endingAt(start + width, number.end + 1);
-    const after = ending === undefined ? chainFrom(start + width) : { rows: 0, ending };
-    if (after.ending === 'full') {
-      return true;
-    }
-
-    return !rivalExplainsAll && (after.ending === 'text' || after.rows > rivalRows);
-  }
-
-  function pushRow(start: number, columns: number, number: RowNumber) {
-    const row = range(start, start + columns).map((line) => cells.at(line) ?? '');
-    out.push({
-      kind: 'row',
-      lines: range(start, start + columns),
-      text: composeRow(header.slice(0, columns), roles.slice(0, columns), row, number),
-    });
-  }
-
-  let expected: number | undefined;
-  while (index < cells.count) {
-    while (cells.at(index) === '') {
-      // Blank lines between rows (a clipboard that spaces them) are not cells.
-      out.push({ kind: 'line', at: index, raw: '' });
-      index += 1;
-    }
-
-    const number = chunkAt(index, expected);
-    if (number !== undefined && isTrusted(index, number)) {
-      const next = index + width;
-      if (chunkAt(next, number.end + 1) !== undefined) {
-        pushRow(index, width, number);
-        expected = number.end + 1;
-        index = next;
+      if (cell === '') {
+        index += 1;
         continue;
       }
-
-      // The table's last row: composed through its last count column only.
-      let columns = width;
-      while (columns > 2 && roles[columns - 1] !== 'count') {
-        columns -= 1;
+      if (isBoundary(cell, expected)) {
+        // `4` then (a note, then) `4` while this row still has room: the first
+        // is this row's count and the second starts the next row — unless the
+        // other reading also fits (`4` starts a row whose count is the second
+        // `4`, or the second `4` would start an empty row). Then both rows are
+        // kept verbatim.
+        const room = width - 1 - lines.length;
+        const bareRoom = room > 0 && rowNumberOf(cell)?.bare === true;
+        if (bareRoom && cells.at(nonBlankFrom(cells, index + 1)) === null) {
+          // The last line of the text: a count, not a row with nothing in it.
+          lines.push(index);
+          index += 1;
+          continue;
+        }
+        const second = bareRoom ? boundaryWithin(cells, index + 1, expected, room) : -1;
+        if (second < 0) {
+          next = index;
+          break;
+        }
+        // Reading A: the first is this row's count. Reading B: the first starts
+        // the next row and the second is that row's count. A is taken only when
+        // the next row it leaves can be placed and B cannot fit: B's row would
+        // run past one row's width before the row after it starts.
+        const nextA = cellsBefore(cells, second + 1, expected + 1, width);
+        const nextB = cellsBefore(cells, index + 1, expected + 1, width);
+        const placeableA = nextA !== undefined && nextA.length > 0 && composeCells(shape, '', nextA) !== undefined;
+        const fitsB =
+          nextB === undefined
+            ? boundaryWithin(cells, index + 1, expected + 1, 2 * width) < 0
+            : couldBeRow(shape, nextB);
+        if (!placeableA || fitsB) {
+          verbatim({ kind: 'cell', at: start, text: lead }, nonBlank(start + 1, second));
+          start = second;
+          doubtful = true;
+          previousShort = shape.countColumn >= 0;
+          reanchored = true;
+          break;
+        }
+        lines.push(index);
+        index += 1;
+        continue;
       }
-      pushRow(index, columns, number);
-      if (columns < width) {
-        // The free-text cells after the count are left to be read as lines.
-        return index + columns;
+      if (lines.length >= width - 1) {
+        // Complete, and the next row's number is not here: one cell too many
+        // (re-anchor at the next row) or the end of the table.
+        next = boundaryWithin(cells, index, expected, width);
+        if (next >= 0) {
+          verbatim({ kind: 'cell', at: start, text: lead }, nonBlank(start + 1, next));
+          start = next;
+          doubtful = false;
+          previousShort = shape.countColumn >= 0;
+          reanchored = true;
+        }
+        break;
       }
-      expected = number.end + 1;
-      index = next;
+      lines.push(index);
+      index += 1;
+    }
+    if (reanchored) {
       continue;
     }
 
-    // Irregular: the round number alone, then the rest of the table verbatim.
-    const irregular = rowNumberOf(cells.at(index));
-    if (irregular === undefined || (expected !== undefined && irregular.start !== expected)) {
-      break;
+    if (next >= 0) {
+      // Every line up to the next row's number is this row's.
+      const own = nonBlank(start + 1, next);
+      previousShort = emit(start, lead, own, doubtful) && shape.countColumn >= 0;
+      doubtful = false;
+      start = next;
+      continue;
     }
-    out.push({
-      kind: 'cell',
-      at: index,
-      text: composeRowLabel(header[0] ?? '', cells.at(index) ?? '', irregular),
-    });
 
-    return keepRemainderVerbatim(cells, index + 1, width, out);
-  }
-
-  return index;
-}
-
-/**
- * The rest of a table after an irregular row: every cell is its own step,
- * verbatim, with no label and no composition, so none can land on another
- * round. The table is taken to go on while a number (a round or a count) is
- * still within one row's width ahead — a blank line too, which may be an empty
- * cell; it ends at a new table, or a row's width of lines with no number.
- */
-function keepRemainderVerbatim(cells: Cells, from: number, width: number, out: Unit[]): number {
-  let index = from;
-  /** The nearest line at or after `index` holding a bare number; found once per line. */
-  let numberAt = -1;
-  while (index < cells.count) {
-    const cell = cells.at(index);
-    if (cell === null || isTableLabelWord(cell)) {
-      break;
+    // The last row: its cells up to and including its count, no further.
+    const [instruction, second] = lines;
+    const countAt = shape.countColumn >= 0 && second !== undefined && /^\(?\d/.test(cells.at(second) ?? '') ? 1 : 0;
+    const own = instruction === undefined ? [] : lines.slice(0, countAt + 1);
+    const last = own[own.length - 1] ?? start;
+    if (previousShort && number.bare && countAt === 0) {
+      // `3 / Stuff firmly / 4 / Dec around`: `4` may be round 3's count.
+      out.push(keptCell(start, cells.at(start) ?? ''));
+      return start + 1;
     }
-    if (numberAt < index) {
-      numberAt = index;
-      while (numberAt < index + width && rowNumberOf(cells.at(numberAt)) === undefined) {
-        numberAt += 1;
+    for (let line = start + 1; line <= last; line += 1) {
+      if (cells.at(line) === '') {
+        out.push({ kind: 'line', at: line, raw: '' });
       }
     }
-    if (numberAt >= index + width) {
-      break;
-    }
-    out.push(cell === '' ? { kind: 'line', at: index, raw: '' } : keptCell(index, cell));
-    index += 1;
-  }
+    emit(start, lead, own, doubtful);
 
-  return index;
+    return last + 1;
+  }
 }
 
 /** A line written as list markup or a heading: never an abbreviation-table cell. */
@@ -1105,7 +1151,7 @@ function isGlossaryMeaning(cell: string | null, raw: string): boolean {
     cell !== '' &&
     !isMarkedLine(raw) &&
     !ROUND_LABEL.test(cell) &&
-    !ROUND_TABLE_LABELS.includes(lowerOf(cell)) &&
+    !ROUND_TABLE_LABELS.has(lowerOf(cell)) &&
     !GLOSSARY_FIRST.includes(lowerOf(cell))
   );
 }
@@ -1175,11 +1221,11 @@ function scanMarkdownTable(cells: Cells, at: number, out: Unit[]): number | unde
     header.length === 2 &&
     GLOSSARY_FIRST.includes(label) &&
     GLOSSARY_SECOND.includes(lowerOf(header[1] ?? ''));
-  if (!glossary && !ROUND_TABLE_LABELS.includes(label)) {
+  if (!glossary && !ROUND_TABLE_LABELS.has(label)) {
     return undefined;
   }
 
-  const roles = columnRoles(header);
+  const shape = tableShape(header);
   out.push(
     glossary ? { kind: 'glossary-header', lines: [at] } : { kind: 'drop', at, reason: 'table-header-cell' },
     { kind: 'drop', at: at + 1, reason: 'markup-only' },
@@ -1190,12 +1236,15 @@ function scanMarkdownTable(cells: Cells, at: number, out: Unit[]): number | unde
     if (glossary) {
       out.push({ kind: 'glossary', lines: [index], text: row.filter((part) => part !== '').join(' — ') });
     } else {
-      const number = rowNumberOf(row[0] ?? '');
-      const fits =
-        number !== undefined &&
-        row.length === header.length &&
-        row.every((part, column) => column === 0 || part === '' || fitsColumn(roles[column], part));
-      const text = fits && number !== undefined ? composeRow(header, roles, row, number) : composeRaggedRow(header, row);
+      // Cells are explicit here: an empty cell is simply empty.
+      const [first = '', ...rest] = row;
+      const number = rowNumberOf(first);
+      const lead = number === undefined ? first : rowLabel(shape, first, number);
+      const composed =
+        number !== undefined && row.length === header.length
+          ? composeCells(shape, lead, rest.map((part) => (part === '' ? '—' : part)))
+          : undefined;
+      const text = composed?.text ?? [lead, ...rest].filter((part) => part !== '').join(' | ');
       out.push(WORD_CHARACTER.test(text) ? { kind: 'cell', at: index, text } : { kind: 'drop', at: index, reason: 'markup-only' });
     }
     index += 1;

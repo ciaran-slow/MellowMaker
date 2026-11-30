@@ -140,152 +140,99 @@ describe('guarantee 1: lossless by construction', () => {
   });
 });
 
-/** The step holding `row`'s instruction, or every step that does. */
-function stepsOf(table: GeneratedTable): string[] {
-  const result = parsePastedPattern(table.raw);
+/** Every step of the parse, in order. */
+function stepsOf(raw: string): string[] {
+  const result = parsePastedPattern(raw);
 
   return result.ok ? result.draft.sections.flatMap((section) => [...section.steps]) : [];
 }
 
-function composed(table: GeneratedTable, index: number, last: boolean): string {
-  const row = table.rows[index];
-  if (row === undefined) {
-    return '';
-  }
-  let step = `${table.label} ${row.round}: ${row.instruction}`;
-  if (row.count !== undefined) {
-    step += ` (${row.count})`;
-  }
-  if (row.note !== undefined && !last) {
-    step += ` — ${row.note}`;
-  }
-
-  return step;
-}
-
 /**
- * A ragged table whose remaining cells, as written, are a complete regular
- * table to the end of the paste: every row full, numbers in sequence, a count
- * column of numbers.
+ * Every composed row (`<label> <n>: …`) whose instruction, count or note is
+ * not one of row n's own cells. Generated cells are unique per row, so a cell
+ * that belongs to another row (or to the line after the table) is named.
  */
-function readsAsRegularTable(table: GeneratedTable): boolean {
-  const { cells, width } = table;
-  if (!table.endsText || cells.length % width !== 0) {
-    return false;
-  }
-  const first = Number(cells[0]);
-  for (let row = 0; row * width < cells.length; row += 1) {
-    const chunk = cells.slice(row * width, row * width + width);
-    if (chunk[0] !== String(first + row) || (width >= 3 && !/^\d+$/.test(chunk[2] ?? ''))) {
-      return false;
+function misattributions(table: GeneratedTable, steps: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const step of steps) {
+    const match = new RegExp(`^${table.label} (\\d+): (.*)$`).exec(step);
+    if (match === null) {
+      continue;
+    }
+    const row = table.rows.find((candidate) => candidate.round === Number(match[1]));
+    const own = [row?.instruction, row?.count, row?.note];
+    const [first = '', ...notes] = (match[2] ?? '').split(' — ');
+    const counted = /^(.*) \(([^()]*)\)$/.exec(first);
+    const pieces = counted === null ? [first, ...notes] : [counted[1] ?? '', counted[2] ?? '', ...notes];
+    if (counted !== null && counted[2] !== row?.count) {
+      problems.push(`round ${match[1]} shown with count ${counted[2]}, its own is ${row?.count ?? 'missing'}: ${step}`);
+    }
+    for (const piece of pieces) {
+      if (!own.includes(piece)) {
+        problems.push(`round ${match[1]} shown with a cell that is not its own (${JSON.stringify(piece)}): ${step}`);
+      }
     }
   }
 
-  return true;
+  return problems;
 }
 
-describe('guarantee 2: no misaligned table row', () => {
-  it('composes every row of 1 000 regular tables exactly, counts colliding with round numbers', () => {
+describe('guarantee 2: a composed row only ever holds its own cells', () => {
+  it('composes every row of 1 000 tables with no cell missing and no count equal to the next round, exactly', () => {
     const random = seeded(9_302);
     const failures: string[] = [];
-    let lastRowsKeptAsCells = 0;
-    for (let run = 0; run < 1_000 && failures.length < 3; run += 1) {
-      const table = generateTable(random, false);
-      const steps = stepsOf(table);
-      const last = table.rows[table.rows.length - 1];
-      // The one shape no rule can read as regular: the last count is the next
-      // round's number and an instruction follows the table — exactly the
-      // re-verify's B3 `Stuff firmly` / `4` / `Dec around and fasten off`.
-      // That row is kept cell by cell (and never composed with the wrong count).
-      const ambiguousLast =
-        table.width === 3 &&
-        last !== undefined &&
-        last.count === String(last.round + 1) &&
-        table.follower === 'Fasten off.';
+    let checked = 0;
+    for (let run = 0; run < 10_000 && failures.length < 3; run += 1) {
+      const table = generateTable(random, 0);
+      if (table.rows.some((row) => row.count === String(row.round + 1)) || checked >= 1_000) {
+        continue;
+      }
+      checked += 1;
+      const steps = stepsOf(table.raw);
       table.rows.forEach((row, index) => {
-        const isLast = index === table.rows.length - 1;
-        if (isLast && ambiguousLast) {
-          lastRowsKeptAsCells += 1;
-          if (!steps.includes(`${table.label} ${row.round}`) || !steps.includes(row.instruction)) {
-            failures.push(`${JSON.stringify(table.raw)}: ambiguous last row not kept as cells: ${JSON.stringify(steps)}`);
-          }
-          return;
+        let expected = `${table.label} ${row.round}: ${row.instruction ?? ''}`;
+        if (row.count !== undefined) {
+          expected += ` (${row.count})`;
         }
-        const expected = composed(table, index, isLast);
+        // The last row's note is never composed: it could be the line after the table.
+        if (row.note !== undefined && index < table.rows.length - 1) {
+          expected += ` — ${row.note}`;
+        }
         if (!steps.includes(expected)) {
           failures.push(`${JSON.stringify(table.raw)}: no step ${JSON.stringify(expected)} in ${JSON.stringify(steps)}`);
         }
       });
-      // The last row's note is never composed (it could be the line after the
-      // table) and never lost: it is read as a line of its own — a step, or a
-      // heading when it looks like one.
-      const problems = losslessViolations(table.raw);
-      if (problems.length > 0) {
-        failures.push(`${JSON.stringify(table.raw)}: ${problems.join('; ')}`);
-      }
     }
 
     expect(failures).toStrictEqual([]);
-    // Guard-liveness: the excused shape occurs, and stays the exception.
-    expect(lastRowsKeptAsCells).toBeGreaterThan(0);
-    expect(lastRowsKeptAsCells).toBeLessThan(100);
+    expect(checked).toBe(1_000);
   });
 
-  it('never pairs a round with another row’s cell over 3 000 ragged tables, and loses nothing', () => {
-    const random = seeded(9_396);
-    const failures: string[] = [];
-    let composedRows = 0;
-    let indistinguishable = 0;
-    for (let run = 0; run < 3_000 && failures.length < 3; run += 1) {
-      const table = generateTable(random, true);
-      const steps = stepsOf(table);
-      const cellDropped = table.rows.some(
-        (row) => (table.width >= 3 && row.count === undefined) || (table.width >= 4 && row.note === undefined),
-      );
-      if (cellDropped && readsAsRegularTable(table)) {
-        // Cell for cell this IS a complete regular table ending the paste (e.g.
-        // `4 / sc alpha around / 5 / sc bravo around` under four headers): no
-        // rule can tell the missing cells apart, and it is read as written.
-        indistinguishable += 1;
-        continue;
-      }
-      for (const row of table.rows) {
-        const mine = steps.filter((step) => step.includes(row.instruction));
-        if (mine.length !== 1) {
-          failures.push(`${JSON.stringify(table.raw)}: round ${row.round} in ${mine.length} steps`);
-          break;
+  it.each([0, 1, 2])(
+    'never pairs a round with another row’s count or cell over 3 000 tables with %i cells missing, counts colliding with round numbers, and loses nothing',
+    (deletions) => {
+      const random = seeded(9_396 + deletions);
+      const failures: string[] = [];
+      let composedRows = 0;
+      let allRows = 0;
+      for (let run = 0; run < 3_000 && failures.length < 3; run += 1) {
+        const table = generateTable(random, deletions);
+        const steps = stepsOf(table.raw);
+        failures.push(...misattributions(table, steps).map((problem) => `${JSON.stringify(table.raw)}: ${problem}`));
+        const problems = losslessViolations(table.raw);
+        if (problems.length > 0) {
+          failures.push(`${JSON.stringify(table.raw)}: ${problems.join('; ')}`);
         }
-        const step = mine[0] ?? '';
-        if (step === row.instruction) {
-          continue; // kept as its own step after an irregular row
-        }
-        composedRows += 1;
-        const own = `${table.label} ${row.round}: ${row.instruction}`;
-        const rest = step.startsWith(own) ? step.slice(own.length) : undefined;
-        const count = rest === undefined ? undefined : /^ \((\d+)\)/.exec(rest)?.[1];
-        const others = table.rows.filter((other) => other !== row);
-        if (
-          rest === undefined ||
-          count !== row.count ||
-          others.some((other) => step.includes(other.instruction) || (other.note !== undefined && step.includes(other.note))) ||
-          /Fasten off|Tail|Ch 5/.test(step)
-        ) {
-          failures.push(`${JSON.stringify(table.raw)}: round ${row.round} (count ${row.count}) composed as ${JSON.stringify(step)}`);
-          break;
-        }
+        allRows += table.rows.length;
+        composedRows += steps.filter((step) => step.startsWith(`${table.label} `) && step.includes(': ')).length;
       }
-      const problems = losslessViolations(table.raw);
-      if (problems.length > 0) {
-        failures.push(`${JSON.stringify(table.raw)}: ${problems.join('; ')}`);
-      }
-    }
 
-    expect(failures).toStrictEqual([]);
-    // Guard-liveness: rows really were composed, so the pairing check ran; and
-    // the excused shape stays the rare exception it is.
-    expect(composedRows).toBeGreaterThan(1_000);
-    expect(indistinguishable).toBeLessThan(30);
-  });
+      expect(failures).toStrictEqual([]);
+      // Guard-liveness: rows really are composed, so the pairing check runs on
+      // most of them (an ambiguous collision keeps a row verbatim instead).
+      expect(composedRows / allRows).toBeGreaterThan(0.7);
+    },
+  );
 });
 
 /** The fastest of five runs, in milliseconds. */
@@ -368,7 +315,7 @@ describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
       ok: true,
       draft: {
         title: 'Coaster',
-        sections: [{ steps: ['Start', 'Magic ring', 'Round 1: 6 sc in ring', 'Round 2: 2 sc in each st'] }],
+        sections: [{ steps: ['Start: Magic ring', 'Round 1: 6 sc in ring', 'Round 2: 2 sc in each st'] }],
       },
     });
     expect(parsePastedPattern(reverify('new-F09-unnumbered-first-row'))).toStrictEqual({
@@ -378,8 +325,7 @@ describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
         sections: [
           {
             steps: [
-              'Setup',
-              'Make a magic ring',
+              'Setup: Make a magic ring',
               'Round 1: 6 sc in the ring (6)',
               'Round 2: inc around (12)',
               'Round 3: sc around (12)',
@@ -446,7 +392,9 @@ describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
 
   it('B3: no count is attached to another round (probe-R1, R2, R3, T1)', () => {
     // R1: rounds 3 and 4 have no count, so `4` could be round 3's count or
-    // round 4's number. Nothing is composed from there on.
+    // round 4's number. Round 3 is composed with no count; `4` is kept as
+    // written and nothing after it is composed (fix loop 3: the last row's
+    // number when the row before it had no count).
     expect(parsePastedPattern(reverify('probe-R1-two-trailing-countless-rows'))).toStrictEqual({
       ok: true,
       draft: {
@@ -456,8 +404,7 @@ describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
             steps: [
               'Round 1: 6 sc in MR (6)',
               'Round 2: Inc around (12)',
-              'Round 3',
-              'Stuff firmly',
+              'Round 3: Stuff firmly',
               '4',
               'Dec around and fasten off',
             ],
@@ -470,7 +417,7 @@ describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
       draft: {
         title: 'Mini Egg',
         sections: [
-          { name: 'Body', steps: ['Round 1: 6 sc in MR (6)', 'Round 2', 'Stuff firmly', '3', 'Close the hole'] },
+          { name: 'Body', steps: ['Round 1: 6 sc in MR (6)', 'Round 2: Stuff firmly', '3', 'Close the hole'] },
           { name: 'Tail', steps: ['Round 1: 4 sc in MR (4)'] },
         ],
       },
@@ -748,7 +695,7 @@ describe('re-verify findings and the build’s calls', () => {
       draft: {
         title: 'Bead',
         sections: [
-          { steps: ['Round 1', '6 sc in MR', '6', '2', 'inc around', '12', 'Blue yarn', '3', 'sc around', '12'] },
+          { steps: ['Round 1: 6 sc in MR (6)', 'Round 2: inc around (12) — Blue yarn', 'Round 3: sc around (12)'] },
         ],
       },
     });

@@ -287,10 +287,12 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
     });
   });
 
-  it('a ragged table keeps every cell visible, each its own step, and never misaligns', () => {
-    // Round 2 lost its count, so `3` (round 3's number) could be its count: the
-    // row is irregular and the rest of the table is kept cell by cell, verbatim
-    // — no count is attached to any round from there on (re-verify B3).
+  it('a ragged table composes every row by its round numbers, and gives a round no count it does not have', () => {
+    // Round 2 lost its count: `3` is round 3's number (the next line is not
+    // another `3`), so round 2 is composed with no count and the table goes on
+    // (fix loop 3, sequence-anchored rows; it was cell by cell at 4c86a7c).
+    // Round 4 is the last row and has no count; `Stuff firmly.` after it is
+    // not a count, so it is left to be read as a line.
     expect(parsePastedPattern(fixture('flattened-ragged-table.txt'))).toStrictEqual({
       ok: true,
       draft: {
@@ -299,13 +301,9 @@ describe('flattened samples (same clipboard shape, not markdown)', () => {
           {
             steps: [
               'Round 1: 6 sc in MR (6)',
-              'Round 2',
-              'Inc around',
-              '3',
-              '(Sc, inc) x6',
-              '18',
-              '4',
-              'Sc around',
+              'Round 2: Inc around',
+              'Round 3: (Sc, inc) x6 (18)',
+              'Round 4: Sc around',
               'Stuff firmly.',
             ],
           },

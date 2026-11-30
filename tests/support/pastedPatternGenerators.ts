@@ -121,76 +121,83 @@ export function generatePaste(random: Random): string {
   return `${parts.join('\n')}\n`;
 }
 
-const WORDS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima'];
+/**
+ * What chat answers really write in an Instructions cell (fix loop 3): most do
+ * NOT start with a stitch verb, so no reading that leans on stitch vocabulary
+ * can pass. Each is unique to its row within one table (an index is appended),
+ * so a cell found in a step names the row it came from.
+ */
+const TABLE_INSTRUCTIONS = [
+  'Decrease around', '2 sc in each st', '(1 SC, INC) repeat 6 times', '[sc, inc] x6', 'Single crochet in each',
+  'Increase in each stitch', 'Stuff firmly', 'Change to white yarn', 'BLO sc around', 'Work even', 'Sc around',
+  'Place eyes between rounds 8 and 9', '*sc, inc* repeat', 'In back loops only: sc around', 'Repeat round 4',
+];
+const TABLE_NOTES = ['Red yarn', 'Use a marker', 'Stuff now', 'Change colour here', 'Keep tension tight', 'Optional'];
+const TABLE_HEADERS: readonly (readonly string[])[] = [
+  ['Round', 'Instructions', 'Stitch count'],
+  ['Rnd', 'What to do', 'Sts'],
+  ['Row', 'Instructions'],
+  ['Round', 'Instructions', 'Stitch count', 'Notes'],
+  ['Row(s)', 'Instructions', 'Total stitches'],
+];
 
 export interface GeneratedRow {
   readonly round: number;
-  readonly instruction: string;
+  readonly instruction: string | undefined;
   readonly count: string | undefined;
   readonly note: string | undefined;
 }
 
 export interface GeneratedTable {
   readonly raw: string;
+  /** The word a composed row is labelled with (`Row` for a `Row(s)` header). */
   readonly label: string;
   readonly rows: readonly GeneratedRow[];
-  /** The header's column count. */
-  readonly width: number;
-  /** The cells after the header, before any line that follows the table. */
-  readonly cells: readonly string[];
-  /** The table is the last thing in the paste. */
-  readonly endsText: boolean;
-  /** The line right after the table, if any. */
-  readonly follower: string | undefined;
 }
 
 /**
- * A flattened round table. Counts collide with round numbers on purpose (a
- * count equal to its round, or to the next round). `ragged` drops count and
- * notes cells at random, as a clipboard that loses an empty cell would.
+ * A flattened round table whose counts collide with round numbers on purpose
+ * (a count equal to its round, or to the NEXT round), with `deletions` cells
+ * (an instruction, a count or a note — never a round number) left out at
+ * random, as a clipboard that writes nothing for an empty cell would.
  */
-export function generateTable(random: Random, ragged: boolean): GeneratedTable {
-  const withNotes = random.next() < 0.35;
-  const header = withNotes
-    ? ['Round', 'Instructions', 'Stitch count', 'Notes']
-    : random.pick([['Round', 'Instructions', 'Stitch count'], ['Rnd', 'What to do', 'Sts'], ['Row', 'Instructions']]);
-  const hasCount = header.length >= 3;
+export function generateTable(random: Random, deletions: number): GeneratedTable {
+  const header = random.pick(TABLE_HEADERS);
+  const width = header.length;
   const start = 1 + random.int(12);
-  const rows: GeneratedRow[] = [];
-  const lines = ['Probe', ...header];
-  for (let index = 0, total = 2 + random.int(9); index < total; index += 1) {
+  const total = 2 + random.int(9);
+  const cells: (string | undefined)[][] = [];
+  for (let index = 0; index < total; index += 1) {
     const round = start + index;
-    const kind = random.int(4);
-    const count = kind === 0 ? round + 1 : kind === 1 ? round : kind === 2 ? 6 * round : start + total + index;
-    const row: GeneratedRow = {
-      round,
-      instruction: `sc ${WORDS[index] ?? 'zulu'} around`,
-      count: hasCount && (!ragged || random.next() > 0.3) ? String(count) : undefined,
-      note: withNotes && (!ragged || random.next() < 0.5) ? `note${WORDS[index] ?? 'zulu'}` : undefined,
-    };
-    rows.push(row);
-    lines.push(String(round), row.instruction);
-    if (row.count !== undefined) {
-      lines.push(row.count);
-    }
-    if (row.note !== undefined) {
-      lines.push(row.note);
-    }
+    const kind = random.int(5);
+    const count = kind <= 1 ? round + 1 : kind === 2 ? round : kind === 3 ? 6 * (index + 1) : 12;
+    cells.push([
+      `${random.pick(TABLE_INSTRUCTIONS)} ${index + 1}`,
+      ...(width >= 3 ? [String(count)] : []),
+      ...(width >= 4 ? [`${random.pick(TABLE_NOTES)} ${index + 1}`] : []),
+    ]);
   }
-  const tail = random.int(3);
-  if (tail === 1) {
-    lines.push('Fasten off.');
-  } else if (tail === 2) {
-    lines.push('Tail', 'Ch 5.');
+  for (let left = deletions; left > 0; left -= 1) {
+    const at = random.int(total);
+    const row = cells[at] ?? [];
+    // Not the LAST row's instruction: a last row with no instruction is, line
+    // for line, a table whose next line is ordinary text, and that line is read
+    // as the instruction (a known limit, documented in architecture §9.4).
+    row[at === total - 1 ? 1 + random.int(row.length - 1) : random.int(row.length)] = undefined;
   }
 
-  return {
-    raw: `${lines.join('\n')}\n`,
-    label: header[0] ?? 'Round',
-    rows,
-    width: header.length,
-    cells: lines.slice(1 + header.length, tail === 0 ? undefined : tail === 1 ? -1 : -2),
-    endsText: tail === 0,
-    follower: tail === 0 ? undefined : tail === 1 ? 'Fasten off.' : 'Tail',
-  };
+  const lines = ['Probe', ...header];
+  const rows: GeneratedRow[] = cells.map((row, index) => {
+    lines.push(String(start + index), ...row.filter((cell): cell is string => cell !== undefined));
+
+    return { round: start + index, instruction: row[0], count: width >= 3 ? row[1] : undefined, note: width >= 4 ? row[2] : undefined };
+  });
+  const tail = random.int(3);
+  if (tail === 1) {
+    lines.push('Fasten off and weave in the ends.');
+  } else if (tail === 2) {
+    lines.push('Ears (make 2)', 'Ch 5, sc back along the chain.');
+  }
+
+  return { raw: `${lines.join('\n')}\n`, label: header[0] === 'Row(s)' ? 'Row' : header[0] ?? 'Round', rows };
 }
