@@ -483,12 +483,13 @@ function headingShape(line: ClassifiedLine, flattened: boolean): HeadingShape {
     // A bullet is never a heading, whatever it looks like.
     return 'none';
   }
+  if (hasRoundLabel(line)) {
+    // `**Rnd 1: 6 sc in MR (6)**` bolded whole, or `### Round 1: 6 sc in MR (6)`
+    // written as a heading, is still a round, not a part.
+    return 'none';
+  }
   if (line.markdownHeading) {
     return 'strong';
-  }
-  if (hasRoundLabel(line)) {
-    // `**Rnd 1: 6 sc in MR (6)**` bolded whole is still a round, not a part.
-    return 'none';
   }
   if (line.boldOnly) {
     // `**Fasten off and weave in ends.**` is a sentence, not a part.

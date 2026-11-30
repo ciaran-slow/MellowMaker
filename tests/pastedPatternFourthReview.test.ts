@@ -246,3 +246,23 @@ describe('item 4: `Step N:` is a step, or a heading over list items', () => {
     ]);
   });
 });
+
+describe('item 5: a whole round written as a markdown heading is a step', () => {
+  it.each([
+    ['one after another', ''],
+    ['with blank lines between', '\n'],
+  ])('`### Round N: …` lines (%s) are the steps, kept as written', (_how, gap) => {
+    const paste = ['# Ball', '', '### Round 1: 6 sc in MR (6)', '### Round 2: inc around (12)', '### Round 3: sc around (12)'].join(`\n${gap}`);
+
+    expect(draftOf(paste)).toStrictEqual({
+      title: 'Ball',
+      sections: [{ steps: ['Round 1: 6 sc in MR (6)', 'Round 2: inc around (12)', 'Round 3: sc around (12)'] }],
+    });
+  });
+
+  it('a `###` part heading is still a heading', () => {
+    expect(draftOf(lines('# Ball', '', '### Body', 'Round 1: 6 sc in MR (6)')).sections).toStrictEqual([
+      { name: 'Body', steps: ['Round 1: 6 sc in MR (6)'] },
+    ]);
+  });
+});
