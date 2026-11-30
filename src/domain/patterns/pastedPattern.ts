@@ -1725,14 +1725,6 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
     previousWasNotes = placement.target === 'notes';
   }
 
-  // Never nowhere: a line no pass placed (there should be none) is kept, in the notes.
-  lines.forEach((line, index) => {
-    if (dispositions[index]?.kind === 'blank' && line.trim() !== '') {
-      notes.push(line.trim());
-      dispositions[index] = { kind: 'notes' };
-    }
-  });
-
   const report = lines.map((line, index): PastedLineReport => {
     const cut = removed[index];
 

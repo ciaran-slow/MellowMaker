@@ -3,7 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { parsePastedPattern, type PastedPatternDraft } from '@/domain/patterns/pastedPattern';
+import { explainPastedPattern, parsePastedPattern, type PastedPatternDraft } from '@/domain/patterns/pastedPattern';
+
+import { losslessViolations } from './support/pastedPatternLosslessCheck';
 
 /**
  * Issue #93, fix loop 3: the third review's blockers
@@ -416,6 +418,56 @@ describe('third review findings 1–3 and 7: abbreviation headings, front and cl
     // A stitch-verb sentence is not passed over as intro: it is the first step.
     expect(draftOf('Make a magic ring.\nRnd 1: 6 sc in MR (6)')).toStrictEqual({
       sections: [{ steps: ['Make a magic ring.', 'Rnd 1: 6 sc in MR (6)'] }],
+    });
+  });
+});
+
+describe('the third review’s surviving mutations, pinned', () => {
+  it('V01: every non-blank line is placed by the walk itself (the final sweep is gone)', () => {
+    // The checker's structural half fails for any line left with no disposition.
+    for (const raw of [OWNER_PASTE, ownerWithRound3Count([]), 'Ball\n\n### Round 1\n\n## Arms\n:\n```\nRnd 1: 4 sc in MR (4)']) {
+      expect(losslessViolations(raw)).toStrictEqual([]);
+      expect(
+        explainPastedPattern(raw).lines.filter((line) => line.line.trim() !== '' && line.disposition.kind === 'blank'),
+      ).toStrictEqual([]);
+    }
+  });
+
+  it('V11: a round label alone is never joined to a heading under it', () => {
+    expect(draftOf('Ball\n\n### Round 1\n\n## Arms\nRnd 1: 4 sc in MR (4)').sections).toStrictEqual([
+      { steps: ['Round 1'] },
+      { name: 'Arms', steps: ['Rnd 1: 4 sc in MR (4)'] },
+    ]);
+  });
+
+  it('V16: a citation line marks the paste as flattened, so a plain heading needs no blank line before it', () => {
+    expect(
+      draftOf('Ball\nsite.com (https://site.com/a?utm_source=chatgpt.com)\nRnd 1: 6 sc in MR (6)\nBody\nRnd 1: 4 sc in MR (4)').sections,
+    ).toStrictEqual([
+      { steps: ['Rnd 1: 6 sc in MR (6)'] },
+      { name: 'Body', steps: ['Rnd 1: 4 sc in MR (4)'] },
+    ]);
+  });
+
+  it('V17: an abbreviation key is short — a 18-character capitalised line ends the table', () => {
+    const notes = draftOf('Ball\nAbbreviation\nMeaning\nSC\nSingle crochet\nSINGLE CROCHET TOG\nDecrease\nRnd 1: 6 sc in MR (6)').notes;
+    expect(notes).toBe('SC — Single crochet\nSINGLE CROCHET TOG');
+  });
+
+  it('V21: a table row ends a notes block, so a sentence after the table is a step', () => {
+    expect(
+      draftOf('Ball\nMaterials\n- yarn\nRound\nInstructions\n1\n6 sc in MR\n2\ninc around\nThe ball is done.'),
+    ).toStrictEqual({
+      title: 'Ball',
+      notes: 'Materials\n- yarn',
+      sections: [{ steps: ['Round 1: 6 sc in MR', 'Round 2: inc around', 'The ball is done.'] }],
+    });
+  });
+
+  it('V22: emoji are stripped from the title and headings only, never from a step', () => {
+    expect(draftOf('# 🐝 Bee 🐝\n\n## 🧶 Body\nRnd 1: 6 sc in MR (6) 🧶\n🐝 Sew on the wings.')).toStrictEqual({
+      title: 'Bee',
+      sections: [{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6) 🧶', '🐝 Sew on the wings.'] }],
     });
   });
 });
