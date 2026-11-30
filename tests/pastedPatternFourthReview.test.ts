@@ -245,6 +245,14 @@ describe('item 4: `Step N:` is a step, or a heading over list items', () => {
       'Step 2: Work the rows',
     ]);
   });
+
+  it('a `Step N:` line ends a materials block, blank line or not', () => {
+    expect(draftOf(lines('Bookmark', 'Materials:', '- Cotton yarn', 'Step 1: Ch 5 and join.', 'Step 2: Fasten off.'))).toStrictEqual({
+      title: 'Bookmark',
+      notes: 'Materials:\n- Cotton yarn',
+      sections: [{ steps: ['Step 1: Ch 5 and join.', 'Step 2: Fasten off.'] }],
+    });
+  });
 });
 
 describe('item 5: a whole round written as a markdown heading is a step', () => {
