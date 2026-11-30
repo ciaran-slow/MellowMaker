@@ -6,13 +6,14 @@ A bright, offline-first crochet companion for iOS and Android, built with React 
 
 - **Stitch dictionary:** a searchable catalogue of 12 core stitches with abbreviations and step-by-step instructions. Search by name or by the abbreviation patterns use.
 - **Pattern library and viewer:** 6 starter patterns plus your own. Each pattern breaks into steps you tick off, with a row and stitch counter built into the viewer.
+- **Paste a pattern:** paste a whole written pattern, such as one a chat assistant wrote, and MellowMaker splits it into a title, notes, sections and steps for you to check and correct before saving it.
 - **YouTube guide importer:** paste a YouTube link (watch, share, Shorts, embed or live), and MellowMaker fetches the title and thumbnail and plays the video in YouTube's official player. You add the timestamps and steps yourself, by typing or pasting. Tapping a step seeks the video. A guide can be saved as a pattern.
 - **Offline by design:** patterns, guides and the dictionary live in a local SQLite database, so everything works without a connection.
 - **Playful and accessible:** chunky rounded design, with a colour system where anything that must be read meets contrast requirements, and a Maestro accessibility test flow.
 
 ## Privacy by design
 
-The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. None of your patterns, notes, progress or pasted text is sent off the device. An installed build does check Expo's update service at launch for a newer version of the app's own code; that request carries the app and platform version, never your content.
+The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. A pasted pattern is read on your phone, with no network and no AI model, and only the parts you keep are saved; the pasted text itself is not stored. None of your patterns, notes, progress or pasted text is sent off the device. An installed build does check Expo's update service at launch for a newer version of the app's own code; that request carries the app and platform version, never your content.
 
 ## Status
 

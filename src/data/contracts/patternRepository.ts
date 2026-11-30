@@ -62,6 +62,20 @@ export interface CreatePatternInput {
   readonly steps: readonly string[];
 }
 
+/** One section of a pattern created whole (issue #93). */
+export interface CreatePatternSectionInput {
+  readonly title: string;
+  /** Step instructions in reading order; the index becomes `position`. */
+  readonly steps: readonly string[];
+}
+
+export interface CreatePatternWithSectionsInput {
+  readonly title: string;
+  readonly notes?: string;
+  /** In reading order; at least one. Index → section position. */
+  readonly sections: readonly CreatePatternSectionInput[];
+}
+
 export interface SeedPatternInput {
   /** Frozen kebab-case seed identity; the key the durable ledger records. */
   readonly slug: string;
@@ -92,6 +106,17 @@ export interface PatternRepository {
    * structural rather than checked.
    */
   createPattern(input: CreatePatternInput): PatternWithSteps;
+  /**
+   * Writes the pattern, every section (index → position) and every step
+   * (index → position within its section) in ONE transaction, so a failure part
+   * way leaves nothing behind (issue #93). Always `origin: 'user'`. Throws before
+   * writing anything when `sections` is empty — a pattern keeps at least one
+   * section. Callers trim and validate titles; like `addSection`, the repository
+   * does not, and the schema accepts an empty section title.
+   */
+  createPatternWithSections(
+    input: CreatePatternWithSectionsInput,
+  ): PatternWithSteps;
   /** Most recently updated first; the library's recorded organization method. */
   listPatterns(page?: Page): PatternSummary[];
   getPatternWithSteps(id: string): PatternWithSteps | undefined;

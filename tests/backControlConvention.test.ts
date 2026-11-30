@@ -56,6 +56,7 @@ const BACK_CONTROL_SCREENS = [
   'src/features/guides/presentation/GuideImportScreen.tsx',
   'src/features/guides/presentation/GuideWorkingViewScreen.tsx',
   'src/features/guides/presentation/SaveGuideAsPatternScreen.tsx',
+  'src/features/patterns/presentation/PastePatternScreen.tsx',
   'src/features/patterns/presentation/PatternEditorScreen.tsx',
   'src/features/patterns/presentation/PatternViewerScreen.tsx',
 ];

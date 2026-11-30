@@ -182,6 +182,17 @@ calls `createCounter` keeps exactly one in practice, and a repository test pins
 the invariant. Issue #7 shipped no migration; the schema was still at
 version 1 then, and `counter` is unchanged by version 2.
 
+**A pattern is created whole by one repository method (issue #93).**
+`PatternRepository.createPatternWithSections({ title, notes?, sections })`
+writes the pattern (`origin = 'user'`), every section at positions `0..n-1` and
+every step at positions `0..m-1` within its section, all at one instant, inside
+the one guarded transaction — so a failure part way leaves no pattern, section
+or step behind. It refuses an empty `sections` before any statement runs.
+`createPattern` delegates to it with one `DEFAULT_SECTION_TITLE` section, so a new
+pattern has exactly one write path. Like `addSection`, it does not validate
+section titles: `pattern_section.title` has no schema floor, so the caller's
+`validateSectionTitle` is the only guard (§9.4). No migration shipped with it.
+
 `pattern_progress` is deliberately split in two: one row per pattern for the
 active position and one row per step for completion. Each has a single job, both
 cascade cleanly, and a viewer restores position and completion with two bounded
@@ -989,6 +1000,283 @@ commit, "Try again" re-reads the guide rather than retrying the write, so a titl
 typed before the failure is not preserved. Both are the cost of one recovery
 control shared by the read and the write path, on a path only a SQLite write
 failure reaches; neither is worth a second convention here.
+
+### 9.4 Patterns from maker-pasted text — resolved (issue #93)
+
+A maker can bring in a whole written pattern — typically one a chat assistant
+wrote, or one kept in a notes app or on a web page — by pasting it into one
+field. It is the pattern-side sibling of §9.2's guide paste, under the same
+contract: **the app fetches nothing and runs no model.** The text arrives through
+the OS paste menu into a plain `TextInput` (no `expo-clipboard`, for §9.2's iOS
+"Allow Paste" reason), is parsed on the phone by a pure function, and never
+leaves the device (NFR-13). §15's "model-assisted cleanup" non-goal is unchanged:
+the parser is closed-list heuristics, and the review is the correction surface.
+
+**Flow.** "Paste a pattern" sits on the New pattern form only (owner decision 4,
+A) and pushes the hidden route `/patterns/paste` (`PastePatternScreen`,
+`usePatternPaste`). **Review pattern** parses; the maker sees the detected title,
+notes, sections and steps, can edit, remove or move any step (the editor's own
+`PatternStepEditorRow` and #82's `planStepMove`, so a boundary crossing behaves as
+in the editor), rename any section, and edit the title and notes. The line
+under the heading reads "Found …" from the parse until the maker removes a step
+or a move empties a section, then the live "Keeping …" count. **Save
+pattern** commits through `createPatternWithSections` (§6) in one transaction and
+`router.replace`s onto the new pattern's viewer, as #51 does. Every paste creates
+a new pattern; there is no append path.
+
+**Parser contract** (`src/domain/patterns/pastedPattern.ts`, imports nothing
+outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
+
+- `parsePastedPattern(raw)` returns `{ ok, draft: { title?, notes?, sections:
+  [{ name?, steps }] } }` or a reason code (`empty`, `too-long`, `no-steps`,
+  `too-many-steps`, `too-many-sections`); copy lives in presentation
+  (`patternPasteLabels.ts`) and never interpolates the paste (NFR-12). It never
+  throws on any string. `explainPastedPattern(raw)` returns the same result and
+  the **disposition of every input line**.
+- **Bounds, refused never truncated:** 100 000 characters (checked before any
+  scanning), 300 steps, 30 sections — module-private, written literally in tests.
+- **Lossless by construction (issue #93 fix loop 2).** Every non-blank line gets
+  exactly one disposition from a closed set: the title, the notes, a section
+  name, a step (alone, or one cell of a composed table row), or **dropped** with
+  one of four named reasons. Those reasons are the complete list of what may
+  vanish:
+  1. `citation-link` — a chat app's citation (below), and the 1–3 digit image
+     count on its own line right after an image card's caption line;
+  2. `table-header-cell` — a round or abbreviation table's header cells
+     (`Round`, `Instructions`, `Stitch count`, `Abbreviation`, `Meaning`, a pipe
+     table's header row);
+  3. `markup-only` — a line with no letter or digit once list markup is
+     stripped (a rule, `|---|`, a code fence with or without its language tag,
+     `:` or an emoji alone);
+  4. `title-label` — the `Pattern:` / `Title:` label in front of the title.
+
+  The same reasons name the only text cut from a kept line: a citation link (and
+  a source link's bare domain word before it, or a markdown chat citation), the
+  title label. Bare list numbers (`1.`, `2)`, a flattened `1` + spaces or tab)
+  are list markup (owner decision 3). Everything else is kept. The heuristics
+  below decide only **where** a line goes; a line no rule claims is a step
+  (inside a section) or notes (before any). There is no catch-all sweep (fix
+  loop 3 removed an unreachable one): `tests/support/pastedPatternLosslessCheck.ts`
+  fails any paste in which a non-blank line has no disposition, and — reading
+  only the paste and the draft, never the dispositions — any line whose words
+  are not in one field of the draft unless the pasted text itself shows it is a
+  citation, an image count, a header cell, markup or the title label.
+- **Passes, each linear.** (1) citations are cut; (2) tables are segmented into
+  composed rows, kept cells and dropped header cells; (3) every line is
+  classified once and each unit's next content unit precomputed; (4) one walk
+  places every unit; (5) a heading with no step under it is kept and the draft
+  assembled. No rule scans ahead without a bound: look-aheads read the
+  precomputed next unit, and a table row looks ahead at most one row's width
+  (or two, to tell a count from the next row's number); an image caption looks
+  for its nearest non-citation line on each side, passing over blank lines and
+  at most eight other citation lines. `tests/pastedPatternGuarantees.test.ts` times
+  seventeen adversarial shapes at a quarter of the cap and at the cap: each must
+  parse in under a second at the cap (every quadratic found so far took 15–38 s
+  there), and the growth ratio (<10×) is asserted only when the small input
+  takes at least 20 ms, because a ratio of millisecond timings is noise on a
+  shared runner.
+- Markup is stripped (`#` headings, a markdown bold pair `**x**`/`__x__` whose
+  content neither starts nor ends with a space, `-`/`*`/`•`/`+` bullets, a `>`
+  quote marker); a **single `*` is kept**, because it is crochet's repeat
+  marker, and so are `** … **` repeat brackets and a leading `* ` when another
+  `*` follows in the line. Emoji are removed from headings and the title only.
+- **Chat pleasantries are never dropped (owner decision 5).** A closed,
+  start-anchored list ("Sure!", "Here's…", "Let me know if…", "Happy
+  crocheting!", "Great choice!"…) only routes a line: an opener *sentence*
+  (punctuated) before the title is passed over for the title and goes to the
+  notes; a run of such lines after everything else (the closers) goes to the
+  notes; and such a line is never read as a bare or colon heading. Anywhere else
+  it is placed like any other line.
+- **The title.** Intro lines are passed over to the notes: an assistant's
+  opener sentence, any line ending `.`, `!`, `?` or `:` or longer than eight
+  words (unless it is a round or starts with a stitch verb, which starts the
+  steps), and an unpunctuated pleasantry (`Sure thing`, `Certainly`, `Here's
+  your bee pattern`) with a `#` or bold heading under it. The first line after
+  them is the title when it reads as one — a heading, or a line of eight words
+  or fewer that is no list item, round, step or front matter — except that after
+  intro prose that is not an opener only a `#` or bold heading is taken (`This
+  bee is quick!` / `Body` gives no title and a `Body` section). So `What a fun
+  project!` / `# Buzzy the Bee` gives `Buzzy the Bee`, and `Good Luck Clover
+  Keychain` (no punctuation, no heading under it) is a title, not an opener.
+- **Every heading starts a section and every line under it is a step (owner
+  decision 6)** — `Eyes` / `Two black safety eyes between rounds 8 and 9.` is a
+  one-step section — except a **notes heading**: a notes keyword alone
+  (materials, what you'll need, yarn, hook, abbreviations, gauge, tension, size,
+  notes, tips, skill level, finished size, finished result, variations, care
+  instructions, final thoughts, summary, customization ideas, troubleshooting,
+  optional additions, overview, time, before you start, stitch key…) or a
+  heading holding an abbreviations keyword anywhere (`Abbreviations (US
+  terms)`, `Stitches & Abbreviations`), whose lines are notes unless a round
+  comes straight under it; or a short heading led or ended by a keyword (`Yarn
+  tail`), whose lines are notes unless any step comes straight under it (`Size
+  small` over its rounds, `Yarn tail` over `Cut the yarn…` are parts). A part
+  name such as `Tips of the ears (make 2)` is never a notes heading.
+- **A notes block claims only the block under its heading** (fix loop 3): its
+  list items and prose paragraphs (the owner's closing `My tip: …` paragraph
+  after a blank line stays with `Finished result`). It ends at the next
+  heading-shaped line — which starts a section whatever its first line says
+  (`Materials` / bullets / `Instructions` / `1. 6 sc in magic ring (6)`, or
+  `Body` / `Foundation: ch 21.`) — or at a change of block: a labelled round
+  (outside a table always a step, with heading markup or without — fix loop
+  4), a `Step N:` line, a numbered list after lines that were not one (or one
+  restarting at `1` after a blank), or, after a blank line, an unbulleted line
+  shaped like an instruction: a stitch verb first, a parenthesised stitch count
+  last (`2 sc in each st (12)`), or a number and a stitch abbreviation first
+  (`6 sc in magic ring`) — the last two are read only there (fix loop 4), and
+  such a line starts the steps. A numbered list straight under the heading
+  (`Materials` / `1. Yarn`) is the block's own list.
+- **A heading with nothing under it is never dropped** (the build's call): before
+  the first step it is notes (`Beginner friendly`); after one it is a step at
+  the end of the section before, where it was read (`Part 2: Spots` over
+  sub-parts, `Hide the tail inside` at the end).
+- Heading shapes: a markdown heading; a line bold whole (not a sentence ending
+  `.!?`); `Part N: …` / `Section N: …`; a list item bold whole (`1. **Head**`); a
+  colon line of five words or fewer that does not open with a stitch verb (and,
+  straight under a part with no step yet, `## Body` / `Yellow yarn:` is a step);
+  a bare line of four words or fewer, digit-free but for `(make N)`, after a
+  blank line (in a flattened paste no blank is needed); and a short `Step N:
+  <title>` line — six words or fewer after the label, no sentence end —
+  directly over list items (`Step 1: Make the foundation chain` over `•`
+  bullets; fix loop 4). Any other `Step N: <text>` line (`Step 1: Ch 5 and join
+  with a sl st…`, `**Step 1:** …`) is a step kept as written. `(make N)` is
+  kept in a section's name.
+- **A round label on its own line** (`### Round 1`, `**Round 1:**`, `Round 1`)
+  is joined to the next line as one step: `Round 1: 6 sc in magic ring (6)`. A
+  round line bolded whole, or written whole as a markdown heading (`### Round 1:
+  6 sc in MR (6)`, fix loop 4), is a round kept as `Round 1: 6 sc in MR (6)`,
+  not a part.
+- Before any section, prose and bulleted lists with no round label or stitch
+  verb are notes (front matter, owner decision 2 — which is why plan sample F5,
+  a bulleted tips answer with no heading and no step, is still refused
+  `no-steps`); a numbered list, a labelled round, a `Step N:` line or a
+  stitch-verb line starts the steps. A round label may carry a count before its colon (`Rnd 1 (6 sts):`).
+- **Tables.** A markdown table (`| Round | … |`, a `|---|` rule) or a
+  **flattened** one (one cell per line) whose first header cell is a round/row
+  word (`Round`, `Rnd`, `Rnd.`, `Row`, `Row(s)`, `Rows`, `Rounds`, `Step`, `#`,
+  `Round number`, `Row number`) and whose further header cells come from a closed
+  vocabulary composes a row as `<Header word> <n>: <instruction> (<count>) —
+  <note>` (a range in the first column kept as written, decision 1). The header
+  gives the column count and, by its words (`Stitch count`, `Stitches`, `Sts`,
+  `Total`, `Total stitches`, `Number of stitches`…), which column is the count;
+  no stitch-verb vocabulary is consulted. Flattened rows are **read by their row
+  numbers**: a row starts at a bare line equal to the next expected number (or a
+  range starting at it), and the non-blank lines up to the next row's number are
+  its cells, at most one per column; blank lines are skipped, never cells and
+  never the table's end. A cell is a **count** only if it starts with a digit and
+  reads as a count (`6`, `12 (+6)`, `6 sc`, `60 sts`), and only in the count
+  column's place in a full row, or, in a row with a cell missing, as the only
+  digit-led cell after the instruction; a row whose cells cannot be placed that
+  way keeps its number (`Round n`) and each cell as separate steps, and the walk
+  re-anchors at the next row's number. A **first row labelled with a word**
+  (`Foundation`, `MR`, `Start`) is closed by its own cells (fix loop 4): at
+  most one per column, its count being its first count-shaped cell. The first
+  numbered row is, among the row numbers in that span other than the count:
+  the lowest one the next row's number confirms (it follows within one row's
+  width), else one reading 1; else the count itself when it reads 1 or the
+  next number confirms it (the label row then had no count: `Foundation` /
+  `Ch 21` / `1` / `Sc across` / `20` / `2`); else the lowest one. So `Shawl`'s
+  `Foundation` / `Ch 10` / `10` / `Loose chain` / `1` / … reads `Foundation:
+  Ch 10 (10) — Loose chain`, then `Row 1: …`. When the row taken is numbered as
+  the count or one more (`MR` / `Make a magic ring` / `1` / `Leave a tail` /
+  `2`), or the count was taken by confirmation alone over another number in
+  the span, the count could as well be the first row's number with every row
+  after it one row out of step, so the **whole table is kept as written**,
+  cell by cell, its numbers as pasted. The table ends when a row is complete
+  or cannot grow and the next row's number does not follow; the **last row**
+  takes cells only up to its count, so a line after the table is read as a
+  line — and so the last row's note, if it has one, is a step of its own after
+  it. Where a number could be either (the `4` that is round 3's count or round
+  4's number), one rule resolves it: a bare `4` with another `4` within the
+  row's room is the count when the row after the second can be placed and
+  either the other reading does not fit, or the table's own evidence settles
+  it (fix loop 4) — it has a count column, every earlier row was composed with
+  its count, the first `4` falls where this row's count goes, and nothing but
+  blank lines or dashes lies between the two (`11` / `(1 SC, DEC) repeat 6
+  times` / `12` / `12` / `DEC around` / `6` gives `Round 11: … (12)`, `Round
+  12: DEC around (6)`, and that last row may be followed by text). Otherwise
+  both rows are kept verbatim; and the last row after a row with no count keeps
+  its number as written (`3 / Stuff firmly / 4 / Dec around` gives `Round 3:
+  Stuff firmly`, `4`, `Dec around`), because `4` may be round 3's count.
+  **What is measured, not proved:** in tables with every cell present, or with
+  only count and note cells missing, no composed step was seen to hold another
+  row's cell or count, and no row number shown was one the table does not have
+  — over the property tests in `tests/pastedPatternGuarantees.test.ts`
+  (generated tables with counts colliding with row numbers on purpose, range
+  rows and labelled first rows) and 180 000 more tables generated the same way
+  in fix loop 4's own run. A table with an **empty instruction cell** is not
+  covered: a cell can then be composed in the wrong role. Nothing is lost in
+  any case, and the review shows every step. Known limits: a last row whose
+  instruction cell is empty reads the line after the table as its instruction;
+  a last row whose count is its own number plus one, followed by text (`5` /
+  `DEC around` / `6` / `Fasten off…`), keeps `6` as its own step; a real note
+  between the two equal numbers keeps both rows verbatim (in fix loop 4's model
+  of realistic amigurumi and row tables, 1.3 % of regular tables are left
+  partly uncomposed, down from 7.0 %). A gap or repeat in the numbering ends
+  the table. A list item or heading line is never a table cell. In a pipe
+  table cells are explicit (an empty cell is empty) and a row that does not fit
+  keeps every cell, joined by ` | `; a header row over its own `|---|` rule
+  starts a new table.
+  An `Abbreviation` / `Meaning` table goes to the notes as `MR — Magic ring`
+  lines and has a **hard end**: the first key not written like an abbreviation
+  (all capitals, all lower case, or a common one such as `Ch`), a list item or
+  heading, or a meaning that is a round — so `Head` after it is a part. Any
+  other markdown table is left as written.
+- **The flattened clipboard shape.** Selecting a rendered chat answer and
+  copying it (not the Copy button) gives plain-line headings with no blank line
+  before them, flattened tables, indented `•` bullets with blank lines between,
+  numbered items as an indented number then two-plus spaces (or a tab; non-
+  breaking spaces read as spaces), and citation lines. A paste is read this way
+  only when it carries one of those signals (a citation line, a flattened table,
+  an indented `•` or spaced/tabbed list number); then a short bare line is a
+  heading without a blank before it. A markdown paste keeps the blank-line rule.
+- **Citations, the exact rule** (fix loop 3). A citation is `<label> (<url>)` at
+  the end of a line, the url holding no space, its host exactly
+  `images.openai.com` or the url carrying `utm_source=chatgpt.com`. For a
+  **source link** only the link is cut, with a bare domain word right before it
+  (`ballwool.com`); the line is dropped only when nothing but markup is left. So
+  `    •    Cotton DK yarn – about 20 g lovecrafts.com (…)` keeps `Cotton DK
+  yarn – about 20 g`, and `Part 2 - Wings ravelry.com (…)` is the heading `Part
+  2 - Wings`: dashes, pipes and separators in the kept text decide nothing. An
+  **image card's** line is dropped whole only when it is nothing but `<caption>
+  (<image url>)`: no list marker, no round label, no stitch verb or sentence, and
+  not between two list items; otherwise only the link is cut. Markdown chat
+  citations (`([site](https://…utm_source=chatgpt.com))`) are cut from the text
+  they end. The image count (`10`) is dropped only on its own line right after a
+  dropped caption line and before a blank line or the end. A link to any other
+  site is kept as written.
+- **Owner decisions:** (1) a range line such as `R4–6: sc around (18)` is one step
+  kept as written; (2) front matter — and the intro prose before the first step
+  or part — becomes the pattern's **notes**, markdown stripped, editable in the
+  review; (3) round labels and stitch counts are kept as written while bare list
+  numbers are stripped as list markup; (5) chat openers and closers are notes;
+  (6) every heading is a section, its lines steps, notes headings excepted.
+- An unnamed section is saved as `DEFAULT_SECTION_TITLE`; a section emptied in
+  the review is dropped on save; a blanked section name is refused with
+  `validateSectionTitle`'s message — load-bearing, because the schema accepts an
+  empty `pattern_section.title`. The review's "Keeping …" line replaces "Found …"
+  once a step is removed or a move empties a section.
+
+**Retention: only the kept text is stored — never the raw paste.** The pasted
+text lives in the screen's own state; only the title, notes, section names and
+step instructions the maker keeps reach SQLite. `tests/pastedPatternRetention`
+walks every table in `sqlite_master` for a sentinel carried on a chat
+image-citation line, one of the few lines the parser drops whole.
+
+**The route stays mounted** (a hidden `Tabs` screen) and reads no persisted data,
+so it has no focus re-read. Its in-memory draft is reset on save (before the
+navigation) and on Discard, and an abandoned draft survives leaving and returning
+within a session; it is never persisted, so a restart loses it. Router revisit
+tests pin both directions.
+
+**Keyboard.** The screen renders inside `Screen`, so §10's one keyboard rule
+applies with no second copy. A whole pattern is far taller than a phone screen,
+so the paste field passes `CraftTextField`'s `maxVisibleLines` (10 body lines):
+past it the field stops growing and scrolls inside itself, and its growth report
+is clamped at the cap, because past the cap the caret no longer moves down the
+screen.
+
+**No schema work and no dependency:** `MIGRATIONS` gains no entry,
+`LATEST_SCHEMA_VERSION` stays `4`, and `package-lock.json` is unchanged.
 
 ## 10. UI and interaction architecture
 
@@ -1848,7 +2136,7 @@ empty, still-seedable library.
 `DatabaseError('empty-step-instruction')` and the whole-batch rollback for
 `appendImportedGuideSteps` (the empty entry deliberately at index 1, so an
 `INSERT` has already run), for `saveImportedGuide`, `addGuideStep`,
-`updateGuideStep`, `createPattern`, `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
+`updateGuideStep`, `createPattern`, `createPatternWithSections` (#93), `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
 negative branch, where a different constraint failure must **not** be reported as
 an empty instruction. `expoSqliteAdapter` proves the constraint name survives the
 `expo-sqlite` seam, which is what justifies matching it with `includes`.
