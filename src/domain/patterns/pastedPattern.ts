@@ -1049,10 +1049,14 @@ function firstNumberedRow(
   // is numbered as the count or one more, the count could as well be the first
   // row's number (the label row having no count), and then every row after it
   // would be read one row out of step. Neither reading is certain.
+  // And `Setup` / `Ch 10` / `10` / `Loose chain` / `5` / …: taking the count
+  // (confirmed by `11`, not reading 1) over another number in the span that
+  // nothing confirms is a guess between the two.
   const count = countAsRow >= 0 && first !== countAsRow ? rowNumberOf(cells.at(countAsRow)) : undefined;
   const taken = rowNumberOf(cells.at(first))?.start;
+  const guessed = first === countAsRow && taken !== 1 && lowest >= 0;
 
-  return { first, doubtful: count !== undefined && (taken === count.start || taken === count.end + 1) };
+  return { first, doubtful: guessed || (count !== undefined && (taken === count.start || taken === count.end + 1)) };
 }
 
 /**

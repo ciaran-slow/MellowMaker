@@ -114,7 +114,25 @@ describe('item 1: a word-labelled first row is closed by its own cells; its coun
       stepsOf(lines('Strip', 'Row', 'Instructions', 'Stitch count', 'Foundation', 'Ch 10', '10', '1–3', 'Sc across', '9', '4', 'Dec at each end', '7')),
     ).toStrictEqual(['Foundation: Ch 10 (10)', 'Row 1–3: Sc across (9)', 'Row 4: Dec at each end (7)']);
   });
+
+  it('a one-row table that does not start at 1: the count is not taken over the row’s own number', () => {
+    // `10` is confirmed by row 5's count `11`; `5` is confirmed by nothing.
+    // Either could be the first row's number, so the table is kept as written.
+    const table = ['Setup', 'Ch 10', '10', 'Loose chain', '5', 'Sc in each ch, 2 sc in last', '11', 'Turn'];
+
+    expect(stepsOf(lines('Shawl', 'Row', 'Instructions', 'Stitch count', 'Notes', ...table, 'Fasten off.'))).toStrictEqual([
+      ...table,
+      'Fasten off.',
+    ]);
+  });
+
+  it('a label row with no instruction: its count is its first count-shaped cell, wherever it falls', () => {
+    expect(
+      stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', 'Setup', '22', '12', 'Sc around', '22', '13', 'Dec around', '20')),
+    ).toStrictEqual(['Setup', '22', 'Round 12: Sc around (22)', 'Round 13: Dec around (20)']);
+  });
 });
+
 describe('item 3: a repeated number at the end of a table is the count when every earlier row had one', () => {
   const BALL = [
     'Ball', 'Round', 'Instructions', 'Stitch count',
@@ -149,6 +167,20 @@ describe('item 3: a repeated number at the end of a table is the count when ever
         '12', 'DEC around', '6', '—',
       )),
     ).toStrictEqual(['Round 10: SC around (18) — Red yarn', 'Round 11: (1 SC, DEC) repeat 6 times (12)', 'Round 12: DEC around (6)']);
+  });
+
+  it('a real note between the two numbers keeps both rows as written: the note could be either row’s', () => {
+    expect(
+      stepsOf(lines(
+        'Ball', 'Round', 'Instructions', 'Stitch count', 'Notes',
+        '10', 'SC around', '18', 'Red yarn', '11', '(1 SC, DEC) repeat 6 times', '12', 'Stuff now',
+        '12', 'DEC around', '6', 'Tight',
+      )),
+    ).toStrictEqual([
+      'Round 10: SC around (18) — Red yarn',
+      'Round 11', '(1 SC, DEC) repeat 6 times', '12', 'Stuff now',
+      'Round 12', 'DEC around', '6', 'Tight',
+    ]);
   });
 
   it('a count followed by a range that starts at the same number', () => {
@@ -244,6 +276,12 @@ describe('item 4: `Step N:` is a step, or a heading over list items', () => {
       'Step 1: Make the chain',
       'Step 2: Work the rows',
     ]);
+  });
+
+  it('a long `Step N:` instruction over bullets is a step, not a heading', () => {
+    expect(
+      draftOf(lines('Coaster', 'Step 1: Ch 11 and turn, then work one sc in each chain across', '    •    Keep it loose.', '    •    Count 10 sts.')).sections,
+    ).toStrictEqual([{ steps: ['Step 1: Ch 11 and turn, then work one sc in each chain across', 'Keep it loose.', 'Count 10 sts.'] }]);
   });
 
   it('a `Step N:` line ends a materials block, blank line or not', () => {
