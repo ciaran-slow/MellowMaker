@@ -904,6 +904,36 @@ function cellsBefore(cells: Cells, from: number, expected: number, width: number
   }
 }
 
+/** Nothing but blank lines and dashes (empty cells) between lines `from` and `to`. */
+function onlyEmptyBetween(cells: Cells, from: number, to: number): boolean {
+  for (let index = from + 1; index < to; index += 1) {
+    const cell = cells.at(index);
+    if (cell !== '' && !EMPTY_CELL.test(cell ?? '')) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Whether the row from `from` composes as a table's last row: its cells up to
+ * and including its count (the count column's cell), no further, as the last
+ * row is read below.
+ */
+function lastRowComposes(cells: Cells, shape: TableShape, from: number): boolean {
+  const own: string[] = [];
+  for (let index = nonBlankFrom(cells, from); own.length < shape.countColumn; index = nonBlankFrom(cells, index + 1)) {
+    const cell = cells.at(index);
+    if (cell === null) {
+      return false;
+    }
+    own.push(cell);
+  }
+
+  return COUNT_CELL.test(own[own.length - 1] ?? '') && composeCells(shape, '', own) !== undefined;
+}
+
 /**
  * The line where the first numbered row starts after a row labelled with a
  * word (`Foundation`, `MR`), or -1. The label row owns at most one cell per
@@ -1053,6 +1083,9 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
       out.push(keptCell(line, cells.at(line) ?? ''));
     }
   };
+  /** Rows read so far, and whether every one of them was composed with a count. */
+  let rowsRead = 0;
+  let everyRowCounted = true;
   /** Composes one row, or keeps it verbatim; true when it was given no count. */
   const emit = (leadAt: number, lead: string, lines: readonly number[], doubtful = false) => {
     const row = doubtful ? undefined : composeCells(shape, lead, lines.map((line) => cells.at(line) ?? ''));
@@ -1061,6 +1094,8 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
     } else {
       out.push({ kind: 'row', lines: [leadAt, ...lines], text: row.text });
     }
+    rowsRead += 1;
+    everyRowCounted &&= row?.counted === true;
 
     return row?.counted !== true;
   };
@@ -1068,6 +1103,7 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
   if (labelRow >= 0) {
     const lines = nonBlank(labelRow + 1, first);
     if (lines.length > width - 1 || labelDoubtful) {
+      everyRowCounted = false;
       verbatim(undefined, [labelRow, ...lines]);
     } else {
       emit(labelRow, cells.at(labelRow) ?? '', lines);
@@ -1119,17 +1155,33 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
           break;
         }
         // Reading A: the first is this row's count. Reading B: the first starts
-        // the next row and the second is that row's count. A is taken only when
-        // the next row it leaves can be placed and B cannot fit: B's row would
-        // run past one row's width before the row after it starts.
-        const nextA = cellsBefore(cells, second + 1, expected + 1, width);
+        // the next row and the second is that row's count. A is taken when the
+        // next row it leaves can be placed and either B cannot fit (B's row
+        // would run past one row's width before the row after it starts) or
+        // the table's own evidence settles it: every earlier row had its count,
+        // and the first falls where this row's count goes — so this row did not
+        // lose its count either (`11` / `(1 SC, DEC) repeat 6 times` / `12` /
+        // `12` / `DEC around` / `6`).
+        const afterSecond = (rowNumberOf(cells.at(second))?.end ?? expected) + 1;
+        const nextA = cellsBefore(cells, second + 1, afterSecond, width);
         const nextB = cellsBefore(cells, index + 1, expected + 1, width);
-        const placeableA = nextA !== undefined && nextA.length > 0 && composeCells(shape, '', nextA) !== undefined;
         const fitsB =
           nextB === undefined
             ? boundaryWithin(cells, index + 1, expected + 1, 2 * width) < 0
             : couldBeRow(shape, nextB);
-        if (!placeableA || fitsB) {
+        const countsSettleIt =
+          rowsRead > 0 &&
+          everyRowCounted &&
+          lines.length === shape.countColumn - 1 &&
+          onlyEmptyBetween(cells, index, second);
+        // Under that evidence the row reading A leaves may also be the table's
+        // last, followed by text: its cells up to its count must compose.
+        const placeableA =
+          nextA === undefined
+            ? countsSettleIt && lastRowComposes(cells, shape, second + 1)
+            : nextA.length > 0 && composeCells(shape, '', nextA) !== undefined;
+        if (!placeableA || (fitsB && !countsSettleIt)) {
+          everyRowCounted = false;
           verbatim({ kind: 'cell', at: start, text: lead }, nonBlank(start + 1, second));
           start = second;
           doubtful = true;
@@ -1146,6 +1198,7 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
         // (re-anchor at the next row) or the end of the table.
         next = boundaryWithin(cells, index, expected, width);
         if (next >= 0) {
+          everyRowCounted = false;
           verbatim({ kind: 'cell', at: start, text: lead }, nonBlank(start + 1, next));
           start = next;
           doubtful = false;

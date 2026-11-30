@@ -115,3 +115,72 @@ describe('item 1: a word-labelled first row is closed by its own cells; its coun
     ).toStrictEqual(['Foundation: Ch 10 (10)', 'Row 1–3: Sc across (9)', 'Row 4: Dec at each end (7)']);
   });
 });
+describe('item 3: a repeated number at the end of a table is the count when every earlier row had one', () => {
+  const BALL = [
+    'Ball', 'Round', 'Instructions', 'Stitch count',
+    '1', '6 SC into MR', '6', '2', 'INC around', '12', '3', '(1 SC, INC) repeat 6 times', '18',
+    '4–10', 'SC around', '18', '11', '(1 SC, DEC) repeat 6 times', '12', '12', 'DEC around', '6',
+  ];
+
+  it('the twelve-round ball composes both of its last rows', () => {
+    expect(stepsOf(lines(...BALL))).toStrictEqual([
+      'Round 1: 6 SC into MR (6)',
+      'Round 2: INC around (12)',
+      'Round 3: (1 SC, INC) repeat 6 times (18)',
+      'Round 4–10: SC around (18)',
+      'Round 11: (1 SC, DEC) repeat 6 times (12)',
+      'Round 12: DEC around (6)',
+    ]);
+  });
+
+  it('with text after the table, the last row stops at its count', () => {
+    expect(stepsOf(lines(...BALL, 'Stuff firmly and close the gap.')).slice(-3)).toStrictEqual([
+      'Round 11: (1 SC, DEC) repeat 6 times (12)',
+      'Round 12: DEC around (6)',
+      'Stuff firmly and close the gap.',
+    ]);
+  });
+
+  it('four columns with an empty note written as a dash between the two numbers', () => {
+    expect(
+      stepsOf(lines(
+        'Ball', 'Round', 'Instructions', 'Stitch count', 'Notes',
+        '10', 'SC around', '18', 'Red yarn', '11', '(1 SC, DEC) repeat 6 times', '12', '—',
+        '12', 'DEC around', '6', '—',
+      )),
+    ).toStrictEqual(['Round 10: SC around (18) — Red yarn', 'Round 11: (1 SC, DEC) repeat 6 times (12)', 'Round 12: DEC around (6)']);
+  });
+
+  it('a count followed by a range that starts at the same number', () => {
+    expect(
+      stepsOf(lines(
+        'Strip', 'Row', 'Instructions', 'Sts', '1', 'Sc across', '11', '2–10', 'Ch 1, sc across', '11',
+        '11–12', 'Ch 1, sc across', '11', '13', 'Ch 1, sc across', '11',
+      )),
+    ).toStrictEqual([
+      'Row 1: Sc across (11)',
+      'Row 2–10: Ch 1, sc across (11)',
+      'Row 11–12: Ch 1, sc across (11)',
+      'Row 13: Ch 1, sc across (11)',
+    ]);
+  });
+
+  it('the same tail after a row that had lost its count keeps both rows as written', () => {
+    const withoutRound3Count = BALL.filter((cell, index) => !(cell === '18' && BALL[index - 1] === '(1 SC, INC) repeat 6 times'));
+
+    expect(stepsOf(lines(...withoutRound3Count))).toStrictEqual([
+      'Round 1: 6 SC into MR (6)',
+      'Round 2: INC around (12)',
+      'Round 3: (1 SC, INC) repeat 6 times',
+      'Round 4–10: SC around (18)',
+      'Round 11', '(1 SC, DEC) repeat 6 times', '12', 'Round 12', 'DEC around', '6',
+    ]);
+  });
+
+  it('a repeated number on the first row has no earlier row to go by, so both rows are kept as written', () => {
+    expect(stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', '1', 'Sc around', '2', '2', 'Dec around', '1'))).toStrictEqual([
+      'Round 1', 'Sc around', '2', 'Round 2', 'Dec around', '1',
+    ]);
+  });
+});
+
