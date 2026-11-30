@@ -1041,7 +1041,7 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   one of four named reasons. Those reasons are the complete list of what may
   vanish:
   1. `citation-link` — a chat app's citation (below), and the 1–3 digit image
-     count that follows one;
+     count on its own line right after an image card's caption line;
   2. `table-header-cell` — a round or abbreviation table's header cells
      (`Round`, `Instructions`, `Stitch count`, `Abbreviation`, `Meaning`, a pipe
      table's header row);
@@ -1050,21 +1050,30 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
      `:` or an emoji alone);
   4. `title-label` — the `Pattern:` / `Title:` label in front of the title.
 
-  The same reasons name the only text cut from a kept line: a citation link at
-  its end, the title label. Bare list numbers (`1.`, `2)`, a flattened `1` +
-  spaces or tab) are list markup (owner decision 3). Everything else is kept.
-  The heuristics below decide only **where** a line goes; a line no rule claims
-  is a step (inside a section) or notes (before any) — never nowhere.
+  The same reasons name the only text cut from a kept line: a citation link (and
+  a source link's bare domain word before it, or a markdown chat citation), the
+  title label. Bare list numbers (`1.`, `2)`, a flattened `1` + spaces or tab)
+  are list markup (owner decision 3). Everything else is kept. The heuristics
+  below decide only **where** a line goes; a line no rule claims is a step
+  (inside a section) or notes (before any). There is no catch-all sweep (fix
+  loop 3 removed an unreachable one): `tests/support/pastedPatternLosslessCheck.ts`
+  fails any paste in which a non-blank line has no disposition, and — reading
+  only the paste and the draft, never the dispositions — any line whose words
+  are not in one field of the draft unless the pasted text itself shows it is a
+  citation, an image count, a header cell, markup or the title label.
 - **Passes, each linear.** (1) citations are cut; (2) tables are segmented into
   composed rows, kept cells and dropped header cells; (3) every line is
   classified once and each unit's next content unit precomputed; (4) one walk
   places every unit; (5) a heading with no step under it is kept and the draft
   assembled. No rule scans ahead without a bound: look-aheads read the
-  precomputed next unit, a table's alternative readings are memoised chains, and
-  `tests/pastedPatternGuarantees.test.ts` times twelve adversarial shapes at a
-  quarter of the cap and at the cap (a quadratic scan grows ~16×; the bound is
-  10×), including the re-verify's blank-run paste (37.6 s at `b75f4f6`, ~20 ms
-  now).
+  precomputed next unit, and a table row looks ahead at most one row's width
+  (or two, to tell a count from the next row's number); an image caption reads
+  at most eight lines either side. `tests/pastedPatternGuarantees.test.ts` times
+  seventeen adversarial shapes at a quarter of the cap and at the cap: each must
+  parse in under a second at the cap (every quadratic found so far took 15–38 s
+  there), and the growth ratio (<10×) is asserted only when the small input
+  takes at least 20 ms, because a ratio of millisecond timings is noise on a
+  shared runner.
 - Markup is stripped (`#` headings, a markdown bold pair `**x**`/`__x__` whose
   content neither starts nor ends with a space, `-`/`*`/`•`/`+` bullets, a `>`
   quote marker); a **single `*` is kept**, because it is crochet's repeat
@@ -1077,23 +1086,40 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   notes; a run of such lines after everything else (the closers) goes to the
   notes; and such a line is never read as a bare or colon heading. Anywhere else
   it is placed like any other line.
-- **The title** is the first content line after any opener sentences, when it
-  reads as one: a heading, or a line of eight words or fewer — never a sentence
-  ending `.`, `!`, `?` or `:`, a list item, a round, a step or front matter. So
-  `Sure! Here's a bee pattern 🐝` / `# Buzzy` gives `Buzzy`, and `Good Luck
-  Clover Keychain` (no punctuation) is a title, not an opener.
+- **The title.** Intro lines are passed over to the notes: an assistant's
+  opener sentence, any line ending `.`, `!`, `?` or `:` or longer than eight
+  words (unless it is a round or starts with a stitch verb, which starts the
+  steps), and an unpunctuated pleasantry (`Sure thing`, `Certainly`, `Here's
+  your bee pattern`) with a `#` or bold heading under it. The first line after
+  them is the title when it reads as one — a heading, or a line of eight words
+  or fewer that is no list item, round, step or front matter — except that after
+  intro prose that is not an opener only a `#` or bold heading is taken (`This
+  bee is quick!` / `Body` gives no title and a `Body` section). So `What a fun
+  project!` / `# Buzzy the Bee` gives `Buzzy the Bee`, and `Good Luck Clover
+  Keychain` (no punctuation, no heading under it) is a title, not an opener.
 - **Every heading starts a section and every line under it is a step (owner
   decision 6)** — `Eyes` / `Two black safety eyes between rounds 8 and 9.` is a
   one-step section — except a **notes heading**: a notes keyword alone
-  (materials, what you'll need, yarn, hook, abbreviations, gauge, size, notes,
-  tips, finished result…), whose lines are notes unless a round comes straight
-  under it; or a short heading led or ended by one (`Yarn tail`, `Crochet
-  abbreviations`), whose lines are notes unless any step comes straight under it
-  (`Size small` over its rounds, `Yarn tail` over `Cut the yarn…` are parts). A
-  part name such as `Tips of the ears (make 2)` is never a notes heading. A
-  notes block ends at a heading, at a labelled round (**always** a step), or at
-  an unbulleted stitch-verb line after a blank (`Materials:` … blank … `Ch 31.`);
-  a short plain line inside it stays notes unless a step follows it.
+  (materials, what you'll need, yarn, hook, abbreviations, gauge, tension, size,
+  notes, tips, skill level, finished size, finished result, variations, care
+  instructions, final thoughts, summary, customization ideas, troubleshooting,
+  optional additions, overview, time, before you start, stitch key…) or a
+  heading holding an abbreviations keyword anywhere (`Abbreviations (US
+  terms)`, `Stitches & Abbreviations`), whose lines are notes unless a round
+  comes straight under it; or a short heading led or ended by a keyword (`Yarn
+  tail`), whose lines are notes unless any step comes straight under it (`Size
+  small` over its rounds, `Yarn tail` over `Cut the yarn…` are parts). A part
+  name such as `Tips of the ears (make 2)` is never a notes heading.
+- **A notes block claims only the block under its heading** (fix loop 3): its
+  list items and prose paragraphs (the owner's closing `My tip: …` paragraph
+  after a blank line stays with `Finished result`). It ends at the next
+  heading-shaped line — which starts a section whatever its first line says
+  (`Materials` / bullets / `Instructions` / `1. 6 sc in magic ring (6)`, or
+  `Body` / `Foundation: ch 21.`) — or at a change of block: a labelled round
+  (**always** a step), a numbered list after lines that were not one (or one
+  restarting at `1` after a blank), or an unbulleted stitch-verb line after a
+  blank. A numbered list straight under the heading (`Materials` / `1. Yarn`)
+  is the block's own list.
 - **A heading with nothing under it is never dropped** (the build's call): before
   the first step it is notes (`Beginner friendly`); after one it is a step at
   the end of the section before, where it was read (`Part 2: Spots` over
@@ -1114,28 +1140,41 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   `no-steps`); a numbered list, a labelled round or a stitch-verb line starts the
   steps. A round label may carry a count before its colon (`Rnd 1 (6 sts):`).
 - **Tables.** A markdown table (`| Round | … |`, a `|---|` rule) or a
-  **flattened** one (one cell per line) whose first header cell is
-  `Round`/`Rnd`/`Row`/`Step`… and whose further header cells come from a closed
-  vocabulary (instructions, what to do, stitch count, sts, notes…) composes a row
-  as `<header> <n>: <instruction> (<count>)`, further columns after ` — `, a `—`
-  cell left out, a range in the first column one step (decision 1). Lines between
-  the header and the first numbered row (`Start` / `Magic ring`) are steps.
-  Flattened rows are composed by **strict chunking only**: a row is the header's
-  width of cells, the first the next round in sequence, every cell present and
-  fitting its column (a count column holds a count; no other column holds a
-  number). When one of a row's cells could instead be the next round's number
-  (round 5's count `6`), the row is composed only if, as written, the rows run on
-  to the end of the text, or explain the table where the rival reading meets a
-  number it cannot place, or run on longer; where both readings explain every
-  cell and the rival's row reads as an instruction (round 3 `Stuff firmly` /
-  `4` / `Dec around and fasten off`), nothing is composed. The **last row** is
-  composed through its count column only: a notes cell after it could be the
-  next line, so it is read as a line of its own. A row that fails is
-  **irregular**: its round becomes the step `Round n`, and the rest of the table
-  — while a number is within a row's width ahead, blank lines included — is
-  kept **cell by cell, verbatim**; nothing after an irregular row is composed, so
-  no count can land on another round. A gap or repeat in the numbering ends the
-  table. A pipe-table row that does not fit keeps every cell, joined by ` | `.
+  **flattened** one (one cell per line) whose first header cell is a round/row
+  word (`Round`, `Rnd`, `Rnd.`, `Row`, `Row(s)`, `Rows`, `Rounds`, `Step`, `#`,
+  `Round number`, `Row number`) and whose further header cells come from a closed
+  vocabulary composes a row as `<Header word> <n>: <instruction> (<count>) —
+  <note>` (a range in the first column kept as written, decision 1). The header
+  gives the column count and, by its words (`Stitch count`, `Stitches`, `Sts`,
+  `Total`, `Total stitches`, `Number of stitches`…), which column is the count;
+  no stitch-verb vocabulary is consulted. Flattened rows are **read by their row
+  numbers**: a row starts at a bare line equal to the next expected number (or a
+  range starting at it), and the non-blank lines up to the next row's number are
+  its cells, at most one per column; blank lines are skipped, never cells and
+  never the table's end. A cell is a **count** only if it starts with a digit and
+  reads as a count (`6`, `12 (+6)`, `6 sc`, `60 sts`), and only in the count
+  column's place in a full row, or, in a row with a cell missing, as the only
+  digit-led cell after the instruction; a row whose cells cannot be placed that
+  way keeps its number (`Round n`) and each cell as separate steps, and the walk
+  re-anchors at the next row's number. A first row labelled with a word
+  (`Foundation`, `MR`, `Start`) is composed under its label (`Foundation: Ch 21
+  (21)`) once the next number confirms the sequence. The table ends when a row
+  is complete or cannot grow and the next row's number does not follow; the
+  **last row** takes cells only up to its count, so a line after the table is
+  read as a line. **What is guaranteed:** a composed step only ever holds cells
+  that lie between its own row's number and the next row's number. Where a
+  number could be either (the `4` that is round 3's count or round 4's number),
+  one rule resolves it — a bare `4` with another `4` within the row's room is the
+  count, when the row after the second can be placed and the other reading does
+  not fit — and otherwise both rows are kept verbatim; and the last row after a
+  row with no count keeps its number as written (`3 / Stuff firmly / 4 / Dec
+  around` gives `Round 3: Stuff firmly`, `4`, `Dec around`), because `4` may be
+  round 3's count. Known limit: a last row whose instruction cell is empty reads
+  the line after the table as its instruction. A gap or repeat in the numbering
+  ends the table. A list item or heading line is never a table cell. In a pipe
+  table cells are explicit (an empty cell is empty) and a row that does not fit
+  keeps every cell, joined by ` | `; a header row over its own `|---|` rule
+  starts a new table.
   An `Abbreviation` / `Meaning` table goes to the notes as `MR — Magic ring`
   lines and has a **hard end**: the first key not written like an abbreviation
   (all capitals, all lower case, or a common one such as `Ch`), a list item or
@@ -1149,17 +1188,21 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   only when it carries one of those signals (a citation line, a flattened table,
   an indented `•` or spaced/tabbed list number); then a short bare line is a
   heading without a blank before it. A markdown paste keeps the blank-line rule.
-- **Citations, the exact rule.** A citation is `<label> (<url>)` at the end of a
-  line, the url holding no space, its host exactly `images.openai.com` or the url
-  carrying `utm_source=chatgpt.com`. The label is read with list markup and bold
-  stripped, and a trailing label word naming the link's own host goes with the
-  link. The **whole line** is dropped when what is left of the label is empty, a
-  bare domain (`ballwool.com`), an image card's title, or a source link's page
-  title (a ` | ` / ` - ` separator) — and is not a round, a stitch-verb line or
-  a sentence. Otherwise **only the link is cut**: `Sew the ears on as shown here
-  (…utm_source=chatgpt.com)` keeps `Sew the ears on as shown here`, and
-  `    1    Rnd 1: 6 sc in MR (6) example.com (…)` keeps `Rnd 1: 6 sc in MR
-  (6)`. A link to any other site is kept as written.
+- **Citations, the exact rule** (fix loop 3). A citation is `<label> (<url>)` at
+  the end of a line, the url holding no space, its host exactly
+  `images.openai.com` or the url carrying `utm_source=chatgpt.com`. For a
+  **source link** only the link is cut, with a bare domain word right before it
+  (`ballwool.com`); the line is dropped only when nothing but markup is left. So
+  `    •    Cotton DK yarn – about 20 g lovecrafts.com (…)` keeps `Cotton DK
+  yarn – about 20 g`, and `Part 2 - Wings ravelry.com (…)` is the heading `Part
+  2 - Wings`: dashes, pipes and separators in the kept text decide nothing. An
+  **image card's** line is dropped whole only when it is nothing but `<caption>
+  (<image url>)`: no list marker, no round label, no stitch verb or sentence, and
+  not between two list items; otherwise only the link is cut. Markdown chat
+  citations (`([site](https://…utm_source=chatgpt.com))`) are cut from the text
+  they end. The image count (`10`) is dropped only on its own line right after a
+  dropped caption line and before a blank line or the end. A link to any other
+  site is kept as written.
 - **Owner decisions:** (1) a range line such as `R4–6: sc around (18)` is one step
   kept as written; (2) front matter — and the intro prose before the first step
   or part — becomes the pattern's **notes**, markdown stripped, editable in the
