@@ -905,6 +905,76 @@ function cellsBefore(cells: Cells, from: number, expected: number, width: number
 }
 
 /**
+ * The line where the first numbered row starts after a row labelled with a
+ * word (`Foundation`, `MR`), or -1. The label row owns at most one cell per
+ * column, so the first numbered row starts within the next `width` lines; of the
+ * row numbers there, the one taken is, in order:
+ *
+ * 1. the lowest one, other than the label row's count, that the next row's
+ *    number confirms (it follows within one row's width);
+ * 2. else a line reading 1 (or a range from 1), other than the count — the
+ *    table's usual first row number;
+ * 3. else the count itself, when it reads 1 or the next number confirms it:
+ *    the label row then had no count (`Foundation` / `Ch 21` / `1` /
+ *    `Sc across` / `20` / `2`);
+ * 4. else the lowest one other than the count.
+ *
+ * The label row's count is its first count-shaped cell (by shape, not by
+ * position: a missing instruction moves it up a line). So it is read as a row
+ * number only when no other line in the label row's span reads 1 or is
+ * confirmed by the next row's number.
+ */
+function firstNumberedRow(
+  cells: Cells,
+  shape: TableShape,
+  labelRow: number,
+): { readonly first: number; readonly doubtful: boolean } {
+  const { width, countColumn } = shape;
+  let confirmed = -1;
+  let one = -1;
+  /** The label row's count, when it reads 1 or is confirmed by the next number. */
+  let countAsRow = -1;
+  let lowest = -1;
+  let countSeen = false;
+  const lower = (current: number, candidate: number) =>
+    current < 0 || (rowNumberOf(cells.at(candidate))?.start ?? 0) < (rowNumberOf(cells.at(current))?.start ?? 0)
+      ? candidate
+      : current;
+  let index = labelRow + 1;
+  for (let seen = 0; seen < width; seen += 1) {
+    index = nonBlankFrom(cells, index);
+    const cell = cells.at(index);
+    if (cell === null || isTableLabelWord(cell)) {
+      break;
+    }
+    const number = rowNumberOf(cell);
+    if (number !== undefined) {
+      const ownCount: boolean = countColumn >= 0 && !countSeen && COUNT_CELL.test(cell);
+      const confirms = boundaryWithin(cells, index + 1, number.end + 1, width) >= 0;
+      countSeen ||= ownCount;
+      if (ownCount) {
+        countAsRow = number.start === 1 || confirms ? index : -1;
+      } else {
+        one = number.start === 1 && one < 0 ? index : one;
+        lowest = lower(lowest, index);
+        confirmed = confirms ? lower(confirmed, index) : confirmed;
+      }
+    }
+    index += 1;
+  }
+
+  const first = [confirmed, one, countAsRow, lowest].find((found) => found >= 0) ?? -1;
+  // `MR` / `Make a magic ring` / `1` / `Leave a tail` / `2`: when the row taken
+  // is numbered as the count or one more, the count could as well be the first
+  // row's number (the label row having no count), and then every row after it
+  // would be read one row out of step. Neither reading is certain.
+  const count = countAsRow >= 0 && first !== countAsRow ? rowNumberOf(cells.at(countAsRow)) : undefined;
+  const taken = rowNumberOf(cells.at(first))?.start;
+
+  return { first, doubtful: count !== undefined && (taken === count.start || taken === count.end + 1) };
+}
+
+/**
  * A flattened round table: a label header cell (`Round`, `Rnd.`, `Row(s)`,
  * `#`), one to five more header cells from a closed vocabulary, then rows.
  *
@@ -949,20 +1019,10 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
   let first = nonBlankFrom(cells, index);
   /** A first row with a word for its number (`Foundation`, `MR`, `Start`): its line. */
   let labelRow = -1;
+  let labelDoubtful = false;
   if (rowNumberOf(cells.at(first)) === undefined) {
-    // The first row's number is the first number the sequence confirms: the
-    // next row's number follows it within one row's width.
     labelRow = first;
-    let candidate = labelRow + 1;
-    first = -1;
-    for (let seen = 0; seen < width && first < 0; seen += 1) {
-      candidate = nonBlankFrom(cells, candidate);
-      const number = rowNumberOf(cells.at(candidate));
-      if (number !== undefined && boundaryWithin(cells, candidate + 1, number.end + 1, width) >= 0) {
-        first = candidate;
-      }
-      candidate += 1;
-    }
+    ({ first, doubtful: labelDoubtful } = firstNumberedRow(cells, shape, labelRow));
     if (first < 0) {
       return undefined;
     }
@@ -1007,7 +1067,7 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
 
   if (labelRow >= 0) {
     const lines = nonBlank(labelRow + 1, first);
-    if (lines.length > width - 1) {
+    if (lines.length > width - 1 || labelDoubtful) {
       verbatim(undefined, [labelRow, ...lines]);
     } else {
       emit(labelRow, cells.at(labelRow) ?? '', lines);
@@ -1020,8 +1080,11 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
   /** This row's number could be the row before's count: none of it is composed. */
   let doubtful = false;
   for (;;) {
+    // A doubtful label row leaves every row's place in doubt: the whole table
+    // is kept as written, cell by cell, its numbers as pasted.
+    doubtful ||= labelDoubtful;
     const number = rowNumberOf(cells.at(start)) ?? { start: 0, end: 0, labelled: false, bare: true };
-    const lead = rowLabel(shape, cells.at(start) ?? '', number);
+    const lead = labelDoubtful ? (cells.at(start) ?? '') : rowLabel(shape, cells.at(start) ?? '', number);
     const expected = number.end + 1;
     const lines: number[] = [];
     let index = start + 1;

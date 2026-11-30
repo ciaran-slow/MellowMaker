@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { explainPastedPattern, parsePastedPattern } from '@/domain/patterns/pastedPattern';
 
 import * as planSamples from './support/pastedPatternFixtures';
-import { generatePaste, generateTable, seeded, type GeneratedTable } from './support/pastedPatternGenerators';
+import { generatePaste, generateTable, seeded, type GeneratedRow, type GeneratedTable } from './support/pastedPatternGenerators';
 import { losslessViolations } from './support/pastedPatternLosslessCheck';
 import * as verifyPastes from './support/pastedPatternVerifyPastes';
 
@@ -156,12 +156,21 @@ function stepsOf(raw: string): string[] {
  */
 function misattributions(table: GeneratedTable, steps: readonly string[]): string[] {
   const problems: string[] = [];
+  const word = table.labelRow?.number;
   for (const step of steps) {
-    const match = new RegExp(`^${table.label} (\\d+): (.*)$`).exec(step);
+    // A row's number, composed or kept as written, is one of the table's own
+    // (fix loop 4: a labelled first row's count was shown as a row number).
+    const lead = new RegExp(`^${table.label} (\\S+?)(?::|$)`).exec(step);
+    if (lead !== null && !table.rows.some((candidate) => candidate.number === lead[1])) {
+      problems.push(`a row numbered ${lead[1] ?? ''} that the table does not have: ${step}`);
+    }
+    const match =
+      new RegExp(`^${table.label} (\\S+): (.*)$`).exec(step) ??
+      (word === undefined ? null : new RegExp(`^(${word}): (.*)$`).exec(step));
     if (match === null) {
       continue;
     }
-    const row = table.rows.find((candidate) => candidate.round === Number(match[1]));
+    const row = match[1] === word ? table.labelRow : table.rows.find((candidate) => candidate.number === match[1]);
     const own = [row?.instruction, row?.count, row?.note];
     const [first = '', ...notes] = (match[2] ?? '').split(' — ');
     const counted = /^(.*) \(([^()]*)\)$/.exec(first);
@@ -186,13 +195,25 @@ describe('guarantee 2: a composed row only ever holds its own cells', () => {
     let checked = 0;
     for (let run = 0; run < 10_000 && failures.length < 3; run += 1) {
       const table = generateTable(random, 0);
-      if (table.rows.some((row) => row.count === String(row.round + 1)) || checked >= 1_000) {
+      // The number after a row: one past its last round (`4–6` is followed by 7).
+      const after = (row: GeneratedRow) => Number(/(\d+)$/.exec(row.number)?.[1] ?? row.round) + 1;
+      if (table.rows.some((row) => row.count === String(after(row))) || checked >= 1_000) {
         continue;
       }
       checked += 1;
       const steps = stepsOf(table.raw);
+      // Fix loop 4: a word-labelled first row is composed from its own cells.
+      const labelRow = table.labelRow;
+      if (labelRow !== undefined) {
+        let expected = `${labelRow.number}: ${labelRow.instruction ?? ''}`;
+        expected += labelRow.count === undefined ? '' : ` (${labelRow.count})`;
+        expected += labelRow.note === undefined ? '' : ` — ${labelRow.note}`;
+        if (!steps.includes(expected)) {
+          failures.push(`${JSON.stringify(table.raw)}: no step ${JSON.stringify(expected)} in ${JSON.stringify(steps)}`);
+        }
+      }
       table.rows.forEach((row, index) => {
-        let expected = `${table.label} ${row.round}: ${row.instruction ?? ''}`;
+        let expected = `${table.label} ${row.number}: ${row.instruction ?? ''}`;
         if (row.count !== undefined) {
           expected += ` (${row.count})`;
         }

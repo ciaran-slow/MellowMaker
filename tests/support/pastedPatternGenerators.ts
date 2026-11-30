@@ -142,7 +142,10 @@ const TABLE_HEADERS: readonly (readonly string[])[] = [
 ];
 
 export interface GeneratedRow {
+  /** The row's first round. */
   readonly round: number;
+  /** The row's number cell as pasted: `4`, a range `4–6`, or a word (`Foundation`). */
+  readonly number: string;
   readonly instruction: string | undefined;
   readonly count: string | undefined;
   readonly note: string | undefined;
@@ -152,46 +155,70 @@ export interface GeneratedTable {
   readonly raw: string;
   /** The word a composed row is labelled with (`Row` for a `Row(s)` header). */
   readonly label: string;
+  /** A first row labelled with a word (fix loop 4), when the table has one. */
+  readonly labelRow: GeneratedRow | undefined;
   readonly rows: readonly GeneratedRow[];
 }
+
+const ROW_WORDS = ['Foundation', 'MR', 'Start', 'Setup'];
 
 /**
  * A flattened round table whose counts collide with round numbers on purpose
  * (a count equal to its round, or to the NEXT round), with `deletions` cells
  * (an instruction, a count or a note — never a round number) left out at
  * random, as a clipboard that writes nothing for an empty cell would.
+ *
+ * Fix loop 4: a quarter of tables have range rows (`4–6`), and one in eight
+ * opens with a row labelled with a word (`Foundation`, `MR`) whose count, too,
+ * collides with the first round's number or the one after it.
  */
 export function generateTable(random: Random, deletions: number): GeneratedTable {
   const header = random.pick(TABLE_HEADERS);
   const width = header.length;
   const start = 1 + random.int(12);
   const total = 2 + random.int(9);
+  const ranges = random.next() < 0.25;
+  const labelled = random.next() < 0.125;
   const cells: (string | undefined)[][] = [];
-  for (let index = 0; index < total; index += 1) {
-    const round = start + index;
+  const numbers: { round: number; number: string }[] = [];
+  const rowCells = (index: number, count: number, instruction: string) => [
+    `${instruction} ${index + 1}`,
+    ...(width >= 3 ? [String(count)] : []),
+    ...(width >= 4 ? [`${random.pick(TABLE_NOTES)} ${index + 1}`] : []),
+  ];
+  if (labelled) {
+    const kind = random.int(4);
+    const count = kind === 0 ? start : kind === 1 ? start + 1 : kind === 2 ? 6 : 10 + random.int(20);
+    numbers.push({ round: 0, number: random.pick(ROW_WORDS) });
+    cells.push(rowCells(0, count, random.pick(['Ch', 'Make a magic ring and work', 'Chain'])));
+  }
+  for (let index = 0, round = start; index < total; index += 1) {
+    const span = ranges && index > 0 && random.next() < 0.4 ? 1 + random.int(3) : 0;
+    const end = round + span;
     const kind = random.int(5);
-    const count = kind <= 1 ? round + 1 : kind === 2 ? round : kind === 3 ? 6 * (index + 1) : 12;
-    cells.push([
-      `${random.pick(TABLE_INSTRUCTIONS)} ${index + 1}`,
-      ...(width >= 3 ? [String(count)] : []),
-      ...(width >= 4 ? [`${random.pick(TABLE_NOTES)} ${index + 1}`] : []),
-    ]);
+    const count = kind <= 1 ? end + 1 : kind === 2 ? round : kind === 3 ? 6 * (index + 1) : 12;
+    numbers.push({ round, number: span === 0 ? String(round) : `${round}–${end}` });
+    cells.push(rowCells(cells.length, count, random.pick(TABLE_INSTRUCTIONS)));
+    round = end + 1;
   }
   for (let left = deletions; left > 0; left -= 1) {
-    const at = random.int(total);
+    const at = random.int(cells.length);
     const row = cells[at] ?? [];
     // Not the LAST row's instruction: a last row with no instruction is, line
     // for line, a table whose next line is ordinary text, and that line is read
     // as the instruction (a known limit, documented in architecture §9.4).
-    row[at === total - 1 ? 1 + random.int(row.length - 1) : random.int(row.length)] = undefined;
+    row[at === cells.length - 1 ? 1 + random.int(row.length - 1) : random.int(row.length)] = undefined;
   }
 
   const lines = ['Probe', ...header];
-  const rows: GeneratedRow[] = cells.map((row, index) => {
-    lines.push(String(start + index), ...row.filter((cell): cell is string => cell !== undefined));
+  const all: GeneratedRow[] = cells.map((row, index) => {
+    const { round, number } = numbers[index] ?? { round: 0, number: '' };
+    lines.push(number, ...row.filter((cell): cell is string => cell !== undefined));
 
-    return { round: start + index, instruction: row[0], count: width >= 3 ? row[1] : undefined, note: width >= 4 ? row[2] : undefined };
+    return { round, number, instruction: row[0], count: width >= 3 ? row[1] : undefined, note: width >= 4 ? row[2] : undefined };
   });
+  const labelRow = labelled ? all[0] : undefined;
+  const rows = labelled ? all.slice(1) : all;
   const tail = random.int(3);
   if (tail === 1) {
     lines.push('Fasten off and weave in the ends.');
@@ -199,5 +226,5 @@ export function generateTable(random: Random, deletions: number): GeneratedTable
     lines.push('Ears (make 2)', 'Ch 5, sc back along the chain.');
   }
 
-  return { raw: `${lines.join('\n')}\n`, label: header[0] === 'Row(s)' ? 'Row' : header[0] ?? 'Round', rows };
+  return { raw: `${lines.join('\n')}\n`, label: header[0] === 'Row(s)' ? 'Row' : header[0] ?? 'Round', labelRow, rows };
 }
