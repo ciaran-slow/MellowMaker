@@ -295,3 +295,68 @@ describe('blocker 2: a notes block ends at the next heading or at a change of bl
     });
   });
 });
+
+describe('blocker 3: a source link never takes real text with it', () => {
+  it('keeps a materials bullet with `–`/`—`, a numbered step with ` - ` and a `Part 2 - Wings` heading; cuts the link and its domain word (A42)', () => {
+    const raw = [
+      'Bee Keyring',
+      "What you'll need",
+      `${B}Cotton DK yarn – about 20 g lovecrafts.com (https://www.lovecrafts.com/x?utm_source=chatgpt.com)`,
+      `${B}2.5 mm hook — steel or aluminium (https://example.com/h?utm_source=chatgpt.com)`,
+      'Body',
+      item(1, 'Rnd 1: 6 sc in MR (6)'),
+      item(2, 'Eyes - two French knots between rounds 3 and 4 (https://example.com/e?utm_source=chatgpt.com)'),
+      item(3, 'Rnd 3 - sc around (https://example.com/sc?utm_source=chatgpt.com)'),
+      'Part 2 - Wings ravelry.com (https://www.ravelry.com/w?utm_source=chatgpt.com)',
+      item(1, 'Ch 5, sc back along the chain.'),
+    ].join('\n');
+    expect(draftOf(raw)).toStrictEqual({
+      title: 'Bee Keyring',
+      notes: "What you'll need\n- Cotton DK yarn – about 20 g\n- 2.5 mm hook — steel or aluminium",
+      sections: [
+        { name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)', 'Eyes - two French knots between rounds 3 and 4', 'Rnd 3 - sc around'] },
+        { name: 'Part 2 - Wings', steps: ['Ch 5, sc back along the chain.'] },
+      ],
+    });
+  });
+
+  it('strips a markdown chat citation from the text it ends', () => {
+    expect(
+      stepsOf(
+        '# Bee\n\n## Body\nRnd 1: 6 sc in MR (6) ([lovecrafts.com](https://www.lovecrafts.com/x?utm_source=chatgpt.com))\nWings - make 2 ([ravelry.com](https://www.ravelry.com/w?utm_source=chatgpt.com))',
+      ),
+    ).toStrictEqual(['Rnd 1: 6 sc in MR (6)', 'Wings - make 2']);
+  });
+
+  it('drops an image card’s caption line whole only when it is nothing but a caption', () => {
+    const image = '(https://images.openai.com/static-rsc-4/abc?purpose=inline)';
+    expect(
+      draftOf(
+        [
+          'Ball',
+          `Crochet ball - free pattern | Site ${image}`,
+          'Body',
+          item(1, `Rnd 1: 6 sc in MR (6) ${image}`),
+          item(2, `Stuff firmly ${image}`),
+          `${B}Hook: 4 mm ${image}`,
+          `${B}Yarn: cotton`,
+        ].join('\n'),
+      ),
+    ).toStrictEqual({
+      title: 'Ball',
+      sections: [{ name: 'Body', steps: ['Rnd 1: 6 sc in MR (6)', 'Stuff firmly', 'Hook: 4 mm', 'Yarn: cotton'] }],
+    });
+  });
+
+  it('V05: drops one 1–3 digit image count, only right after a dropped caption and before a blank line', () => {
+    const caption = 'Ball photo (https://images.openai.com/a?purpose=inline)';
+    // The count, then a second bare number: only the first is the count.
+    expect(draftOf(['Ball', caption, '', '10', '', '12', '', 'Rnd 1: 6 sc in MR (6)'].join('\n')).notes).toBe('12');
+    // A number with text right under it is not an image count.
+    expect(draftOf(['Ball', caption, '10', 'Rnd 1: 6 sc in MR (6)'].join('\n')).notes).toBe('10');
+    // After a source link (no image card) a number is kept.
+    expect(
+      draftOf(['Ball', 'site.com (https://site.com/a?utm_source=chatgpt.com)', '', '10', '', 'Rnd 1: 6 sc in MR (6)'].join('\n')).notes,
+    ).toBe('10');
+  });
+});

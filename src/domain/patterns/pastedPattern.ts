@@ -257,8 +257,6 @@ const MAX_TABLE_COLUMNS = 6;
 const CITATION_IMAGE_HOST = 'images.openai.com';
 const CITATION_SOURCE_MARKER = 'utm_source=chatgpt.com';
 const BARE_DOMAIN = /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
-/** A page title's separators: `Pattern | Site`, `Pokeball - Free pattern`. */
-const TITLE_SEPARATOR = / [|\-–—] /;
 
 /* ------------------------------------------------------------------------ */
 /* Text helpers.                                                            */
@@ -575,67 +573,77 @@ function notesLine(line: ClassifiedLine): string {
 interface CitationCut {
   /** The whole line is a citation and is dropped. */
   readonly whole: boolean;
+  /** An image card's caption line (its image count may follow it). */
+  readonly image: boolean;
   /** The line with the citation cut off (unused when `whole`). */
   readonly kept: string;
   /** The text cut off. */
   readonly removed: string;
 }
 
-/** Real text, as opposed to a page title: a round, a stitch verb, or a sentence. */
-function readsAsInstruction(label: ClassifiedLine): boolean {
-  return isStepLike(label) || /[.!?](?:\s|$)/.test(label.bare);
+/** A markdown chat citation: `([site](https://…utm_source=chatgpt.com))`. */
+const MARKDOWN_CITATION = / ?\(\[[^\]\n]{0,200}\]\(https?:\/\/[^\s()]*utm_source=chatgpt\.com[^\s()]*\)\)/g;
+
+/**
+ * A chat app's citation at the end of a line, `<label> (<url>)`, where the url
+ * (no space in it) is on the app's image host or carries its source marker;
+ * and its markdown form anywhere in a line. Only the link is ever cut — with,
+ * for a source link, a bare domain word right before it (`ballwool.com`) — and
+ * the line is dropped only when nothing but markup is left. An image card's
+ * caption line is dropped whole by `isImageCaption`, in context. Dashes, pipes
+ * and separators in the kept text never change the outcome.
+ */
+function citationOf(line: string): CitationCut | undefined {
+  let trimmed = line.trimEnd();
+  const markdown = trimmed.match(MARKDOWN_CITATION);
+  const cutMarkdown = markdown === null ? [] : markdown.map((part) => part.trim());
+  trimmed = trimmed.replace(MARKDOWN_CITATION, '');
+
+  const spaced = trimmed.endsWith(')') ? trimmed.lastIndexOf(' (http') : -1;
+  const open =
+    spaced >= 0 ? spaced + 1 : trimmed.endsWith(')') && trimmed.trimStart().startsWith('(http') ? trimmed.indexOf('(http') : -1;
+  const url = open < 0 ? '' : trimmed.slice(open + 1, -1);
+  const host = url.replace(/^https?:\/\//i, '').split(/[/?#]/)[0]?.toLowerCase() ?? '';
+  const image = host === CITATION_IMAGE_HOST;
+  const link = open >= 0 && !/\s/.test(url) && (image || url.includes(CITATION_SOURCE_MARKER));
+  if (!link && cutMarkdown.length === 0) {
+    return undefined;
+  }
+
+  let kept = link ? trimmed.slice(0, open).trimEnd() : trimmed;
+  const removed = link ? [trimmed.slice(open)] : [];
+  if (link && !image) {
+    const word = /(?:^|\s)(\S+)$/.exec(kept)?.[1] ?? '';
+    if (BARE_DOMAIN.test(word) && /\.[a-z][a-z0-9-]*$/i.test(word)) {
+      removed.unshift(word);
+      kept = kept.slice(0, kept.length - word.length).trimEnd();
+    }
+  }
+
+  return {
+    whole: classify(kept, false).blank,
+    image: link && image,
+    kept,
+    removed: [...removed, ...cutMarkdown].join(' '),
+  };
 }
 
 /**
- * A chat app's citation at the end of a line: `<label> (<url>)` where the url,
- * with no space in it, is on the app's image host or carries its source marker.
- * The label is read with list markup and bold stripped (`    1    Rnd 1: …`,
- * `**Rnd 4:** …`). A label word naming the link's own host goes with the link.
- *
- * - The **whole line** is dropped when what is left of the label is empty, a
- *   bare domain (`ballwool.com`), an image card's title, or a source link's page
- *   title (`Pattern | Site`) — and is not a round, a stitch-verb line or a
- *   sentence.
- * - Otherwise only the link is cut and the text is kept: `Sew the ears on as
- *   shown here (…utm_source=chatgpt.com)` keeps `Sew the ears on as shown here`.
+ * An image card's caption line, dropped whole: nothing but `<caption> (<image
+ * url>)`, with no list marker, no round label, no stitch verb or sentence, and
+ * not between two list items.
  */
-function citationOf(line: string): CitationCut | undefined {
-  const trimmed = line.trimEnd();
-  if (!trimmed.endsWith(')')) {
-    return undefined;
-  }
+function isImageCaption(cut: CitationCut, previous: string | undefined, next: string | undefined): boolean {
+  const label = classify(cut.kept, false);
+  const listItem = (raw: string | undefined) => raw !== undefined && classify(raw, false).list !== 'none';
 
-  const spaced = trimmed.lastIndexOf(' (http');
-  const open = spaced >= 0 ? spaced + 1 : trimmed.trimStart().startsWith('(http') ? trimmed.indexOf('(http') : -1;
-  if (open < 0) {
-    return undefined;
-  }
-
-  const url = trimmed.slice(open + 1, -1);
-  if (/\s/.test(url)) {
-    return undefined;
-  }
-
-  const host = url.replace(/^https?:\/\//i, '').split(/[/?#]/)[0]?.toLowerCase() ?? '';
-  const image = host === CITATION_IMAGE_HOST;
-  if (!image && !url.includes(CITATION_SOURCE_MARKER)) {
-    return undefined;
-  }
-
-  let kept = trimmed.slice(0, open).trimEnd();
-  let removed = trimmed.slice(open);
-  const hostName = host.replace(/^www\./, '');
-  if (kept.toLowerCase().endsWith(hostName) && /(?:^|\s)$/.test(kept.slice(0, kept.length - hostName.length))) {
-    removed = `${kept.slice(kept.length - hostName.length)} ${removed}`;
-    kept = kept.slice(0, kept.length - hostName.length).trimEnd();
-  }
-
-  const label = classify(kept, false);
-  const pageTitle = image || TITLE_SEPARATOR.test(label.bare);
-  const whole =
-    label.blank || BARE_DOMAIN.test(label.bare) || (pageTitle && !readsAsInstruction(label));
-
-  return { whole, kept, removed: removed.trim() };
+  return (
+    cut.image &&
+    label.list === 'none' &&
+    !isStepLike(label) &&
+    !/[.!?](?:\s|$)/.test(label.bare) &&
+    !(listItem(previous) && listItem(next))
+  );
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1231,7 +1239,8 @@ function scanMarkdownTable(cells: Cells, at: number, out: Unit[]): number | unde
     { kind: 'drop', at: at + 1, reason: 'markup-only' },
   );
   let index = at + 2;
-  for (let cell = cells.at(index); isPipeRow(cell); cell = cells.at(index)) {
+  // A header row over its own rule starts the next table.
+  for (let cell = cells.at(index); isPipeRow(cell) && !isPipeSeparator(cells.at(index + 1)); cell = cells.at(index)) {
     const row = pipeCells(cell);
     if (glossary) {
       out.push({ kind: 'glossary', lines: [index], text: row.filter((part) => part !== '').join(' — ') });
@@ -1276,16 +1285,22 @@ function segment(lines: readonly string[], cuts: readonly (CitationCut | undefin
     at: (index) => (index < 0 || index >= trimmed.length ? null : (trimmed[index] ?? null)),
     count: lines.length,
   };
+  // A flattened table's cells are never list items or headings: such a line ends a table.
+  const tableCells: Cells = {
+    at: (index) => (isMarkedLine(lines[index] ?? '') ? null : cells.at(index)),
+    count: lines.length,
+  };
   const units: Unit[] = [];
   let flattened = false;
-  let afterCitation = false;
+  /** The last non-blank line was a dropped image caption. */
+  let afterCaption = false;
   let index = 0;
   while (index < lines.length) {
     const cell = cells.at(index);
 
     if (cell === null) {
       flattened = true;
-      afterCitation = true;
+      afterCaption = cuts[index]?.image === true;
       units.push({ kind: 'drop', at: index, reason: 'citation-link' });
       index += 1;
       continue;
@@ -1295,14 +1310,14 @@ function segment(lines: readonly string[], cuts: readonly (CitationCut | undefin
       index += 1;
       continue;
     }
-    if (afterCitation && /^\d{1,3}$/.test(cell)) {
-      // The image count a chat app prints after its citation thumbnails.
-      afterCitation = false;
+    if (afterCaption && /^\d{1,3}$/.test(cell) && (lines[index + 1] ?? '').trim() === '') {
+      // The image count a chat app prints after its image cards, on a line of its own.
+      afterCaption = false;
       units.push({ kind: 'drop', at: index, reason: 'citation-link' });
       index += 1;
       continue;
     }
-    afterCitation = false;
+    afterCaption = false;
 
     const markdownTable = scanMarkdownTable(cells, index, units);
     if (markdownTable !== undefined) {
@@ -1310,7 +1325,7 @@ function segment(lines: readonly string[], cuts: readonly (CitationCut | undefin
       continue;
     }
 
-    const table = scanFlattenedRoundTable(cells, index, units) ?? scanFlattenedGlossary(cells, lines, index, units);
+    const table = scanFlattenedRoundTable(tableCells, index, units) ?? scanFlattenedGlossary(cells, lines, index, units);
     if (table !== undefined) {
       flattened = true;
       index = table;
@@ -1367,7 +1382,23 @@ export function explainPastedPattern(raw: string): PastedPatternExplanation {
   }
 
   const lines = raw.replace(/\r\n?/g, '\n').replace(WIDE_SPACES, ' ').split('\n');
-  const cuts = lines.map(citationOf);
+  // An image card's caption line is judged in context: never between two list items.
+  const found = lines.map(citationOf);
+  const neighbour = (from: number, step: number) => {
+    for (let at = from + step, seen = 0; at >= 0 && at < lines.length && seen < 8; at += step) {
+      if ((lines[at] ?? '').trim() !== '' && found[at] === undefined) {
+        return lines[at];
+      }
+      seen += (lines[at] ?? '').trim() === '' ? 0 : 1;
+    }
+
+    return undefined;
+  };
+  const cuts = found.map((cut, index) =>
+    cut !== undefined && !cut.whole && isImageCaption(cut, neighbour(index, -1), neighbour(index, 1))
+      ? { ...cut, whole: true }
+      : cut,
+  );
   const { units, flattened } = segment(lines, cuts);
 
   const dispositions: PastedLineDisposition[] = lines.map(() => ({ kind: 'blank' }));

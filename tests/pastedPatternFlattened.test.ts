@@ -379,19 +379,24 @@ describe('citation noise: the exact rule', () => {
   //   between allowed) is the image count and goes with it.
   // - Otherwise only the link is cut and the text before it is kept.
   // Nothing else is citation noise.
-  it('drops an image line, a source line and the image count after them', () => {
+  it('drops an image line, a source line and the image count after them; a page title stays (fix loop 3)', () => {
+    // At 4c86a7c a source link's label with a ` | ` separator was read as a
+    // page title and dropped whole. Fix loop 3 (third review blocker 3): only
+    // the link and a bare domain word before it are cut, whatever the
+    // separators, so `Free ball pattern | Example Crochet` is kept (in the notes).
     const raw = [
       'Ball',
       'Ball pattern (https://images.openai.com/static-rsc-4/abc?purpose=inline)',
       '',
       '10',
+      '',
       'example.com (https://example.com/ball?utm_source=chatgpt.com)',
       'Free ball pattern | Example Crochet (https://example.com/p?utm_source=chatgpt.com)',
       'Rnd 1: 6 sc in MR (6)',
     ].join('\n');
     expect(parsePastedPattern(raw)).toStrictEqual({
       ok: true,
-      draft: { title: 'Ball', sections: [{ steps: ['Rnd 1: 6 sc in MR (6)'] }] },
+      draft: { title: 'Ball', notes: 'Free ball pattern | Example Crochet', sections: [{ steps: ['Rnd 1: 6 sc in MR (6)'] }] },
     });
   });
 
