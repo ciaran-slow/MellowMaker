@@ -188,11 +188,41 @@ function misattributions(table: GeneratedTable, steps: readonly string[]): strin
   return problems;
 }
 
+/**
+ * Fix loop 5: a flattened table that starts with a word-labelled row is never
+ * composed. Every cell (the label, row numbers, instructions, counts, notes)
+ * must be its own step, in order, and no step may compose a row.
+ */
+function notKeptAsWritten(table: GeneratedTable, steps: readonly string[]): string[] {
+  const problems: string[] = [];
+  const cells = [table.labelRow, ...table.rows]
+    .flatMap((row) => (row === undefined ? [] : [row.number, row.instruction, row.count, row.note]))
+    .filter((cell): cell is string => cell !== undefined && /[\p{L}\p{N}]/u.test(cell));
+  let at = 0;
+  for (const cell of cells) {
+    const found = steps.indexOf(cell, at);
+    if (found < 0) {
+      problems.push(`cell ${JSON.stringify(cell)} is not its own step after step ${at}: ${JSON.stringify(steps)}`);
+      break;
+    }
+    at = found + 1;
+  }
+  const word = table.labelRow?.number ?? '';
+  for (const step of steps) {
+    if (step.startsWith(`${word}: `) || new RegExp(`^${table.label} \\S+: `).test(step)) {
+      problems.push(`a composed step in a labelled table: ${step}`);
+    }
+  }
+
+  return problems;
+}
+
 describe('guarantee 2: a composed row only ever holds its own cells', () => {
   it('composes every row of 1 000 tables with no cell missing and no count equal to the next round, exactly', () => {
     const random = seeded(9_302);
     const failures: string[] = [];
     let checked = 0;
+    let labelledChecked = 0;
     for (let run = 0; run < 10_000 && failures.length < 3; run += 1) {
       const table = generateTable(random, 0);
       // The number after a row: one past its last round (`4–6` is followed by 7).
@@ -202,15 +232,11 @@ describe('guarantee 2: a composed row only ever holds its own cells', () => {
       }
       checked += 1;
       const steps = stepsOf(table.raw);
-      // Fix loop 4: a word-labelled first row is composed from its own cells.
-      const labelRow = table.labelRow;
-      if (labelRow !== undefined) {
-        let expected = `${labelRow.number}: ${labelRow.instruction ?? ''}`;
-        expected += labelRow.count === undefined ? '' : ` (${labelRow.count})`;
-        expected += labelRow.note === undefined ? '' : ` — ${labelRow.note}`;
-        if (!steps.includes(expected)) {
-          failures.push(`${JSON.stringify(table.raw)}: no step ${JSON.stringify(expected)} in ${JSON.stringify(steps)}`);
-        }
+      // Fix loop 5: a table that starts with a word-labelled row is kept as written.
+      if (table.labelRow !== undefined) {
+        failures.push(...notKeptAsWritten(table, steps).map((problem) => `${JSON.stringify(table.raw)}: ${problem}`));
+        labelledChecked += 1;
+        continue;
       }
       table.rows.forEach((row, index) => {
         let expected = `${table.label} ${row.number}: ${row.instruction ?? ''}`;
@@ -229,6 +255,7 @@ describe('guarantee 2: a composed row only ever holds its own cells', () => {
 
     expect(failures).toStrictEqual([]);
     expect(checked).toBe(1_000);
+    expect(labelledChecked).toBeGreaterThan(50);
   });
 
   it.each([0, 1, 2])(
@@ -245,6 +272,11 @@ describe('guarantee 2: a composed row only ever holds its own cells', () => {
         const problems = losslessViolations(table.raw);
         if (problems.length > 0) {
           failures.push(`${JSON.stringify(table.raw)}: ${problems.join('; ')}`);
+        }
+        if (table.labelRow !== undefined) {
+          // Fix loop 5: never composed, every cell kept in order.
+          failures.push(...notKeptAsWritten(table, steps).map((problem) => `${JSON.stringify(table.raw)}: ${problem}`));
+          continue;
         }
         allRows += table.rows.length;
         composedRows += steps.filter((step) => step.startsWith(`${table.label} `) && step.includes(': ')).length;
@@ -348,11 +380,14 @@ describe('guarantee 3: linear time', () => {
  */
 describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
   it('B1: lines between a table header and its first row are kept (probe-T2, new-F09)', () => {
+    // Fix loop 5: a flattened table that starts with a labelled row is kept as
+    // written, one cell per step; every line stays visible (the dash is an
+    // empty cell, dropped as markup).
     expect(parsePastedPattern(reverify('probe-T2-start-row-2col'))).toStrictEqual({
       ok: true,
       draft: {
         title: 'Coaster',
-        sections: [{ steps: ['Start: Magic ring', 'Round 1: 6 sc in ring', 'Round 2: 2 sc in each st'] }],
+        sections: [{ steps: ['Start', 'Magic ring', '1', '6 sc in ring', '2', '2 sc in each st'] }],
       },
     });
     expect(parsePastedPattern(reverify('new-F09-unnumbered-first-row'))).toStrictEqual({
@@ -361,12 +396,7 @@ describe('re-verify blockers B1–B7 (PR #96 review 6101857806)', () => {
         title: 'Acorn',
         sections: [
           {
-            steps: [
-              'Setup: Make a magic ring',
-              'Round 1: 6 sc in the ring (6)',
-              'Round 2: inc around (12)',
-              'Round 3: sc around (12)',
-            ],
+            steps: ['Setup', 'Make a magic ring', '1', '6 sc in the ring', '6', '2', 'inc around', '12', '3', 'sc around', '12'],
           },
         ],
       },

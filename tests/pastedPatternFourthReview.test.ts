@@ -26,116 +26,76 @@ function stepsOf(raw: string): string[] {
   return draftOf(raw).sections.flatMap((section) => [...section.steps]);
 }
 
-describe('item 1: a word-labelled first row is closed by its own cells; its count is never a row number', () => {
-  it('Shawl (four columns, every cell present): the foundation row keeps its count and note, row 1 is row 1', () => {
-    const shawl = lines(
-      'Shawl', 'Row', 'Instructions', 'Stitch count', 'Notes',
-      'Foundation', 'Ch 10', '10', 'Loose chain',
-      '1', 'Sc in each ch, 2 sc in last', '11', 'Turn',
-      'Fasten off.',
-    );
-
-    // The last row stops at its count (architecture §9.4; its note is #99), so
-    // `Turn` is its own step here — and composed once a row follows (below).
-    expect(stepsOf(shawl)).toStrictEqual([
-      'Foundation: Ch 10 (10) — Loose chain',
-      'Row 1: Sc in each ch, 2 sc in last (11)',
-      'Turn',
-      'Fasten off.',
-    ]);
-    expect(losslessViolations(shawl)).toStrictEqual([]);
-  });
-
-  it('Shawl with a second row: row 1 takes its note', () => {
-    expect(
-      stepsOf(lines(
-        'Shawl', 'Row', 'Instructions', 'Stitch count', 'Notes',
-        'Foundation', 'Ch 10', '10', 'Loose chain',
-        '1', 'Sc in each ch, 2 sc in last', '11', 'Turn',
-        '2', 'Sc across, 2 sc in last', '12', 'Turn',
-        'Fasten off.',
-      )),
-    ).toStrictEqual([
-      'Foundation: Ch 10 (10) — Loose chain',
-      'Row 1: Sc in each ch, 2 sc in last (11) — Turn',
-      'Row 2: Sc across, 2 sc in last (12)',
-      'Turn',
-      'Fasten off.',
-    ]);
-  });
+describe('item 1 (fix loop 5): a flattened table that starts with a word-labelled row is kept as written', () => {
+  // A regular reading of such a table cannot be told apart from one shifted by
+  // a cell when a cell is missing (fifth review,
+  // https://github.com/ciaran-slow/MellowMaker/pull/96#pullrequestreview-6108842164),
+  // so it is never composed: every cell is its own step, in order.
+  const SHAWL = ['Shawl', 'Row', 'Instructions', 'Stitch count', 'Notes'];
+  const BUNTING = ['Triangle Bunting', 'Row', 'Instructions', 'Stitch count', 'Notes'];
+  const BUNTING_ROWS = [
+    '1', 'Sc in 2nd ch from hook and in each ch across', '3', 'Turn',
+    '2', 'Ch 1, 2 sc in first st, sc across', '4', 'Turn',
+    '3', 'Ch 1, 2 sc in first st, sc across', '5', 'Turn',
+  ];
 
   it.each([
-    ['instruction cells that read as counts', '3 sc', '4 sc'],
-    ['ordinary instruction cells', '3 sc in 2nd ch from hook', '4 sc across'],
-  ])('Bunting (three columns, %s): no count is shown as a row number', (_how, first, second) => {
-    expect(
-      stepsOf(lines('Bunting', 'Row', 'Instructions', 'Stitch count', 'Foundation', 'Ch 2', '2', '1', first, '3', '2', second, '4')),
-    ).toStrictEqual(['Foundation: Ch 2 (2)', `Row 1: ${first} (3)`, `Row 2: ${second} (4)`]);
-  });
-
-  it('MR with a count of one, then round 2 (four columns): the count is not round 1, the note is not round 1’s', () => {
-    // `1` could be MR's count or round 1's number (MR then having no count, and
-    // every row after it one row out of step): the table is kept as written,
-    // cell by cell, and no step is called round 1.
-    const ball = [
-      'MR', 'Make a magic ring', '1', 'Leave a tail',
-      '2', '6 sc in ring', '6', 'Pull tight',
-      '3', 'Inc around', '12',
-    ];
-
-    expect(stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', 'Notes', ...ball))).toStrictEqual(ball);
-  });
-
-  it.each([
-    ['one more than the count, cells missing on both sides', ['Row(s)', 'Instructions', 'Total stitches'], ['MR', 'Chain 1', '2', '3', '3', '2 sc in each st', '4']],
+    ['the fifth review’s Triangle Bunting (bare Foundation row, counts rising by one)', BUNTING, ['Foundation', 'Ch 4', ...BUNTING_ROWS]],
+    ['the Triangle Bunting with blank lines in the empty cells', BUNTING, ['Foundation', 'Ch 4', '', '', ...BUNTING_ROWS]],
     [
-      'one more than the count, which is the first row’s number',
-      ['Round', 'Instructions', 'Stitch count', 'Notes'],
+      'a bare Foundation row with counts 20, 21, 22',
+      ['Strip', 'Round', 'Instructions', 'Stitch count', 'Notes'],
+      ['Foundation', 'Ch 21', '1', 'Sc across', '20', '2', 'Sc across', '21', '3', 'Sc across', '22'],
+    ],
+    ['Shawl (four columns, every cell present)', SHAWL, ['Foundation', 'Ch 10', '10', 'Loose chain', '1', 'Sc in each ch, 2 sc in last', '11', 'Turn']],
+    [
+      'Shawl with a second row',
+      SHAWL,
+      ['Foundation', 'Ch 10', '10', 'Loose chain', '1', 'Sc in each ch, 2 sc in last', '11', 'Turn', '2', 'Sc across, 2 sc in last', '12', 'Turn'],
+    ],
+    ['Bunting (instruction cells that read as counts)', ['Bunting', 'Row', 'Instructions', 'Stitch count'], ['Foundation', 'Ch 2', '2', '1', '3 sc', '3', '2', '4 sc', '4']],
+    [
+      'Bunting (ordinary instruction cells)',
+      ['Bunting', 'Row', 'Instructions', 'Stitch count'],
+      ['Foundation', 'Ch 2', '2', '1', '3 sc in 2nd ch from hook', '3', '2', '4 sc across', '4'],
+    ],
+    [
+      'MR with a count of one, then round 2',
+      ['Ball', 'Round', 'Instructions', 'Stitch count', 'Notes'],
+      ['MR', 'Make a magic ring', '1', 'Leave a tail', '2', '6 sc in ring', '6', 'Pull tight', '3', 'Inc around', '12'],
+    ],
+    ['a first row one more than the count, cells missing', ['Probe', 'Row(s)', 'Instructions', 'Total stitches'], ['MR', 'Chain 1', '2', '3', '3', '2 sc in each st', '4']],
+    [
+      'a first row one more than the count, notes column',
+      ['Probe', 'Round', 'Instructions', 'Stitch count', 'Notes'],
       ['Setup', 'Chain 1', '10', '[sc, inc] x6', '11', 'Use a marker', '11', '2 sc in each st', '12', 'Stuff now'],
     ],
-    ['the count itself', ['Round', 'Instructions', 'Stitch count'], ['Start', 'Ch 5', '5', '5', 'Sc around', '6', '6', 'Sc around', '7']],
-  ])('a first row numbered %s: the table is kept as written, never one row out of step', (_how, header, table) => {
-    expect(stepsOf(lines('Probe', ...header, ...table))).toStrictEqual(table);
+    ['a first row numbered the count itself', ['Probe', 'Round', 'Instructions', 'Stitch count'], ['Start', 'Ch 5', '5', '5', 'Sc around', '6', '6', 'Sc around', '7']],
+    [
+      'a labelled row with its count, four columns',
+      ['Strip', 'Round', 'Instructions', 'Stitch count', 'Notes'],
+      ['Foundation', 'Ch 21', '21', '1', 'Sc across', '20', '2', 'Sc across', '20', '3', 'Sc across', '20'],
+    ],
+    [
+      'a labelled row without its count, three columns',
+      ['Strip', 'Round', 'Instructions', 'Stitch count'],
+      ['Foundation', 'Ch 21', '1', 'Sc across', '20', '2', 'Sc across', '20', '3', 'Sc across', '20'],
+    ],
+    ['a labelled row followed by a range row', ['Strip', 'Row', 'Instructions', 'Stitch count'], ['Foundation', 'Ch 10', '10', '1–3', 'Sc across', '9', '4', 'Dec at each end', '7']],
+    ['a range first row not starting at 1', ['Strip', 'Row', 'Instructions', 'Stitch count'], ['Setup', 'Ch 10', '10', '5–7', 'Sc across', '11', '8', 'Sc across', '11']],
+    ['a one-row table that does not start at 1', SHAWL, ['Setup', 'Ch 10', '10', 'Loose chain', '5', 'Sc in each ch, 2 sc in last', '11', 'Turn']],
+    ['a label row with no instruction', ['Ball', 'Round', 'Instructions', 'Stitch count'], ['Setup', '22', '12', 'Sc around', '22', '13', 'Dec around', '20']],
+  ])('%s: every cell is its own step, in order, and nothing is lost', (_name, header, table) => {
+    const raw = lines(...header, ...table, 'Fasten off.');
+
+    expect(stepsOf(raw)).toStrictEqual([...table.filter((cell) => cell !== ''), 'Fasten off.']);
+    expect(losslessViolations(raw)).toStrictEqual([]);
   });
 
-  it.each([
-    ['without its note (four columns)', ['Round', 'Instructions', 'Stitch count', 'Notes'], ['Ch 21', '21']],
-    ['without its count (three columns)', ['Round', 'Instructions', 'Stitch count'], ['Ch 21']],
-    ['without its count or note (four columns)', ['Round', 'Instructions', 'Stitch count', 'Notes'], ['Ch 21']],
-  ])('a labelled first row %s ends at row 1', (_how, header, own) => {
-    const draft = stepsOf(lines('Strip', ...header, 'Foundation', ...own, '1', 'Sc across', '20', '2', 'Sc across', '20', '3', 'Sc across', '20'));
-
-    expect(draft[0]).toBe(own.length === 2 ? 'Foundation: Ch 21 (21)' : 'Foundation: Ch 21');
-    expect(draft.slice(1)).toStrictEqual(['Row 1: Sc across (20)', 'Row 2: Sc across (20)', 'Row 3: Sc across (20)'].map((step) => step.replace('Row', 'Round')));
-  });
-
-  it('a labelled first row followed by a range row', () => {
+  it('a markdown pipe table with a labelled first row is read as before: the labelled row joined, numbered rows composed', () => {
     expect(
-      stepsOf(lines('Strip', 'Row', 'Instructions', 'Stitch count', 'Foundation', 'Ch 10', '10', '1–3', 'Sc across', '9', '4', 'Dec at each end', '7')),
-    ).toStrictEqual(['Foundation: Ch 10 (10)', 'Row 1–3: Sc across (9)', 'Row 4: Dec at each end (7)']);
-  });
-
-  it('a range first row not starting at 1 is confirmed by the number after its end', () => {
-    expect(
-      stepsOf(lines('Strip', 'Row', 'Instructions', 'Stitch count', 'Setup', 'Ch 10', '10', '5–7', 'Sc across', '11', '8', 'Sc across', '11')),
-    ).toStrictEqual(['Setup: Ch 10 (10)', 'Row 5–7: Sc across (11)', 'Row 8: Sc across (11)']);
-  });
-
-  it('a one-row table that does not start at 1: the count is not taken over the row’s own number', () => {
-    // `10` is confirmed by row 5's count `11`; `5` is confirmed by nothing.
-    // Either could be the first row's number, so the table is kept as written.
-    const table = ['Setup', 'Ch 10', '10', 'Loose chain', '5', 'Sc in each ch, 2 sc in last', '11', 'Turn'];
-
-    expect(stepsOf(lines('Shawl', 'Row', 'Instructions', 'Stitch count', 'Notes', ...table, 'Fasten off.'))).toStrictEqual([
-      ...table,
-      'Fasten off.',
-    ]);
-  });
-
-  it('a label row with no instruction: its count is its first count-shaped cell, wherever it falls', () => {
-    expect(
-      stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitch count', 'Setup', '22', '12', 'Sc around', '22', '13', 'Dec around', '20')),
-    ).toStrictEqual(['Setup', '22', 'Round 12: Sc around (22)', 'Round 13: Dec around (20)']);
+      stepsOf(lines('Strip', '| Row | Instructions | Stitch count |', '|---|---|---|', '| Foundation | Ch 21 | 21 |', '| 1 | Sc across | 20 |', '| 2 | Sc across | 20 |')),
+    ).toStrictEqual(['Foundation | Ch 21 | 21', 'Row 1: Sc across (20)', 'Row 2: Sc across (20)']);
   });
 });
 

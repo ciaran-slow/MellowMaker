@@ -986,77 +986,27 @@ function lastRowComposes(cells: Cells, shape: TableShape, from: number): boolean
 }
 
 /**
- * The line where the first numbered row starts after a row labelled with a
- * word (`Foundation`, `MR`), or -1. The label row owns at most one cell per
- * column, so the first numbered row starts within the next `width` lines; of the
- * row numbers there, the one taken is, in order:
- *
- * 1. the lowest one, other than the label row's count, that the next row's
- *    number confirms (it follows within one row's width);
- * 2. else a line reading 1 (or a range from 1), other than the count — the
- *    table's usual first row number;
- * 3. else the count itself, when it reads 1 or the next number confirms it:
- *    the label row then had no count (`Foundation` / `Ch 21` / `1` /
- *    `Sc across` / `20` / `2`);
- * 4. else the lowest one other than the count.
- *
- * The label row's count is its first count-shaped cell (by shape, not by
- * position: a missing instruction moves it up a line). So it is read as a row
- * number only when no other line in the label row's span reads 1 or is
- * confirmed by the next row's number.
+ * The first row number after a row labelled with a word (`Foundation`, `MR`),
+ * within one row's width, or -1. A flattened table that starts with such a row
+ * is never composed: with a cell missing, a regular reading of it cannot be
+ * told apart from one shifted by a cell, so it is kept as written, one cell per
+ * step. This line only anchors the walk that keeps it.
  */
-function firstNumberedRow(
-  cells: Cells,
-  shape: TableShape,
-  labelRow: number,
-): { readonly first: number; readonly doubtful: boolean } {
-  const { width, countColumn } = shape;
-  let confirmed = -1;
-  let one = -1;
-  /** The label row's count, when it reads 1 or is confirmed by the next number. */
-  let countAsRow = -1;
-  let lowest = -1;
-  let countSeen = false;
-  const lower = (current: number, candidate: number) =>
-    current < 0 || (rowNumberOf(cells.at(candidate))?.start ?? 0) < (rowNumberOf(cells.at(current))?.start ?? 0)
-      ? candidate
-      : current;
+function firstNumberedRow(cells: Cells, width: number, labelRow: number): number {
   let index = labelRow + 1;
   for (let seen = 0; seen < width; seen += 1) {
     index = nonBlankFrom(cells, index);
     const cell = cells.at(index);
     if (cell === null || isTableLabelWord(cell)) {
-      break;
+      return -1;
     }
-    const number = rowNumberOf(cell);
-    if (number !== undefined) {
-      const ownCount: boolean = countColumn >= 0 && !countSeen && COUNT_CELL.test(cell);
-      const confirms = boundaryWithin(cells, index + 1, number.end + 1, width) >= 0;
-      countSeen ||= ownCount;
-      if (ownCount) {
-        countAsRow = number.start === 1 || confirms ? index : -1;
-      } else {
-        one = number.start === 1 && one < 0 ? index : one;
-        lowest = lower(lowest, index);
-        confirmed = confirms ? lower(confirmed, index) : confirmed;
-      }
+    if (rowNumberOf(cell) !== undefined) {
+      return index;
     }
     index += 1;
   }
 
-  const first = [confirmed, one, countAsRow, lowest].find((found) => found >= 0) ?? -1;
-  // `MR` / `Make a magic ring` / `1` / `Leave a tail` / `2`: when the row taken
-  // is numbered as the count or one more, the count could as well be the first
-  // row's number (the label row having no count), and then every row after it
-  // would be read one row out of step. Neither reading is certain.
-  // And `Setup` / `Ch 10` / `10` / `Loose chain` / `5` / …: taking the count
-  // (confirmed by `11`, not reading 1) over another number in the span that
-  // nothing confirms is a guess between the two.
-  const count = countAsRow >= 0 && first !== countAsRow ? rowNumberOf(cells.at(countAsRow)) : undefined;
-  const taken = rowNumberOf(cells.at(first))?.start;
-  const guessed = first === countAsRow && taken !== 1 && lowest >= 0;
-
-  return { first, doubtful: guessed || (count !== undefined && (taken === count.start || taken === count.end + 1)) };
+  return -1;
 }
 
 /**
@@ -1069,9 +1019,9 @@ function firstNumberedRow(
  * starts are that row's cells — at most one per column, blank lines skipped. A
  * row whose cells read with certainty (`composeCells`) becomes one step; one
  * that does not keeps its number and each cell as separate steps, and the walk
- * re-anchors at the next row's number. A first row labelled with a word is
- * closed by its own cells (`firstNumberedRow`); when that reading is in doubt
- * the whole table is kept as written.
+ * re-anchors at the next row's number. A table whose first row is labelled
+ * with a word (`Foundation`, `MR`) is never composed: it is kept as written,
+ * one cell per step (`firstNumberedRow`).
  *
  * One ambiguity is resolved by rule: a line equal to `expected` followed by
  * another equal line is the row's count, and the second starts the next row,
@@ -1106,14 +1056,14 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
   let first = nonBlankFrom(cells, index);
   /** A first row with a word for its number (`Foundation`, `MR`, `Start`): its line. */
   let labelRow = -1;
-  let labelDoubtful = false;
   if (rowNumberOf(cells.at(first)) === undefined) {
     labelRow = first;
-    ({ first, doubtful: labelDoubtful } = firstNumberedRow(cells, shape, labelRow));
+    first = firstNumberedRow(cells, width, labelRow);
     if (first < 0) {
       return undefined;
     }
   }
+  const labelled = labelRow >= 0;
 
   for (let line = at; line < headerEnd; line += 1) {
     out.push({ kind: 'drop', at: line, reason: 'table-header-cell' });
@@ -1157,14 +1107,9 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
     return row?.counted !== true;
   };
 
-  if (labelRow >= 0) {
-    const lines = nonBlank(labelRow + 1, first);
-    if (lines.length > width - 1 || labelDoubtful) {
-      everyRowCounted = false;
-      verbatim(undefined, [labelRow, ...lines]);
-    } else {
-      emit(labelRow, cells.at(labelRow) ?? '', lines);
-    }
+  if (labelled) {
+    everyRowCounted = false;
+    verbatim(undefined, [labelRow, ...nonBlank(labelRow + 1, first)]);
   }
 
   let start = first;
@@ -1173,11 +1118,11 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
   /** This row's number could be the row before's count: none of it is composed. */
   let doubtful = false;
   for (;;) {
-    // A doubtful label row leaves every row's place in doubt: the whole table
-    // is kept as written, cell by cell, its numbers as pasted.
-    doubtful ||= labelDoubtful;
+    // A table that starts with a labelled row is kept as written, cell by
+    // cell, its numbers as pasted.
+    doubtful ||= labelled;
     const number = rowNumberOf(cells.at(start)) ?? { start: 0, end: 0, labelled: false, bare: true };
-    const lead = labelDoubtful ? (cells.at(start) ?? '') : rowLabel(shape, cells.at(start) ?? '', number);
+    const lead = labelled ? (cells.at(start) ?? '') : rowLabel(shape, cells.at(start) ?? '', number);
     const expected = number.end + 1;
     const lines: number[] = [];
     let index = start + 1;

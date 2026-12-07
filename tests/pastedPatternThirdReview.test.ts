@@ -111,20 +111,12 @@ describe('blocker 1 / 4: a table is read by its row numbers, never by what a cel
     ]);
   });
 
-  it('a first row labelled with a word: `Foundation` and `MR` are rows, never `Row 21` or `Round 6` (A29)', () => {
-    expect(
-      stepsOf(
-        lines('Textured Scarf', 'Row', 'Instructions', 'Stitch count', 'Foundation', 'Ch 21', '21', '1', 'Sc in 2nd ch from hook and across', '20', '2', 'Ch 1, turn, sc in back loop across', '20', '3–80', 'Repeat row 2', '20'),
-      ),
-    ).toStrictEqual([
-      'Foundation: Ch 21 (21)',
-      'Row 1: Sc in 2nd ch from hook and across (20)',
-      'Row 2: Ch 1, turn, sc in back loop across (20)',
-      'Row 3–80: Repeat row 2 (20)',
-    ]);
-    expect(
-      stepsOf(lines('Tiny Ball', 'Round', 'Instructions', 'Stitch count', 'MR', '6 sc in magic ring', '6', '2', 'Inc in each st', '12', '3', 'Sc around', '12')),
-    ).toStrictEqual(['MR: 6 sc in magic ring (6)', 'Round 2: Inc in each st (12)', 'Round 3: Sc around (12)']);
+  it('a first row labelled with a word: `Foundation` and `MR` are never `Row 21` or `Round 6` (A29); fix loop 5: the table is kept as written', () => {
+    const scarf = ['Foundation', 'Ch 21', '21', '1', 'Sc in 2nd ch from hook and across', '20', '2', 'Ch 1, turn, sc in back loop across', '20', '3–80', 'Repeat row 2', '20'];
+    const ball = ['MR', '6 sc in magic ring', '6', '2', 'Inc in each st', '12', '3', 'Sc around', '12'];
+
+    expect(stepsOf(lines('Textured Scarf', 'Row', 'Instructions', 'Stitch count', ...scarf))).toStrictEqual(scarf);
+    expect(stepsOf(lines('Tiny Ball', 'Round', 'Instructions', 'Stitch count', ...ball))).toStrictEqual(ball);
   });
 
   it.each([

@@ -170,7 +170,10 @@ const ROW_WORDS = ['Foundation', 'MR', 'Start', 'Setup'];
  *
  * Fix loop 4: a quarter of tables have range rows (`4–6`), and one in eight
  * opens with a row labelled with a word (`Foundation`, `MR`) whose count, too,
- * collides with the first round's number or the one after it.
+ * collides with the first round's number or the one after it. Fix loop 5: that
+ * row may be bare, or have its count only, its note only, or both; and half of
+ * labelled tables have counts rising by one from the first row's number or
+ * above (a triangle, a shawl point).
  */
 export function generateTable(random: Random, deletions: number): GeneratedTable {
   const header = random.pick(TABLE_HEADERS);
@@ -186,17 +189,23 @@ export function generateTable(random: Random, deletions: number): GeneratedTable
     ...(width >= 3 ? [String(count)] : []),
     ...(width >= 4 ? [`${random.pick(TABLE_NOTES)} ${index + 1}`] : []),
   ];
+  /** Fix loop 5: counts that rise by one from the first row's number or above. */
+  let rising: number | undefined;
   if (labelled) {
     const kind = random.int(4);
     const count = kind === 0 ? start : kind === 1 ? start + 1 : kind === 2 ? 6 : 10 + random.int(20);
     numbers.push({ round: 0, number: random.pick(ROW_WORDS) });
-    cells.push(rowCells(0, count, random.pick(['Ch', 'Make a magic ring and work', 'Chain'])));
+    const [instruction, ...rest] = rowCells(0, count, random.pick(['Ch', 'Make a magic ring and work', 'Chain']));
+    // Fix loop 5: a bare label row, one with its count only, its note only, or both.
+    const own = random.int(4);
+    cells.push([instruction, own & 1 ? rest[0] : undefined, own & 2 ? rest[1] : undefined].slice(0, width - 1));
+    rising = random.next() < 0.5 ? start + random.int(3) : undefined;
   }
   for (let index = 0, round = start; index < total; index += 1) {
     const span = ranges && index > 0 && random.next() < 0.4 ? 1 + random.int(3) : 0;
     const end = round + span;
     const kind = random.int(5);
-    const count = kind <= 1 ? end + 1 : kind === 2 ? round : kind === 3 ? 6 * (index + 1) : 12;
+    const count = rising !== undefined ? rising + index : kind <= 1 ? end + 1 : kind === 2 ? round : kind === 3 ? 6 * (index + 1) : 12;
     numbers.push({ round, number: span === 0 ? String(round) : `${round}–${end}` });
     cells.push(rowCells(cells.length, count, random.pick(TABLE_INSTRUCTIONS)));
     round = end + 1;
