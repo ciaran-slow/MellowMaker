@@ -1167,21 +1167,16 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   column's place in a full row, or, in a row with a cell missing, as the only
   digit-led cell after the instruction; a row whose cells cannot be placed that
   way keeps its number (`Round n`) and each cell as separate steps, and the walk
-  re-anchors at the next row's number. A **first row labelled with a word**
-  (`Foundation`, `MR`, `Start`) is closed by its own cells (fix loop 4): at
-  most one per column, its count being its first count-shaped cell. The first
-  numbered row is, among the row numbers in that span other than the count:
-  the lowest one the next row's number confirms (it follows within one row's
-  width), else one reading 1; else the count itself when it reads 1 or the
-  next number confirms it (the label row then had no count: `Foundation` /
-  `Ch 21` / `1` / `Sc across` / `20` / `2`); else the lowest one. So `Shawl`'s
-  `Foundation` / `Ch 10` / `10` / `Loose chain` / `1` / … reads `Foundation:
-  Ch 10 (10) — Loose chain`, then `Row 1: …`. When the row taken is numbered as
-  the count or one more (`MR` / `Make a magic ring` / `1` / `Leave a tail` /
-  `2`), or the count was taken by confirmation alone over another number in
-  the span, the count could as well be the first row's number with every row
-  after it one row out of step, so the **whole table is kept as written**,
-  cell by cell, its numbers as pasted. The table ends when a row is complete
+  re-anchors at the next row's number. **A flattened table that starts with a
+  labelled row such as `Foundation` or `MR` is shown one cell per step; read it
+  in the review** (fix loop 5). Such a table (its first line after the header
+  is not a row number or range) is never composed: every cell is its own step,
+  in order, its numbers as pasted, and only the header cells are dropped. With
+  a cell missing, a regular reading of it cannot be told apart from one
+  shifted by a cell (counts that rise by one read exactly like row numbers),
+  so no reading is chosen. A table whose first line after the header is not a
+  row number and has no row number within one row's width is not read as a
+  table at all. The table ends when a row is complete
   or cannot grow and the next row's number does not follow; the **last row**
   takes cells only up to its count, so a line after the table is read as a
   line — and so the last row's note, if it has one, is a step of its own after
@@ -1201,11 +1196,13 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   only count and note cells missing, no composed step was seen to hold another
   row's cell or count, and no row number shown was one the table does not have
   — over the property tests in `tests/pastedPatternGuarantees.test.ts`
-  (generated tables with counts colliding with row numbers on purpose, range
-  rows and labelled first rows) and 180 000 more tables generated the same way
-  in fix loop 4's own run. A table with an **empty instruction cell** is not
-  covered: a cell can then be composed in the wrong role. Nothing is lost in
-  any case, and the review shows every step. Known limits: a last row whose
+  (generated tables with counts colliding with row numbers on purpose and range
+  rows) and 180 000 more tables generated the same way in fix loop 4's own
+  run. A table with an **empty instruction cell** is not covered: a cell can
+  then be composed in the wrong role. Nothing is lost in any case, and the
+  review shows every step. Known limits: a flattened table that starts with a
+  labelled row (`Foundation`, `MR`, `Start`) is never composed, whatever its
+  cells, so its rows reach the review one cell per step; a last row whose
   instruction cell is empty reads the line after the table as its instruction;
   a last row whose count is its own number plus one, followed by text (`5` /
   `DEC around` / `6` / `Fasten off…`), keeps `6` as its own step; a real note
@@ -1215,7 +1212,9 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   the table. A list item or heading line is never a table cell. In a pipe
   table cells are explicit (an empty cell is empty) and a row that does not fit
   keeps every cell, joined by ` | `; a header row over its own `|---|` rule
-  starts a new table.
+  starts a new table. A pipe table is unaffected by the labelled-row rule: its
+  labelled first row is kept as one step of its cells joined by ` | `
+  (`Foundation | Ch 21 | 21`) and its numbered rows are composed, as before.
   An `Abbreviation` / `Meaning` table goes to the notes as `MR — Magic ring`
   lines and has a **hard end**: the first key not written like an abbreviation
   (all capitals, all lower case, or a common one such as `Ch`), a list item or
