@@ -168,6 +168,14 @@ Migrate every affected caller and remove obsolete paths. Do not leave shims,
 parallel conventions, TODO implementations, placeholder data, or scope added
 “while here.”
 
+**Before the PR body says new code "gets" an open sibling PR's behaviour, read
+that sibling's current head.** Run `git diff origin/main...origin/<branch> --
+<files you edit>`. Any call the sibling adds to code your new code copies is a
+convention your copy will need once both merge. Name it in the PR body with an
+issue number, not "no extra code". #90's body said its section fields would get
+#81's keyboard handling "with no extra code". #84 had made Add step call
+`holdFocusedField()`, and `AddSectionField` shipped without it (#105).
+
 ## 4. MellowMaker constraints
 
 These constraints come from `docs/vision.md`:

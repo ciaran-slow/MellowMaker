@@ -321,6 +321,14 @@ to log the ledger from the review worktree. The issue-closing retro carries the
 row to `main` (or confirms it was fixed in-cycle). A blocker is fixed in the PR
 and is not a coverage-gap follow-up.
 
+**A finding that needs another open PR has no owner unless you name one.** "For
+whichever of #84 / #90 merges second" (#90's review, finding 3) was owned by
+nobody, because both merged together in an integration branch. It shipped and
+became #105. Put such a finding under "For the follow-up issue" with a proposed
+title, and say in the review's **Next** section that it must be filed, or become
+a step in the combined build's device script, before either PR merges
+(`docs/runbooks/smoke-verification.md` §3, "Combined builds").
+
 Include:
 
 - acceptance-criterion evidence;

@@ -298,6 +298,41 @@ including values that must stay **accepted**, so the plan shows the predicate is
 not a reject-all. If a probe cannot be run at all, say so and mark the claim
 unverified — the same honesty §4.1 demands of an un-reproduced diagnosis.
 
+#82 (migration 4) kept every rule above and adds four:
+
+- **Re-run a framing's probe; never inherit its rows.** #82's plan re-ran the
+  framing comment's probe and three rows diverged: an `ADD COLUMN` refusal that
+  held only with foreign keys on, a rebuild that dropped the only index on
+  `pattern_step.pattern_id`, and a `RESTRICT` delete that depends on cascade order.
+- **Indexes and delete order are probe rows** (architecture §7 rule 11): the
+  `index_list` of each rebuilt table before and after, `EXPLAIN QUERY PLAN` for
+  each child-key lookup, and, when a key is `RESTRICT`/`NO ACTION`, the parent
+  delete re-run after a rebuild of the restricting table.
+  `tests/migrationConventions.test.ts` fails on a lost child-key index and on a
+  `DROP TABLE` without `foreignKeys: 'off'`; it cannot see cascade order.
+- **Name the phone that holds data from the previous version, before any build
+  carrying the migration is installed.** No migration (2, 3 or 4) has yet been
+  seen upgrading real data on a device (`044`, `067`, `082` under
+  `docs/runbooks/deferred-smokes/`); #82's iPhone data stayed in Expo Go when
+  Expo Go stopped opening the project, and nobody asked whether the Android phone
+  held older data. So the device script's first `[AC]` step names the phone, the
+  build and schema version it runs now, and what the owner writes down before
+  updating (pattern count; one pattern's completed steps, current step and
+  counter). If no phone holds such data, make it a numbered owner call on the
+  issue before the build (populate a phone on an older build first, or rest the
+  criterion on the populated-fixture test), not a gap found in the result.
+- **State the one-way cost.** Once a phone runs the new schema, every build
+  without this migration shows "We couldn't open your saved making data" there
+  (`unsupported-schema-version`, architecture §7 rule 3) until the app is deleted,
+  with its data. Say in §7 that device checks of other open PRs on that phone go
+  first or run on a combined build that includes this migration
+  (`docs/runbooks/smoke-verification.md` §3, "Combined builds").
+
+Run probes in a worktree, never the primary checkout, named
+`tests/zz<n>PlanProbe*.test.ts`. #82's first plan run was killed mid-probe and
+left its scratch tests in the primary checkout. A resumed plan checks
+`git status` in the checkout the stopped run used before it writes "tree clean".
+
 ### 4.3 A mechanism that depends on one event seeing another's result
 
 #63 restored the pattern viewer's open-at-current-step with a `scrollToIndex`
@@ -359,6 +394,24 @@ Plans must name exact paths and observable behavior without dictating
 incidental implementation details. Keep the issue to one reviewable PR; if
 the acceptance criteria cannot fit, propose an explicit issue split instead
 of silently dropping scope.
+
+**A proposed split hands the follow-up issue what the first PR leaves it.** In
+the follow-up's body, list (a) every state the first PR makes reachable that the
+follow-up must handle, and (b) each decision carried forward, with the premise
+it rests on. #82's editor allowed an empty section anywhere, including first.
+#86's plan then said "the first step is row 0", which is false when the first
+section is empty, and verify blocked on it. "No heading for one section" was
+decided when a lone section was always "Steps". After #93's paste created lone
+named sections, #86 had to ask the owner again. The follow-up plan re-checks each
+premise before it relies on the decision.
+
+**Read a mechanism an open sibling branch adds from that branch's head, not
+from its description.** #82's plan said every new field would get #81's keyboard
+behaviour "with nothing per-field". But #81's branch made Add step's submit call
+`holdFocusedField()` before inserting a row above the focused field. Add section
+does the same thing and shipped without the call (#105). For each overlapping
+open branch, run `git diff origin/main...origin/<branch> -- <files this plan
+edits>` and list every call it adds that the plan's new code copies.
 
 ### 5.1 Any new screen on a persisted-data route: the mounted-tab checklist
 
