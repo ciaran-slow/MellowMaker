@@ -396,7 +396,7 @@ describe('guide editor: shows the guide it was opened for', () => {
     ).toStrictEqual(['GB1']);
   });
 
-  it('T-G3: a step add, a step delete and a return to the same guide keep a typed, unsaved title and notes (fix loop 1)', async () => {
+  it('T-G3: a step add and a return to the same guide keep a typed, unsaved title and notes (fix loop 1)', async () => {
     const seeded = await seed();
     const result = renderRouter(routes, {
       initialUrl: `/guides/${seeded.guideAlpha}/edit`,

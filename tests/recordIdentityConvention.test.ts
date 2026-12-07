@@ -36,6 +36,33 @@ import ts from 'typescript';
  *
  * Stated limit: a screen that switches record internally, with no param change
  * (none exists), is invisible here and would need its own key.
+ *
+ * Known false negatives (verify of PR #102; ledgered in
+ * `docs/runbooks/test-debt.md`): carrier 1 checks that the key *names* the
+ * param, not that it is the param's stable value — `` key={`${id}-${Date.now()}`} ``,
+ * `key={String(Boolean(id))}` and a shadowed `const id = 'fixed'` pass; it does
+ * not see a screen imported by a relative path, through `import * as`, through
+ * a local alias, by `createElement`, or re-exported as the route's default;
+ * nor state held in the route component itself; nor a platform-extension route
+ * (`[id].ios.tsx` is not discovered). Carrier 2 is a text match, so an aliased
+ * import, an indirect call, a nested generic, `useNavigation().getState()` and a
+ * helper placed under `src/app/` pass it, and a comment naming the hook is a
+ * false positive.
+ *
+ * 3. **Static-route carrier (fix loop 1).** A route with **no** id that commits
+ *    a draft (`/patterns/new`, `/patterns/paste`, `/guides/import`) is also a
+ *    hidden screen that stays mounted, and nothing resets it unless it resets
+ *    itself — #91's verify found New pattern carrying an un-added step and
+ *    Import keeping the created guide's review. Every static route file is
+ *    classified in `STATIC_ROUTES` (the walk fails on an unclassified one), and
+ *    a route is detected as committing when its screen module, or a
+ *    `@/features/…` module that screen imports, calls a write named
+ *    `create…(`/`save…(`. A committing route must be classified `commit` and
+ *    name two real-router cases that exist by title: the next visit after a
+ *    commit starts fresh, and an abandoned draft survives a visit elsewhere.
+ *    Limits: detection is by the write's name, one import level deep; the
+ *    guard proves the two cases exist, not what they assert — the cases are the
+ *    behavioural proof.
  */
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -346,5 +373,213 @@ describe('record-identity convention: a dynamic route keys its screen on its par
         screenViolations(patternRoute, 'const { patternId } = useLocalSearchParams();'),
       ).toStrictEqual([]);
     });
+  });
+});
+
+type StaticRoute =
+  | { readonly kind: 'layout' | 'redirect' | 'library' }
+  | {
+      readonly kind: 'commit';
+      /** The real-router suite holding both cases. */
+      readonly suite: string;
+      /** The next visit after a successful commit starts fresh. */
+      readonly afterCommit: string;
+      /** An abandoned, uncommitted draft survives a visit elsewhere. */
+      readonly abandoned: string;
+    };
+
+/** Every route file with no dynamic segment, classified. */
+const STATIC_ROUTES: Readonly<Record<string, StaticRoute>> = {
+  'src/app/_layout.tsx': { kind: 'layout' },
+  'src/app/(tabs)/_layout.tsx': { kind: 'layout' },
+  'src/app/index.tsx': { kind: 'redirect' },
+  'src/app/(tabs)/dictionary/index.tsx': { kind: 'library' },
+  'src/app/(tabs)/guides/index.tsx': { kind: 'library' },
+  'src/app/(tabs)/patterns/index.tsx': { kind: 'library' },
+  'src/app/(tabs)/patterns/new.tsx': {
+    kind: 'commit',
+    suite: 'tests/recordIdentity.test.tsx',
+    afterCommit:
+      'T-N3: a typed, un-added step is not carried into the next New pattern after a create',
+    abandoned:
+      'T-N2: an abandoned, uncreated draft survives leaving New pattern and returning',
+  },
+  'src/app/(tabs)/patterns/paste.tsx': {
+    kind: 'commit',
+    suite: 'tests/patternsNavigation.test.tsx',
+    afterCommit:
+      'after a save, the next visit is an empty paste with no review (reset on save)',
+    abandoned: 'keeps an abandoned, edited draft across a tab switch',
+  },
+  'src/app/(tabs)/guides/import.tsx': {
+    kind: 'commit',
+    suite: 'tests/staticRouteDrafts.test.tsx',
+    afterCommit:
+      'import: after a create, the next import starts at an empty link field and imports another guide',
+    abandoned:
+      'import: an abandoned link and an abandoned review survive a visit elsewhere',
+  },
+};
+
+const COMMIT_CALL = /\b(?:create|save)[A-Z]\w*\s*\(/;
+const FEATURE_IMPORT = /from\s+'@\/(features\/[^']+)'/g;
+
+function resolveSource(alias: string): string | undefined {
+  for (const extension of ['.tsx', '.ts']) {
+    try {
+      return readFileSync(path.join(srcDir, `${alias}${extension}`), 'utf8');
+    } catch {
+      // Try the next extension.
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Whether a static route commits a draft: its screen module (each
+ * `@/features/` import or re-export of the route file), or any `@/features/`
+ * module that screen imports, calls a `create…(`/`save…(` write. `read`
+ * resolves an `@/` path to source.
+ */
+function commitsDraft(
+  routeSource: string,
+  read: (alias: string) => string | undefined,
+): boolean {
+  const screens = [...routeSource.matchAll(FEATURE_IMPORT)].map(
+    (match) => match[1] ?? '',
+  );
+
+  return screens.some((screen) => {
+    const source = read(screen);
+    if (source === undefined) {
+      return false;
+    }
+    if (COMMIT_CALL.test(source)) {
+      return true;
+    }
+
+    return [...source.matchAll(FEATURE_IMPORT)].some((match) =>
+      COMMIT_CALL.test(read(match[1] ?? '') ?? ''),
+    );
+  });
+}
+
+function staticRouteViolations(
+  routes: readonly { file: string; source: string }[],
+  read: (alias: string) => string | undefined,
+  suiteSource: (suite: string) => string,
+): string[] {
+  return routes.flatMap(({ file, source }) => {
+    const entry = STATIC_ROUTES[file];
+    if (entry === undefined) {
+      return [
+        `${file}: an unclassified static route — classify it in STATIC_ROUTES (#91)`,
+      ];
+    }
+    if (entry.kind !== 'commit') {
+      return commitsDraft(source, read)
+        ? [
+            `${file}: commits a draft but is classified "${entry.kind}"; a static ` +
+              'route that commits must start fresh after the commit and keep an ' +
+              'abandoned draft, each pinned by a router case (#91)',
+          ]
+        : [];
+    }
+    const cases = suiteSource(entry.suite);
+
+    return [entry.afterCommit, entry.abandoned]
+      .filter((title) => !cases.includes(`it('${title}`))
+      .map((title) => `${file}: no case "${title}" in ${entry.suite} (#91)`);
+  });
+}
+
+describe('record-identity convention: a static route that commits starts fresh after the commit', () => {
+  const staticRoutes = walked.filter(
+    ({ file }) => file.startsWith('src/app/') && routeParams(file).length === 0,
+  );
+  const suiteSource = (suite: string): string =>
+    readFileSync(path.join(repoRoot, suite), 'utf8');
+
+  it('classifies exactly the static route files on the tree (the walk is live)', () => {
+    expect(staticRoutes.map(({ file }) => file).sort()).toStrictEqual(
+      Object.keys(STATIC_ROUTES).sort(),
+    );
+  });
+
+  it('detects the three committing routes from their screens', () => {
+    expect(
+      staticRoutes
+        .filter(({ source }) => commitsDraft(source, resolveSource))
+        .map(({ file }) => file)
+        .sort(),
+    ).toStrictEqual([
+      'src/app/(tabs)/guides/import.tsx',
+      'src/app/(tabs)/patterns/new.tsx',
+      'src/app/(tabs)/patterns/paste.tsx',
+    ]);
+  });
+
+  it('every committing static route is held to its two router cases', () => {
+    expect(
+      staticRouteViolations(staticRoutes, resolveSource, suiteSource),
+    ).toStrictEqual([]);
+  });
+
+  it('non-tautology: an unclassified route, a committing route classified as a library, and a missing case are reported', () => {
+    const fixtures: Readonly<Record<string, string>> = {
+      'features/example/presentation/ExampleScreen':
+        "import { useExample } from '@/features/example/presentation/useExample';",
+      'features/example/presentation/useExample':
+        'export function useExample() { repo.createExample(input); }',
+    };
+    const read = (alias: string): string | undefined => fixtures[alias];
+    const route =
+      "import { ExampleScreen } from '@/features/example/presentation/ExampleScreen';";
+
+    expect(
+      staticRouteViolations(
+        [{ file: 'src/app/(tabs)/example/new.tsx', source: route }],
+        read,
+        () => '',
+      ),
+    ).toHaveLength(1);
+    // A "library" whose screen's hook commits is caught one import level deep.
+    expect(
+      staticRouteViolations(
+        [{ file: 'src/app/(tabs)/patterns/index.tsx', source: route }],
+        read,
+        () => '',
+      ),
+    ).toHaveLength(1);
+    // A re-exported default screen is seen too.
+    expect(
+      commitsDraft(
+        "export { ExampleScreen as default } from '@/features/example/presentation/ExampleScreen';",
+        read,
+      ),
+    ).toBe(true);
+    // A committing route whose two cases are gone: both reported.
+    expect(
+      staticRouteViolations(
+        [{ file: 'src/app/(tabs)/guides/import.tsx', source: route }],
+        read,
+        () => '',
+      ),
+    ).toHaveLength(2);
+    // A read-only library is not reported.
+    expect(
+      staticRouteViolations(
+        [
+          {
+            file: 'src/app/(tabs)/patterns/index.tsx',
+            source:
+              "export { PatternsScreen as default } from '@/features/patterns/presentation/PatternsScreen';",
+          },
+        ],
+        resolveSource,
+        () => '',
+      ),
+    ).toStrictEqual([]);
   });
 });
