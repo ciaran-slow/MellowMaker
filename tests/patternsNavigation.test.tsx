@@ -1,5 +1,6 @@
 import { within } from '@testing-library/react-native';
 import {
+  act,
   fireEvent,
   renderRouter,
   screen,
@@ -232,6 +233,114 @@ describe('patterns navigation', () => {
     expect(
       within(viewerList).getByRole('header', { name: 'Section 2 of 2: Steps' }),
     ).toBeOnTheScreen();
+  });
+
+  it('shows a section renamed in the editor as the viewer\'s heading on return (issue #86)', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPatternWithSections({
+      title: 'Sky Scarf',
+      sections: [
+        { title: 'Head', steps: ['Chain 20'] },
+        { title: 'Legs (Make 4)', steps: ['Turn'] },
+      ],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 2, current step: Chain 20');
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 2 of 2: Legs (Make 4)' });
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Rename section 2' }),
+    );
+    await fireEvent.changeText(screen.getByLabelText('Section 2 name'), 'Legs');
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Save section 2 name' }),
+    );
+    await screen.findByRole('header', { name: 'Section 2 of 2: Legs' });
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('pattern-steps')).getByRole('header', {
+          name: 'Section 2 of 2: Legs',
+        }),
+      ).toBeOnTheScreen();
+    });
+    expect(
+      within(screen.getByTestId('pattern-steps')).queryByRole('header', {
+        name: 'Section 2 of 2: Legs (Make 4)',
+      }),
+    ).not.toBeOnTheScreen();
+  });
+
+  // Fix loop 1 (verify blocker 1), reached through the editor: deleting the
+  // only step of the first section leaves [H Head, H Legs, Step 1, Step 2]
+  // with step 1 current. The first step of the pattern must not scroll the
+  // viewer on its next content-size change; before the fix it asked for index
+  // 1 (Legs' heading), past the title and the counter.
+  it('does not scroll to the first step of a pattern after the editor empties its first section (issue #86)', async () => {
+    const { FlatList } = jest.requireActual<typeof import('react-native')>(
+      'react-native',
+    );
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPatternWithSections({
+      title: 'Sky Scarf',
+      sections: [
+        { title: 'Head', steps: ['Chain 20'] },
+        { title: 'Legs', steps: ['Turn', 'Edge'] },
+      ],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 3, current step: Chain 20');
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 2: Head' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete step 1' }));
+    await screen.findByLabelText('Step 1 of 2: Turn');
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+    expect(
+      await screen.findByLabelText('Step 1 of 2, current step: Turn'),
+    ).toBeOnTheScreen();
+    const list = screen.getByTestId('pattern-steps');
+    expect(
+      within(list).getByRole('header', { name: 'Section 1 of 2: Head' }),
+    ).toBeOnTheScreen();
+
+    // One content-size change delivered synchronously, then the deferred task
+    // (`renderRouter` installs Jest's fake timers, so the task is run, not
+    // awaited).
+    await act(() => {
+      list.props.onContentSizeChange(390, 3000);
+    });
+    await act(() => {
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    scrollToIndex.mockRestore();
   });
 
   it('drops the viewer\'s headings when the editor ungroups back to one section (issue #86)', async () => {

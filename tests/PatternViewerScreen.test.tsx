@@ -844,6 +844,58 @@ describe('PatternViewerScreen', () => {
       expect(keys[1]).toBe(frog.stepIds[0]);
     });
 
+    it('S7b: keys each rendered heading by its section id, even when two titles match', async () => {
+      const created = repositories.patterns.createPatternWithSections({
+        title: 'Little Frog',
+        sections: [
+          { title: 'Arm', steps: ['Row 1'] },
+          { title: 'Arm', steps: ['Row 2'] },
+        ],
+      });
+      const list = await openFrog(created.pattern.id, 's7b');
+
+      const data = list.props.data as Items;
+      const keyOf = list.props.keyExtractor as (
+        item: unknown,
+        index: number,
+      ) => string;
+      const keys = data.map((item, index) => keyOf(item, index));
+      expect(keys).toStrictEqual([
+        `section:${created.sections[0]?.id}`,
+        created.steps[0]?.id,
+        `section:${created.sections[1]?.id}`,
+        created.steps[1]?.id,
+      ]);
+      expect(new Set(keys).size).toBe(4);
+    });
+
+    it('S4b: ends the announcement once when the section title ends in punctuation', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      const created = repositories.patterns.createPatternWithSections({
+        title: 'Little Frog',
+        sections: [
+          { title: 'Start', steps: ['Row 1'] },
+          { title: 'Finish. Then rest?', steps: ['Row 2'] },
+        ],
+      });
+      await openFrog(created.pattern.id, 's4b');
+      announce.mockClear();
+
+      await fireEvent.press(screen.getByLabelText('Mark step 1 complete'));
+
+      expect(
+        screen.getByText(
+          'Step 1 completed. Now on step 2, in Finish. Then rest?',
+        ),
+      ).toBeOnTheScreen();
+      expect(announce.mock.calls.map(([text]) => text)).toContain(
+        'Step 1 completed. Now on step 2, in Finish. Then rest?',
+      );
+    });
+
     /**
      * One content-size change, then the deferred task flushed. The change is
      * delivered synchronously inside one `act` (plan §6.4): the async
@@ -1002,6 +1054,55 @@ describe('PatternViewerScreen', () => {
 
         expect(scrollToIndex).not.toHaveBeenCalled();
         expect(scrollToOffset).not.toHaveBeenCalled();
+      });
+
+      // Fix loop 1 (verify blocker 1), the verify's exact input: a pattern not
+      // yet started whose first section is empty. The list is
+      // [H Notes, H Body, Row 1, Row 2, Row 3]; before the fix the target was
+      // Body's heading (1) and the list scrolled to 240, past the title, the
+      // summary and the counter.
+      it('the first step of a pattern whose first section is empty does not scroll', async () => {
+        const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        const created = repositories.patterns.createPatternWithSections({
+          title: 'Lead Empty',
+          sections: [
+            { title: 'Notes', steps: [] },
+            { title: 'Body', steps: ['Row 1', 'Row 2', 'Row 3'] },
+          ],
+        });
+        await render(tree(repositories, created.pattern.id, 's6-lead-empty'));
+        await screen.findByRole('header', { name: 'Lead Empty' });
+        const list = screen.getByTestId('pattern-steps');
+
+        expect(await fireWholeBatch(list)).toBe(5);
+
+        expect(scrollToIndex).not.toHaveBeenCalled();
+        expect(scrollToOffset).not.toHaveBeenCalled();
+      });
+
+      // Verify V6: the target follows the CURRENT step, not the first
+      // incomplete one. Step 5 is current with steps 1-4 still to do.
+      it('a current step chosen ahead of earlier to-do steps lands at its own offset', async () => {
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        const frog = createHeadBody(0);
+        repositories.progress.setActiveStep(frog.id, frog.stepIds[4] ?? null);
+        const list = await openFrog(frog.id, 's6-chosen');
+        expect(
+          screen.getByLabelText('Step 1 of 6, to do: Row 1'),
+        ).toBeOnTheScreen();
+
+        expect(await fireWholeBatch(list)).toBe(8);
+
+        expect(scrollToOffset).toHaveBeenCalledTimes(1);
+        expect(scrollToOffset).toHaveBeenCalledWith({
+          animated: false,
+          offset: 600,
+        });
       });
     });
   });

@@ -1,4 +1,5 @@
 import type { StepView } from '@/domain/patterns/patternProgress';
+import { nowOnStepLabel } from '@/features/patterns/presentation/patternLabels';
 import {
   buildPatternViewerListItems,
   patternViewerListKey,
@@ -202,6 +203,95 @@ describe('restoreTargetIndex (issue #86)', () => {
     expect(restoreTargetIndex([])).toBe(-1);
   });
 
+  // Fix loop 1 (verify blocker 1): the first step of the WHOLE pattern never
+  // scrolls on open, whatever headings come before it.
+  const leadingEmpty = (
+    emptyCount: number,
+    currentAt: number,
+  ): readonly PatternViewerListItem[] => {
+    const sections = [
+      ...Array.from({ length: emptyCount }, (_, index) => ({
+        id: `e${index}`,
+        title: `Empty ${index + 1}`,
+      })),
+      { id: 'body', title: 'Body' },
+    ];
+    const steps: Step[] = [
+      { id: 'r0', sectionId: 'body' },
+      { id: 'r1', sectionId: 'body' },
+      { id: 'r2', sectionId: 'body' },
+    ];
+
+    return buildPatternViewerListItems(
+      sections,
+      steps,
+      viewsOf(steps, currentAt),
+    );
+  };
+
+  it("U6b: one leading empty section: the pattern's first step targets 0, not Body's heading", () => {
+    const items = leadingEmpty(1, 0);
+    // [H Empty 1, H Body, r0, r1, r2], the verify's input. Body's heading is 1.
+    expect(shape(items)).toStrictEqual([
+      'H Empty 1 0/2 empty',
+      'H Body 1/2',
+      'r0#0',
+      'r1#1',
+      'r2#2',
+    ]);
+    expect(restoreTargetIndex(items)).toBe(0);
+    // A later step still targets its own row.
+    expect(restoreTargetIndex(leadingEmpty(1, 1))).toBe(3);
+  });
+
+  it("U6b: two leading empty sections: the pattern's first step targets 0", () => {
+    expect(restoreTargetIndex(leadingEmpty(2, 0))).toBe(0);
+    expect(restoreTargetIndex(leadingEmpty(2, 2))).toBe(5);
+  });
+
+  it("U6b: every section but the last empty: the pattern's first step targets 0", () => {
+    const items = leadingEmpty(4, 0);
+    expect(items).toHaveLength(8);
+    expect(restoreTargetIndex(items)).toBe(0);
+  });
+
+  it("U6b: a later section's first step after an empty section targets its own heading", () => {
+    // [H A, a0, H B empty, H C, c0] with c0 current: C's heading (3), not B's.
+    const steps: Step[] = [
+      { id: 'a0', sectionId: 'A' },
+      { id: 'c0', sectionId: 'C' },
+    ];
+    const items = buildPatternViewerListItems(
+      [
+        { id: 'A', title: 'A' },
+        { id: 'B', title: 'B' },
+        { id: 'C', title: 'C' },
+      ],
+      steps,
+      viewsOf(steps, 1),
+    );
+    expect(restoreTargetIndex(items)).toBe(3);
+  });
+
+  it('U6c: follows the current step, not the first incomplete one', () => {
+    // "Work on step 5" with steps 1-4 still to do, then step 4 with steps 1-3
+    // to do: the target is the CURRENT step's place.
+    const build = (currentId: string): readonly PatternViewerListItem[] =>
+      buildPatternViewerListItems(
+        HEAD_BODY_SECTIONS,
+        HEAD_BODY_STEPS,
+        HEAD_BODY_STEPS.map((step, index) => ({
+          id: step.id,
+          index,
+          instruction: `Do ${step.id}`,
+          status: step.id === currentId ? 'current' : 'todo',
+        })),
+      );
+
+    expect(restoreTargetIndex(build('s4'))).toBe(6);
+    expect(restoreTargetIndex(build('s3'))).toBe(4);
+  });
+
   it('U7: builds and targets the paste caps (30 sections x 10 steps)', () => {
     const sections = Array.from({ length: 30 }, (_, index) => ({
       id: `sec${index}`,
@@ -269,5 +359,30 @@ describe('patternViewerListKey (issue #86)', () => {
       's4',
       's5',
     ]);
+  });
+});
+
+describe('nowOnStepLabel (issue #86)', () => {
+  it('ends the sentence once, whatever the section title ends with', () => {
+    expect(nowOnStepLabel(4, 'Body')).toBe('Now on step 4, in Body.');
+    expect(nowOnStepLabel(3, 'Finish. Then rest?')).toBe(
+      'Now on step 3, in Finish. Then rest?',
+    );
+    expect(nowOnStepLabel(2, 'Eyes (make 2)')).toBe(
+      'Now on step 2, in Eyes (make 2).',
+    );
+    expect(nowOnStepLabel(5, 'Last round!')).toBe(
+      'Now on step 5, in Last round!',
+    );
+    expect(nowOnStepLabel(6, 'Edging, etc.')).toBe(
+      'Now on step 6, in Edging, etc.',
+    );
+    expect(nowOnStepLabel(7, 'And so on\u2026')).toBe(
+      'Now on step 7, in And so on\u2026',
+    );
+  });
+
+  it('is the base wording, byte for byte, without a section', () => {
+    expect(nowOnStepLabel(3, undefined)).toBe('Now on step 3.');
   });
 });
