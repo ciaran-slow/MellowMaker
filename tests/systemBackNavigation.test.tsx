@@ -505,8 +505,10 @@ describe('the system-back listener is scoped to focus, not to mount', () => {
 
 describe('a screen reused for another record sends system back to that record', () => {
   // The editor route is one hidden `Tabs` screen whose `patternId` param
-  // changes, so the instance (and its focus-scoped listener's closure) outlives
-  // the first pattern. The listener must read the latest parent, not the first.
+  // changes. Since #91 the route keys the screen on that param, so B's editor is
+  // a fresh instance with its own listener; before that the instance (and its
+  // focus-scoped listener's closure) outlived the first pattern. Either way the
+  // listener must answer with B's parent, not A's.
   it("pattern editor: after A's editor, B's editor's system back lands on B's viewer", async () => {
     const first = await seedPattern('Sky Scarf');
     const second = first.database.repositories.patterns.createPattern({
@@ -990,10 +992,14 @@ describe('a confirmation dialog does not survive a params-only navigation to ano
     await waitFor(() => {
       expect(result.getPathname()).toBe(href);
     });
-    // Let B's arrival read land before asserting on what B shows.
-    await act(async () => {
-      jest.advanceTimersByTime(200);
-    });
+    // Let B's reads land before asserting on what B shows. They cascade — a
+    // working view's counter mounts only once the view is ready — so advance
+    // one level per `act`, letting React commit each before the next.
+    for (let level = 0; level < 4; level += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(100);
+      });
+    }
   }
 
   async function seedTwoPatterns() {

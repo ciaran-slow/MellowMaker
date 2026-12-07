@@ -48,6 +48,8 @@ export interface PatternEditorAnnouncement {
 export interface PatternEditor {
   readonly state: PatternEditorState;
   retry(): void;
+  /** Re-reads the pattern in place on focus; never shows `loading`. */
+  refresh(): void;
   /** Commits a new pattern and its ordered steps in one transaction. */
   createDraftPattern(input: CreatePatternInput): string | undefined;
   saveDetails(input: PatternDetailsDraft): void;
@@ -390,9 +392,22 @@ export function usePatternEditor(patternId?: string): PatternEditor {
     setAttempt((previous) => previous + 1);
   }, [patternId]);
 
+  const refresh = useCallback(() => {
+    if (patternId === undefined) {
+      return;
+    }
+
+    // Re-runs the load effect without passing through `loading`, so a focused,
+    // already-loaded form stays mounted and keeps its drafts (the
+    // `usePatternViewer.refresh` shape). A pattern deleted while this editor
+    // sat hidden reads as `missing` (issue #91).
+    setAttempt((previous) => previous + 1);
+  }, [patternId]);
+
   return {
     state,
     retry,
+    refresh,
     createDraftPattern,
     saveDetails,
     announcement,

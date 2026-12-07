@@ -170,6 +170,12 @@ describe('focus read budget: editors and record-to-record arrivals (issue #91)',
     await waitFor(() => {
       expect(result.getPathname()).toBe(href);
     });
+    // A same-record return keeps the form mounted, so nothing on screen waits
+    // for the focus re-read; let it land. A read loop would still show here as
+    // more than one.
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
   }
 
   it('reads the pattern once each time the pattern editor is focused', async () => {

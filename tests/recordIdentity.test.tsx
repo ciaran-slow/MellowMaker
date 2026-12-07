@@ -92,6 +92,20 @@ function counterLabel(seeded: Seeded, kind: 'pattern' | 'guide', id: string) {
   }).label;
 }
 
+/**
+ * Lets every queued load land. Loads run in a (faked) microtask after their
+ * effect, and a working view's counter only mounts once the view itself is
+ * ready, so the reads cascade: one timer advance per level, each in its own
+ * `act` so React commits the level before the next one is queued.
+ */
+async function settle(): Promise<void> {
+  for (let level = 0; level < 4; level += 1) {
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+  }
+}
+
 async function navigate(
   result: ReturnType<typeof renderRouter>,
   href: string,
@@ -257,9 +271,7 @@ describe('pattern editor: shows the pattern it was opened for', () => {
     await navigate(result, `/patterns/${seeded.alpha}/edit`);
 
     // The arrival re-read has landed and still did not re-seed the draft.
-    await act(async () => {
-      jest.advanceTimersByTime(200);
-    });
+    await settle();
     expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('Alpha typed');
     expect(pattern(seeded, seeded.alpha)?.pattern.title).toBe('Alpha');
   });
@@ -396,9 +408,7 @@ describe('guide editor: shows the guide it was opened for', () => {
 
     await pressTab(result, 'Guides', '/guides');
     await navigate(result, `/guides/${seeded.guideAlpha}/edit`);
-    await act(async () => {
-      jest.advanceTimersByTime(200);
-    });
+    await settle();
 
     expect(screen.getByRole('button', { name: 'Add 3 steps' })).toBeOnTheScreen();
     expect(
@@ -450,6 +460,7 @@ describe('working views: a counter rename draft stays with its record', () => {
     });
     await navigate(result, `/patterns/${seeded.bravo}`);
     await screen.findByRole('header', { name: 'Bravo' });
+    await settle();
 
     expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
     expect(screen.getByLabelText('Rows: 7')).toBeOnTheScreen();
@@ -473,6 +484,7 @@ describe('working views: a counter rename draft stays with its record', () => {
     });
     await navigate(result, `/guides/${seeded.guideBravo}`);
     await screen.findByRole('header', { name: 'Guide Bravo' });
+    await settle();
 
     expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
     expect(screen.getByLabelText('Rows: 7')).toBeOnTheScreen();
@@ -495,9 +507,7 @@ describe('working views: a counter rename draft stays with its record', () => {
       expect(result.getPathname()).toBe('/patterns');
     });
     await navigate(result, `/patterns/${seeded.alpha}`);
-    await act(async () => {
-      jest.advanceTimersByTime(200);
-    });
+    await settle();
 
     expect(screen.getByLabelText('Counter name')).toHaveDisplayValue('Alpha rows');
     expect(counterLabel(seeded, 'pattern', seeded.alpha)).toBe('Rows');

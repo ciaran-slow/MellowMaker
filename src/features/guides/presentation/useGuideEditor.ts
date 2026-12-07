@@ -42,6 +42,11 @@ export interface GuideEditor {
   readonly state: GuideEditorState;
   readonly refresh: RefreshStatus;
   retry(): void;
+  /**
+   * Re-reads the guide in place on focus; never shows `loading`. Named
+   * `reload` because `refresh` is the metadata-refresh status above.
+   */
+  reload(): void;
   saveDetails(input: GuideDetailsDraft): void;
   addStep(input: GuideStepAuthoringInput): void;
   /**
@@ -268,10 +273,18 @@ export function useGuideEditor(guideId: string): GuideEditor {
     setAttempt((previous) => previous + 1);
   }, []);
 
+  const reload = useCallback(() => {
+    // Re-runs the load effect without passing through `loading`, so a focused,
+    // already-loaded form stays mounted and keeps its drafts. A guide deleted
+    // while this editor sat hidden reads as `missing` (issue #91).
+    setAttempt((previous) => previous + 1);
+  }, []);
+
   return {
     state,
     refresh,
     retry,
+    reload,
     saveDetails,
     addStep,
     appendImportedSteps,
