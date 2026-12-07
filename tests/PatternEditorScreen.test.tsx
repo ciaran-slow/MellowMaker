@@ -753,6 +753,32 @@ describe('PatternEditorScreen', () => {
       expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
     });
 
+    // #82 verify finding 5: the rename field's repeat was pinned on iOS only.
+    it('Android: a blank rename saved twice advances the alert identity', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: [],
+      });
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section' }));
+      await fireEvent.changeText(screen.getByLabelText('Section name'), ' ');
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+      const first = screen.getByRole('alert').props.nativeID;
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+
+      expect(announce).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+      expect(persisted(created.pattern.id).sections).toStrictEqual(['Steps']);
+    });
+
     /** Body [b0], Arm [x0], Arm [y0]: two sections share a title. */
     function bodyArmArm() {
       const created = repositories.patterns.createPattern({
