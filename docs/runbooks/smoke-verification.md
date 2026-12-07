@@ -185,6 +185,11 @@ things **in the same exchange, before posting**:
   (the plan skill §4 rule on non-goals). #73's Android deferral was granted
   without "the back gesture from a pattern still lands on Stitches" in view, and
   was withdrawn mid-PR once the owner heard it.
+- [ ] **For a schema change, ask whether each phone held data from before the
+  update**, and record yes or no per phone with the owner's before/after notes.
+  A "no" means the upgrade step was not exercised. Ask in the same exchange
+  whether to exercise it (from an older build) or rest it on the fixture test.
+  #82's pass came back with an empty iPhone and an unknown Android phone.
 
 **Any owner decision that withdraws or grants a deferral, or changes a
 criterion, while a PR is open updates the records that quote it in the same
@@ -310,6 +315,31 @@ build or entry writes:
   lists it as a run-or-defer question for the owner. #80's script had no
   screen-reader step. AC4's device half then sat under the Android deferral, and
   nothing covered it once that deferral was withdrawn.
+
+### Combined builds: what a pass covers, and the schema order
+
+Batch 2 (#103) was checked as one integration build published over the air. A
+pass on such a build is evidence for **that combination at that commit**:
+
+- It covers a constituent PR only while that PR's head is unchanged since the
+  check. If a PR changes afterwards, name the steps the change touches and re-run
+  them. It also covers the merge only if the PRs merge together or the merged
+  tree contains the whole combination.
+- **Before publishing it, read each constituent PR's verify review for findings
+  that name another PR in the build.** Each one becomes a script step or a filed
+  issue before the merge. #90's review named #84's `holdFocusedField()`, did
+  neither, and the gap shipped as #105.
+- **A schema version only moves forward on a phone.** Once a build carrying
+  migration N has reached a phone, any build without it shows the
+  `unsupported-schema-version` failure screen there until the app is deleted,
+  with its data. So #90's build forced every later device check onto builds that
+  contained it. Before `eas update`, compare `LATEST_SCHEMA_VERSION` in the tree
+  you are publishing (`grep 'LATEST_SCHEMA_VERSION =' src/data/sqlite/migrations.ts`)
+  with `origin/main`'s and with the last build published to that channel. Never
+  publish a lower one.
+- **The upgrade step needs a phone with older data.** See the plan skill's §4.2:
+  which phone holds data from the previous version is settled before the build is
+  installed, not discovered in the result.
 
 ### Clearing an entry
 
