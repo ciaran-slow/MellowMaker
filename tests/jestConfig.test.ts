@@ -54,6 +54,12 @@ describe('repository gate configuration', () => {
     expect(matches(path.join(repoRoot, '.expo/types/x.test.ts'))).toBe(true);
   });
 
+  it('gives every case a budget a cold real-router render cannot overrun (issue #73 retro)', () => {
+    // At the 5 s default, one cold overrun leaves an `act()` open and reddens
+    // every later case in its file.
+    expect(jestConfig.testTimeout).toBeGreaterThanOrEqual(30_000);
+  });
+
   it('keeps agent worktrees out of the ESLint run', () => {
     const ignores = eslintConfig.flatMap((entry) => entry.ignores ?? []);
 

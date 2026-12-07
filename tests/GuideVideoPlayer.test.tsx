@@ -157,9 +157,8 @@ describe('GuideVideoPlayer unmount lifecycle (NFR-10)', () => {
     const captured = player();
     const onError = getLastYoutubeProps()?.onError;
 
-    await act(async () => {
-      view.unmount();
-    });
+    // RNTL 14's `unmount` is async and runs its own `act`.
+    await view.unmount();
 
     // A seek after unmount is a no-op: the player ref is released on teardown, so
     // nothing is seeked (and nothing throws by dereferencing a torn-down player).
