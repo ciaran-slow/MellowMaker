@@ -1069,12 +1069,12 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   precomputed next unit, and a table row looks ahead at most one row's width
   (or two, to tell a count from the next row's number); an image caption looks
   for its nearest non-citation line on each side, passing over blank lines and
-  at most eight other citation lines. `tests/pastedPatternGuarantees.test.ts` times
-  seventeen adversarial shapes at a quarter of the cap and at the cap: each must
-  parse in under a second at the cap (every quadratic found so far took 15–38 s
-  there), and the growth ratio (<10×) is asserted only when the small input
-  takes at least 20 ms, because a ratio of millisecond timings is noise on a
-  shared runner.
+  at most eight other citation lines; a labelled table's extent (below) visits
+  each row-number line once. `tests/pastedPatternGuarantees.test.ts` times
+  eighteen adversarial shapes at the cap: each must parse in under a second
+  there (every quadratic found so far took 15–38 s). No growth ratio is
+  asserted (fix loop 6): under CPU load noise alone reached 11×, and no
+  threshold separates linear (≈4×) from quadratic (≈16×) at these sizes.
 - Markup is stripped (`#` headings, a markdown bold pair `**x**`/`__x__` whose
   content neither starts nor ends with a space, `-`/`*`/`•`/`+` bullets, a `>`
   quote marker); a **single `*` is kept**, because it is crochet's repeat
@@ -1170,13 +1170,33 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   re-anchors at the next row's number. **A flattened table that starts with a
   labelled row such as `Foundation` or `MR` is shown one cell per step; read it
   in the review** (fix loop 5). Such a table (its first line after the header
-  is not a row number or range) is never composed: every cell is its own step,
-  in order, its numbers as pasted, and only the header cells are dropped. With
-  a cell missing, a regular reading of it cannot be told apart from one
-  shifted by a cell (counts that rise by one read exactly like row numbers),
-  so no reading is chosen. A table whose first line after the header is not a
-  row number and has no row number within one row's width is not read as a
-  table at all. The table ends when a row is complete
+  is a cell that is not a plain row number or range) is never composed. With a
+  cell missing, a regular reading of it cannot be told apart from one shifted
+  by a cell (counts that rise by one read exactly like row numbers), so no
+  reading is chosen. Instead it has an **extent** (fix loop 6), which only
+  says how far "kept as written" reaches: from every row number within one
+  row's width of the label, the chain of consecutive numbers is followed, each
+  within one row's width of the one before (blank lines and dash cells not
+  counted; every line reading the next number is tried, since a count can read
+  as one); the table ends after the furthest number any chain reaches and that
+  row's cells — at most one line per remaining column, stopped early by a
+  blank line, a line that is not a cell, another table's header or the end of
+  the text. **Every line inside the extent is its own step, verbatim, in
+  order** (not a heading, not notes, not joined to a neighbour), except dash
+  cells, dropped as markup; the header cells are dropped. A line after the
+  extent is read as an ordinary line; one can fall inside it when the last row
+  is short of cells (it is then a step as written). A row whose number does not
+  follow within one row's width of the previous one (a gap, or a row with more
+  cells than columns), or a list item, heading or bold line inside the table,
+  ends the extent, and what follows is read line by line. In 120 000 generated
+  labelled tables (0–2 cells missing, notes such as `Blue` or `Right side`, row
+  numbers such as `Rnd 4`) every cell fell inside. A table whose first line
+  after the header has no row number within one row's width is not read as a
+  table at all, and neither is a header whose next line is not a cell (a list
+  item, heading, bold line or citation): its lines are read one by one. A line
+  is dropped as `markup-only` only when it has no letter or digit once its
+  markup is stripped, and as `table-header-cell` only when a header scan
+  matched it; any other line is placed. The table ends when a row is complete
   or cannot grow and the next row's number does not follow; the **last row**
   takes cells only up to its count, so a line after the table is read as a
   line — and so the last row's note, if it has one, is a step of its own after
@@ -1201,8 +1221,9 @@ outside `src/domain`; review helpers in `pastedPatternDraft.ts`):
   run. A table with an **empty instruction cell** is not covered: a cell can
   then be composed in the wrong role. Nothing is lost in any case, and the
   review shows every step. Known limits: a flattened table that starts with a
-  labelled row (`Foundation`, `MR`, `Start`) is never composed, whatever its
-  cells, so its rows reach the review one cell per step; a last row whose
+  labelled row (`Foundation`, `MR`, `Start`) — or whose first row number has
+  text after it (`1 (MR)`, `R1-R2`) — is never composed, whatever its cells,
+  so its rows reach the review one cell per step; a last row whose
   instruction cell is empty reads the line after the table as its instruction;
   a last row whose count is its own number plus one, followed by text (`5` /
   `DEC around` / `6` / `Fasten off…`), keeps `6` as its own step; a real note
