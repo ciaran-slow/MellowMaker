@@ -164,6 +164,12 @@ loop 5 did this twice — two prescribed table-reading rules each misread pinned
 generated tables — and the eventual answer was a different, narrower rule. A
 prescribed rule that is wrong and pushed costs a whole review round.
 
+**A fix that adds a mechanism driven by an event writes plan §4.3's action →
+event table in the PR body's fix section.** A fix loop has no plan stage to do
+it. #84's fix for D-2 followed *Add step* from `onContentSizeChange`, and the
+re-verify found the state where that event never fires (R-1: content shorter
+than the viewport, so the add is not followed and the hold is never spent).
+
 Migrate every affected caller and remove obsolete paths. Do not leave shims,
 parallel conventions, TODO implementations, placeholder data, or scope added
 “while here.”
@@ -464,6 +470,18 @@ surfaces, the others are still yours: the ACs bound what the *product* owes, not
 what the diff can silently lose. If a surface genuinely cannot be driven in this
 harness, say which one and why in the PR body as a coverage gap, so it lands in
 `docs/runbooks/test-debt.md` rather than being discovered by the next revert.
+
+**A call that sites must make because of what they do also needs a walk guard
+that finds those sites by what they do.** Per-site tests pin only the sites that
+exist today. #84 pinned `holdFocusedField()` at both add-step submits (its M7 and
+M8). Then #90's `AddSectionField`, a third submit that adds a row above a focused
+field, shipped without the call (#105). So in the same PR, add a walk over
+`src/`, defaulting to included, that finds every site by its behaviour. For the
+hold, that is a component rendering `CraftTextField` whose submit calls an
+`onAdd…` callback and clears its own value. The walk requires the call before the
+callback. It names each exemption with its reason (`GuidePasteSection`: the
+field unmounts before the steps land). It has a non-tautology case. Carrier A in
+`tests/keyboardAvoidance.test.tsx` is the shape to copy.
 
 When a test guards a **set** of modules/files against a contract (an
 enumeration/boundary guard — e.g. "no core module imports the network seam"),

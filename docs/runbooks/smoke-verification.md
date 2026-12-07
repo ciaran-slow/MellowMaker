@@ -190,6 +190,13 @@ things **in the same exchange, before posting**:
   A "no" means the upgrade step was not exercised. Ask in the same exchange
   whether to exercise it (from an older build) or rest it on the fixture test.
   #82's pass came back with an empty iPhone and an unknown Android phone.
+- [ ] **When a scenario names a device condition, ask for that value per
+  phone.** A device condition is an OS version, a device model or a text size. A
+  pass that does not give the value does not clear that scenario. Record the
+  scenario as still open and name the missing value. #81's D-3 needs Android 15+
+  (edge-to-edge enforced). Its R-1 needs an iPad, or the largest iPhone at a
+  small text size. The result recorded neither, so the Android pass is still
+  unproven for Android 15+.
 
 **Any owner decision that withdraws or grants a deferral, or changes a
 criterion, while a PR is open updates the records that quote it in the same

@@ -372,6 +372,19 @@ Four rules make that cheap next time:
   untouched, because it rests on `VirtualizedList`'s own branch and on no ordering
   at all. That separation is what made a wrong ordering a degradation instead of a
   defect, and it is worth stating deliberately rather than discovering afterwards.
+- **List every maker action that moves what the mechanism follows, and the event
+  each one produces. An action that produces no event is a scenario.** Write it
+  as a table: action → event → if none fires, what the maker sees. Include
+  actions this plan newly makes reachable. #81's plan cited the right emitter and
+  even wrote that a field at its 48pt floor "produces no layout change at all, so
+  … no event fires — consistent either way". It never paired that with its own
+  finding that iOS pins a multiline caret flush to the keyboard, so the first wrap
+  went under the keyboard (verify D-1). It said the reveal runs only on a keyboard
+  frame change, but did not list *Add step*. Its own `keyboardShouldPersistTaps:
+  'handled'` made that tap reachable with the keyboard up (D-2). The fix then
+  followed *Add step* from `onContentSizeChange`. That event never fires while a
+  `flexGrow: 1` content container is shorter than the viewport (re-verify R-1). A
+  "no event" row that leaves the field hidden is a defect, not a footnote.
 
 ## 5. Write a buildable one-PR plan
 

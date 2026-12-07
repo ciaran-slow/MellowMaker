@@ -191,6 +191,14 @@ alone is a finding. For every "checked by" claim in a doc the PR adds, mutate th
 **consumer** of the pinned value as well as the value itself (#80: the constants
 were pinned and the renderer was not).
 
+For a mechanism driven by an event, find the plan §4.3 action → event table, or
+the PR body's table for a fix. A missing table is a finding. Then derive one
+action the table leaves out, or one "no event" row where the maker's outcome is
+wrong. #81's D-1, D-2 and R-1 were all actions with no event behind them.
+
+For a call that sites must opt into (build §6), check for the walk guard that
+finds sites by behaviour. Per-site tests alone are a finding (#105).
+
 Use a narrowly targeted temporary mutation or scratch test when it materially
 reduces uncertainty about high-risk coverage. Restore it immediately and
 confirm the worktree matches the PR head before reporting. Never leave review
