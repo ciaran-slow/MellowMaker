@@ -49,7 +49,9 @@ SE-class frame, `375 − 64 = 311pt`, one unit is `1.4136pt`, and the diagram is
 197.9pt tall. Every width in §4 is quoted at both scales.
 
 **Safe area.** Nothing is painted within `DIAGRAM_SAFE_INSET = 6` units of the
-viewBox edge. Inside it the canvas is split into three columns:
+viewBox edge. (Jest enforces the 6 units for centre-lines and the viewBox for paint;
+Single crochet's paint comes no nearer than 6.125 units, measured by PR #87's
+verify.) Inside it the canvas is split into three columns:
 
 - the **drawing region**, `x ∈ [28, 192]`, `y ∈ [6, 134]` — fabric, hook, yarn
   and arrows, and nothing else;
@@ -225,6 +227,12 @@ A stitch exports one `elements` record (id → element) and, per step,
 
 Every suite would stay green over five clear diagrams and five unintelligible
 ones alike. The only test of quality is the owner's on-device gate.
+
+The left column is checked **as constants and as art data, not as rendered**.
+PR #87's verify changed `StitchStepDiagram` to hard-code another `viewBox`,
+drop the container's `aspectRatio`, paint the hook at the fabric width and swap
+the fabric and hook colours, and every suite stayed green. Pinning the renderer
+to this document is #104's first item (`docs/runbooks/test-debt.md`).
 
 ## 12. Constants (machine-checked)
 

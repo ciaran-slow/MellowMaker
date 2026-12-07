@@ -591,6 +591,17 @@ occupy ("every string literal in the file"), or enumerate the carriers
 explicitly, and name a falsifier fixture **per carrier** rather than one for the
 attribute form.
 
+**A contract pinned at its definition is not pinned at its consumer.** #80's
+plan compared the language document's constants table with the exported
+constants, and walked the art data against them, but named no case that the
+*renderer* uses them: a hard-coded `viewBox`, the hook painted at the fabric
+width, fabric and hook colours swapped, or a container with no `aspectRatio`
+all left every suite green (verify's C1–C5, P1), while the document said
+"Checked by Jest". When a plan pins a constant or a documented rule, name the
+case at the **code that consumes it** — the one that goes red if the consumer
+writes a literal or another role's value instead — or write the claim as
+"checked as data, not as rendered".
+
 ### 6.1 Pre-registering a spike's go/no-go thresholds
 
 A spike exists to produce numbers, and pre-registering its thresholds before any
@@ -678,6 +689,34 @@ plan must carry all four of these:
 - [ ] **What the maker can correct in the review is not a blocker.** Say which
   misreadings the review screen shows and the maker can fix, so verify can route
   them to a follow-up instead of a fix loop (verify skill §6).
+
+### 6.3 Visual or subjective output: the owner sees one before anything scales
+
+#46 ran a whole plan → build → verify → retro cycle on a stitch animation. Its
+four thresholds were frame rate, bundle size, authoring time and no regression;
+none was "the owner has seen one on the phone and likes it". The retro posted a
+provisional GO for authoring eleven more stitches. The owner then opened the app:
+the stroke never animated (Reanimated's animated props did not reach the native
+SVG path, and both libraries were mocked in Jest), and the art was below the bar.
+#80 replaced it with a prototype gate because the issue body asked for one. For
+any issue whose output is judged by looking at it — art, diagrams, motion,
+illustration, a new visual style:
+
+- [ ] **Threshold zero: the mechanism visibly runs on the owner's current device
+  surface** (`docs/runbooks/smoke-verification.md` §1). It comes before any
+  other threshold is measured. A mechanism that only Jest has seen run is
+  unproven, however green the suite.
+- [ ] **One instance first, judged by the owner on the device, then scale.**
+  The plan authors one (one stitch, one screen) and stops. The owner's
+  judgement is an acceptance criterion with its own steps, threshold and
+  verdict wording (§6.1's owner-run measurement), and a test keeps the build
+  from making a second one before the verdict (#80's
+  `Object.keys(STITCH_DIAGRAMS)` pin).
+- [ ] **No recommendation to scale — provisional or not — rests on numbers
+  alone.** Size and speed can rule a design out. Only the owner's verdict can
+  rule it in.
+- [ ] **Each step of the owner gate is its own `[AC]` step**, so that a batch
+  "all good" does not stand in for it (`smoke-verification.md` §3).
 
 ## 7. Post and confirm
 

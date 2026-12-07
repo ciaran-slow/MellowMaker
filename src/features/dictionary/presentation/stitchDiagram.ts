@@ -111,9 +111,10 @@ export const MAX_LABELS_PER_STEP = 3;
  * Stroke colours are token-only and measured. Every card role clears the 3:1
  * non-text threshold against both the white card (`#FFFFFF`) and the off-white
  * backdrop (`#F9F8F6`); the label is text and clears 4.5:1 on both. The bright
- * accents (`pink`, `teal`, `yellow`, `blue`) do not and are excluded by
- * measurement, not by convention — `tests/accessibilityContrast.test.ts` holds
- * every half of that.
+ * accents `pink`, `teal` and `yellow` do not and are excluded by measurement.
+ * Bright `blue` (`#118AB2`) does clear 3:1 (3.96:1 on the card, 3.73:1 on the
+ * backdrop); it is kept out by the allowed-colour list, not by measurement —
+ * `tests/accessibilityContrast.test.ts` holds both halves.
  *
  * `yarnCore` is the deliberate, enumerated exemption: it only ever paints
  * *inside* the `yarn` casing, so it is measured against that casing (4.52:1)

@@ -2,9 +2,10 @@ type Block = { source: string; fields: Record<string, string> };
 
 // The checker is a CommonJS repo script (it shells out to `gh`), not app source.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { parseBlocks, evaluate } = require('../scripts/check-stage-provenance.js') as {
+const { parseBlocks, evaluate, parseTargets } = require('../scripts/check-stage-provenance.js') as {
   parseBlocks: (body: string, source: string) => Block[];
   evaluate: (blocks: Block[]) => { problems: string[]; warnings: string[] };
+  parseTargets: (args: string[]) => { issue: string; pr?: string }[] | null;
 };
 
 /**
@@ -232,6 +233,49 @@ describe('stage-independence rules', () => {
     expect(result.problems).toStrictEqual([]);
     expect(result.warnings).toStrictEqual([
       'build and verify both ran on "model-b" — allowed, but a different model for verify is preferred',
+    ]);
+  });
+});
+
+/**
+ * Issue #80 retro: #103 merged six PRs under a body saying each had its own
+ * plan, build and verify records. #87's verify had been held for the owner's
+ * art verdict and was found missing only by chance, and #85 had no stage
+ * records at all. The merge gate is one run over every carried issue/PR, so the
+ * argument parser must never read a pair list as something else.
+ */
+describe('stage-provenance targets (the merge gate)', () => {
+  it('keeps the single-issue form: <issue> and <issue> <pr>', () => {
+    expect(parseTargets(['80'])).toStrictEqual([{ issue: '80', pr: undefined }]);
+    expect(parseTargets(['80', '87'])).toStrictEqual([{ issue: '80', pr: '87' }]);
+  });
+
+  it('reads every <issue>:<pr> pair of an integration PR, in order', () => {
+    expect(parseTargets(['73:88', '79:83', '80:87', '81:84', '82:90'])).toStrictEqual([
+      { issue: '73', pr: '88' },
+      { issue: '79', pr: '83' },
+      { issue: '80', pr: '87' },
+      { issue: '81', pr: '84' },
+      { issue: '82', pr: '90' },
+    ]);
+  });
+
+  it('refuses a pair list mixed with bare numbers rather than guessing', () => {
+    expect(parseTargets(['80:87', '73', '88'])).toBeNull();
+  });
+
+  it('refuses malformed input instead of checking nothing', () => {
+    expect(parseTargets([])).toBeNull();
+    expect(parseTargets(['80', '87', '88'])).toBeNull();
+    expect(parseTargets(['80:87:1'])).toBeNull();
+    expect(parseTargets(['80:pr'])).toBeNull();
+    expect(parseTargets(['#80'])).toBeNull();
+  });
+
+  it('fails a carried PR whose verify never posted, though plan and build did', () => {
+    // #87 as it stood on 2026-12-07 before its held verify ran.
+    expect(problemsFor([fresh('plan', 'model-a'), fresh('build', 'model-b')])).toStrictEqual([
+      'verify: no Stage-Provenance block found in any posted artifact',
     ]);
   });
 });

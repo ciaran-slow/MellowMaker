@@ -15,6 +15,13 @@
  * verify (docs/runbooks/decision-issues.md); those names are accepted aliases.
  *
  * Usage: node scripts/check-stage-provenance.js <issue> [<pr>]
+ *        node scripts/check-stage-provenance.js <issue>:<pr> [<issue>:<pr> ...]
+ *
+ * The second form is the merge gate (docs/runbooks/stage-independence.md §3):
+ * one run over every issue/PR an integration PR carries. #103 merged six PRs
+ * under a body saying each had "its own plan, build and verify records"; #87's
+ * verify had been held and was found missing only by chance, and #85 had no
+ * stage records at all.
  *
  * Requires the GitHub CLI, and network access, so it is deliberately NOT part
  * of `npm run lint` or `npm run test:ci`: a green build must never be mistaken
@@ -174,32 +181,74 @@ function evaluate(blocks) {
   return { problems, warnings };
 }
 
-function main() {
-  const [issue, pr] = process.argv.slice(2);
+/**
+ * Read the command line into `{ issue, pr }` targets. `<issue> [<pr>]` is the
+ * original single-issue form; any argument containing `:` switches to the
+ * merge-gate form, where every argument must be `<issue>:<pr>` — a merge
+ * always has a PR — so `80:87 73 88` cannot be silently read as three issues.
+ * Returns `null` for anything else.
+ */
+function parseTargets(args) {
+  const isNumber = (value) => /^\d+$/.test(value);
+  if (args.length === 0) {
+    return null;
+  }
+  if (!args.some((arg) => arg.includes(':'))) {
+    if (args.length > 2 || !args.every(isNumber)) {
+      return null;
+    }
+    return [{ issue: args[0], pr: args[1] }];
+  }
+  const targets = [];
+  for (const arg of args) {
+    const [issue, pr, extra] = arg.split(':');
+    if (extra !== undefined || !isNumber(issue) || pr === undefined || !isNumber(pr)) {
+      return null;
+    }
+    targets.push({ issue, pr });
+  }
+  return targets;
+}
 
-  if (!issue) {
-    console.error('usage: node scripts/check-stage-provenance.js <issue> [<pr>]');
+function main() {
+  const targets = parseTargets(process.argv.slice(2));
+
+  if (!targets) {
+    console.error(
+      'usage: node scripts/check-stage-provenance.js <issue> [<pr>]\n' +
+        '       node scripts/check-stage-provenance.js <issue>:<pr> [<issue>:<pr> ...]',
+    );
     process.exit(2);
   }
 
-  const { problems, warnings } = evaluate(collect(issue, pr));
+  let failed = 0;
+  for (const { issue, pr } of targets) {
+    const label = pr ? `issue #${issue} / PR #${pr}` : `issue #${issue}`;
+    const { problems, warnings } = evaluate(collect(issue, pr));
 
-  for (const warning of warnings) {
-    console.log(`warning: ${warning}`);
+    for (const warning of warnings) {
+      console.log(`warning (${label}): ${warning}`);
+    }
+
+    if (problems.length > 0) {
+      failed += 1;
+      console.error(`Stage independence: ${problems.length} problem(s) for ${label}:`);
+      for (const problem of problems) {
+        console.error(`  - ${problem}`);
+      }
+    } else {
+      console.log(
+        `Stage independence: every stage of ${label} declared a fresh context with a consistent model record.`,
+      );
+    }
   }
 
-  if (problems.length > 0) {
-    console.error(`Stage independence: ${problems.length} problem(s) for issue #${issue}:`);
-    for (const problem of problems) {
-      console.error(`  - ${problem}`);
-    }
-    console.error('See docs/runbooks/stage-independence.md.');
+  if (failed > 0) {
+    console.error(
+      `${failed} of ${targets.length} target(s) failed. Do not merge on them. See docs/runbooks/stage-independence.md.`,
+    );
     process.exit(1);
   }
-
-  console.log(
-    `Stage independence: every stage of issue #${issue} declared a fresh context with a consistent model record.`,
-  );
 }
 
 if (require.main === module) {
@@ -209,6 +258,7 @@ if (require.main === module) {
 module.exports = {
   parseBlocks,
   evaluate,
+  parseTargets,
   STAGES,
   OPTIONAL_STAGES,
   KNOWN_STAGES,
