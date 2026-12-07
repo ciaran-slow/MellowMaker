@@ -1520,15 +1520,19 @@ One convention introduced by the keyboard fix (issue #81):
   which is why the offset simply did not move when the keyboard opened and a
   step field low on an editor screen was covered from the second step onward.
   The prop is inert on Android, so it is set unconditionally rather than behind
-  a `Platform.OS` branch. **Android's half is unverified on this React Native
-  version.** `ReactScrollView` does scroll a focused child into view
+  a `Platform.OS` branch. **Android's half is owner-verified on one device, not
+  explained from source.** `ReactScrollView` does scroll a focused child into view
   (`scrollsChildToFocus`, default `true`) and Expo does default the window to
   `adjustResize`, but `react-native` 0.86.2 targets SDK 36 and enables
   edge-to-edge wherever the OS enforces it (`WindowUtil.kt`), and no installed
   Android source was found applying the IME inset to the content view — so
-  "the window shrinks to the area above the keyboard" is the #16 device pass's
-  question (scenario D-3 in the deferred-smoke entry), not a fact this
-  convention rests on.
+  "the window shrinks to the area above the keyboard" is not a fact this
+  convention rests on. The owner's 2026-12-07 device result
+  (<https://github.com/ciaran-slow/MellowMaker/issues/81#issuecomment-7475107185>)
+  records the step field staying above the keyboard on their Android phone
+  (scenario D-3 in the deferred-smoke entry passing there); the Android version
+  was not stated, so whether that phone enforces edge-to-edge is not
+  established, and #16 keeps D-3 for an Android 15+ device.
   `KeyboardAvoidingView` was **rejected**: it sets its own bottom padding,
   height or position from keyboard events and never touches the scroll offset or
   looks at the first responder, so it would shrink the viewport to the keyboard's
@@ -1586,8 +1590,8 @@ One convention introduced by the keyboard fix (issue #81):
   `multiline` set, and asserts the rule on all ten routes through
   `renderRouter`. **Keyboard
   geometry itself is unassertable in Jest** — no layout engine, no keyboard, no
-  `UIScrollView` — so where the caret lands on glass is the owner's device pass,
-  scripted in
+  `UIScrollView` — so where the caret lands on glass is the owner's device pass
+  (passed on the owner's iPhone and Android phone, 2026-12-07), scripted in
   [`runbooks/deferred-smokes/081-issue-81.md`](./runbooks/deferred-smokes/081-issue-81.md).
 
 One convention introduced by the static stitch step diagrams (issue #80, which
