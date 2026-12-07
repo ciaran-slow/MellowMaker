@@ -1394,10 +1394,16 @@ items in the same `FlatList` data (`patternViewerListItems.ts`), not a
 header-aware rule above covers it with no change to `usePatternPositionRestore`.
 The screen passes `restoreTargetIndex(items)`: the current step's row, or its
 section's heading when it is the first step of that section, so a maker reopens
-seeing which part of the make they are in (the first step of the whole pattern
-is row 0, so it still does not scroll). Heading keys are prefixed
-(`section:<id>`) because `VirtualizedList` caches each cell's measured metrics by
-key, and a heading sharing a key with a step would read that step's offset. A
+seeing which part of the make they are in. When the current step is the first
+step of the whole pattern — no step row precedes it, however many headings do,
+empty sections included — the target is `0`, which the hook's `<= 0` guard reads
+as "already there", so a pattern not yet started never scrolls on open (#86's fix
+loop: a leading empty section had made it scroll past the chrome). Heading keys
+are prefixed (`section:<id>`) because `VirtualizedList` caches each cell's
+measured metrics by key and `getCellMetrics` rejects a cached frame whose
+recorded index differs from the asked-for one, so a heading sharing a key with a
+step would leave one of them with the average-length estimate instead of its own
+measured offset. A
 pattern with one section has no heading, so its items, indices and offsets are
 the steps' own. The restore is
 **once per mount**: a completion tap or a counter tap can never move the list out

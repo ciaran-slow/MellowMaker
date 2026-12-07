@@ -98,11 +98,16 @@ export function patternViewerListKey(item: PatternViewerListItem): string {
 
 /**
  * The **list index** the viewer opens at (issue #63's restore, given a list
- * index since #86): the current step's row, or its section's heading when the
- * current step is the first step of its section, so the maker lands seeing which
- * part of the make they are in. `-1` when nothing is current (no steps, or all
- * complete). For the first step of the whole pattern this is `0`, which the
- * restore treats as "already there".
+ * index since #86):
+ *
+ * - `-1` when nothing is current (no steps, or all complete): no scroll.
+ * - `0` when the current step is the **first step of the whole pattern** — no
+ *   step row comes before it, whatever headings (empty sections included) do.
+ *   The restore treats `0` as "already there", so a pattern not yet started
+ *   opens at the top, title and counter in view.
+ * - Otherwise its section's heading when it is the first step of its section, so
+ *   the maker lands seeing which part of the make they are in, or else its own
+ *   row.
  */
 export function restoreTargetIndex(
   items: readonly PatternViewerListItem[],
@@ -112,6 +117,9 @@ export function restoreTargetIndex(
   );
   if (current === -1) {
     return -1;
+  }
+  if (!items.slice(0, current).some((item) => item.kind === 'step')) {
+    return 0;
   }
 
   return items[current - 1]?.kind === 'section' ? current - 1 : current;
