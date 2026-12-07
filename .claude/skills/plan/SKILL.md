@@ -175,6 +175,24 @@ the criteria conflict with **each other**, with `docs/vision.md`, or with a
 repository constraint — not when they merely outrank the issue's own guess at
 how to satisfy them.
 
+**A non-goal, a deferral, or an "unchanged by this PR" line must say what it
+leaves wrong — and when that is the issue's own symptom, it is an owner call, not
+a non-goal.** #73's owner reported that Back from a pattern landed on Stitches.
+The plan fixed the on-screen controls and listed "no change to Android hardware
+back — GO_BACK resolves to the Stitches tab" as a non-goal, while its §6 said
+"iOS and Android are identical here"; the Android deferral was granted the same
+day without that sentence in view. Told plainly, once the owner had an Android
+phone, that the back gesture still went to Stitches, the owner reversed it in one
+line, and the extension was then built with no plan and cost two more verify
+rounds and a fix loop. So for every non-goal, deferral request, or behaviour left
+unchanged on another platform or input path (system back, a deep link, a screen
+reader, a second entry point), write one sentence a maker would recognise:
+*"on Android, the back gesture from a pattern still lands on Stitches"*. If that
+sentence is the issue's reported symptom reached another way, do not file it under
+non-goals: list it as a numbered open call at the top of the plan, plan the
+narrower scope as the default, and say what the other answer would add, so any
+deferral is granted with the known-wrong behaviour in view.
+
 ### 4.1 Diagnosing a defect this environment cannot reproduce
 
 Most bug issues here are reported from the product owner's physical iPhone, and
@@ -379,6 +397,14 @@ all three of these explicitly, each with the file that will carry it:
 Skipping any of the three is a plan defect, not a build detail: none of them is
 reachable by inspecting the diff, and no mutation of the shipped code finds them
 (see the build skill's note on missing mechanisms).
+
+The same hazard covers what a screen **holds while focused**, not only what it
+reads: a focus-scoped listener or subscription, and transient screen-local state
+such as an open confirmation dialog, a status line, or a staged draft. For each
+one the plan adds, name a real-router case that arms it, leaves by the tab bar,
+returns to the **same** record and then to **another** record on the same route,
+and asserts what is shown and what the next event does (#73: a dialog left open
+across a tab press lost system back to the screen behind it on re-entry).
 
 When the plan names a specific display value or directs reuse of an existing
 component, confirm the cited data contract/query and the component's props
@@ -618,6 +644,40 @@ work either invents a number or reports one that predicts nothing about the huma
 cost the threshold was written to bound; neither is evidence. Estimate authoring
 or rollout cost from an artifact instead — bytes of authored source per stitch,
 count of distinct path strings, diff size — which a later stage can re-measure.
+
+### 6.2 A parser of text the maker brings from elsewhere
+
+#93's paste parser cost **seven verify passes and six fix loops**. The plan pinned
+six samples it wrote itself ("nothing was fetched"), all markdown-shaped, although
+the issue body said to "collect real samples". The owner's first real paste —
+an answer selected and copied in the ChatGPT app, which flattens tables to one
+cell per line and carries no markdown — failed outright. The plan then specified
+the parser rule by rule, one of them lossy ("drop chatty lines"), so every review
+found a new way to lose text, and the structural guarantee that ended it arrived
+only in fix loop 2. For any parser of pasted, imported or transcribed text, the
+plan must carry all four of these:
+
+- [ ] **One real sample, obtained through the path the maker will use**
+  (selected and copied in the named app, not its export or markdown view),
+  committed under `tests/fixtures/` with its source and copy method in the PR.
+  If the plan cannot obtain one, **"paste me one real sample from <source>"** is
+  a numbered owner open call, and the plan says the build does not start
+  without it. Self-written samples are labelled as such and never satisfy an
+  acceptance criterion that says "real" or "real-shaped".
+- [ ] **The invariants, before any rule.** Every input line gets exactly one
+  disposition; the reasons a line may vanish are a **closed list**, and each one
+  is an owner decision (§4), not a parser rule; a time bound at the length cap,
+  stated as an absolute figure; never throws.
+- [ ] **A generated-input property test per invariant**, whose oracle reads only
+  the input and the output — never the parser's own disposition or reason
+  (#93's first lossless checker trusted the parser's drop reasons and returned
+  `[]` on four pastes that lost text) — and whose generators include, for every
+  cue the rules key on, inputs **without** that cue (an instruction cell that
+  does not start with a stitch verb, a note with no digit, a labelled first
+  row). Name those negated cues in the plan.
+- [ ] **What the maker can correct in the review is not a blocker.** Say which
+  misreadings the review screen shows and the maker can fix, so verify can route
+  them to a follow-up instead of a fix loop (verify skill §6).
 
 ## 7. Post and confirm
 

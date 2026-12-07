@@ -573,6 +573,34 @@ describe('patterns navigation', () => {
       await expectLibrary(result);
       expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
     });
+
+    // The pattern editor's deep link, which G4 covers for the guide editor and
+    // nothing covered here (PR #88 first verify's coverage gap, carried by the
+    // #73 retro). With nothing behind it, its parent is still that pattern.
+    it('P6: Back to pattern from a deep-linked pattern editor lands on that viewer, not the library', async () => {
+      const database = await createAppDatabase();
+      const created = database.repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+
+      const result = renderRouter(routes, {
+        initialUrl: `/patterns/${created.pattern.id}/edit`,
+      });
+      await result;
+
+      await screen.findByRole('header', { name: 'Edit pattern' });
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+      });
+      expect(
+        await screen.findByRole('header', { name: 'Sky Scarf' }),
+      ).toBeOnTheScreen();
+    });
   });
 });
 

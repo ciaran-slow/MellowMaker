@@ -7,6 +7,13 @@ module.exports = {
   // vanishes under --runInBand. Half the cores keeps runs reliable without
   // serializing the whole suite. CI passes --runInBand, which overrides this.
   maxWorkers: '50%',
+  // A real-router case in a cold Jest process also pays for transforming the
+  // app, and can overrun the 5 s default. An overrun leaves its `act()` scope
+  // open, which reddens every later case in the file (PR #88's verify saw
+  // 20/20 red once on a cold cache, 28/28 green on re-run). 30 s removes the
+  // overrun at its cause for every suite, not one at a time; a genuinely hung
+  // case still fails, just later (issue #73 retro).
+  testTimeout: 30_000,
   setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],
   moduleNameMapper: {
     '\\.css$': '<rootDir>/tests/styleMock.js',

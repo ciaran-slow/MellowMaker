@@ -25,6 +25,20 @@ npm run test:smoke:patterns         # or the relevant .maestro/<flow>.yaml scrip
 
 Do not claim a platform or flow was exercised when it was not run.
 
+### Owner device surfaces (as of 2026-11-29) — supersede the list below where they differ
+
+- **The owner has a physical Android phone** running the EAS `preview` APK, and
+  checks Android on it. An Android device check is an acceptance criterion like
+  the iPhone one, not a deferral to #16, unless the owner defers it on the issue.
+  A plan must not assume an Android deferral (#73's plan did, and the owner
+  withdrew it mid-PR).
+- **The iPhone surface is a locally Xcode-built app, not Expo Go** — that is what
+  the owner checked on 2026-12-07 (#73's device-result comment; #94). A script
+  that says `npx expo start` / Expo Go, or uses the `exp://…/--/` deep-link form,
+  does not describe what the owner runs; ask before writing one.
+- The build machine itself is unchanged: no Android SDK, JDK or simulator
+  runtime, so no stage runs a device or Maestro.
+
 ### Environment facts for this machine (as of #14, 2026-09-03)
 
 Re-established from scratch each cycle so far; recorded here so a stage stops
@@ -151,6 +165,40 @@ measurement the environment **could** have taken (§1 — measure it), and it is
 a way to retire a criterion. Retiring one is an owner decision in its own right,
 posted on the issue with its reason, as #46's threshold (3) was.
 
+### Recording an owner device result: ask about every device-only half at once
+
+When the owner reports a device result, the session recording it does three
+things **in the same exchange, before posting**:
+
+- [ ] **Quote the owner's words, and if they could mean more than one thing, ask
+  which** — "its all good for now. keep going" (#93) had to be resolved into
+  "All six passed on both phones" before anything merged.
+- [ ] **List every device-only half the issue's criteria carry** — screen reader
+  (VoiceOver and TalkBack), Android system back, keyboard, each platform — and,
+  for each the owner did not explicitly run, **ask now: run it, or defer it to
+  #16?** Record the answer as an owner decision under condition 3.
+- [ ] **Never write a half as "stays with #16" without that decision.** #93's
+  result comment did, so the screen-reader half was neither run nor deferred,
+  and the verify of PR #87 (#80, checked on the same pass) came back "not ready —
+  records only" until the owner was asked and the deferral posted.
+- [ ] **When asking run-or-defer, say what the half does today**, in maker terms
+  (the plan skill §4 rule on non-goals). #73's Android deferral was granted
+  without "the back gesture from a pattern still lands on Stitches" in view, and
+  was withdrawn mid-PR once the owner heard it.
+
+**Any owner decision that withdraws or grants a deferral, or changes a
+criterion, while a PR is open updates the records that quote it in the same
+step.** On #73 the owner withdrew the Android deferral and made system back a
+requirement (2026-11-29); the relaying comment noted that the PR body and the
+deferred-smoke entry "still describe the Android half as deferred" and left them
+for later, and they kept saying so through a build pass, two verify rounds and a
+fix loop. So the comment ends with a **Records now stale** list (the PR body's AC
+lines, the entry's `Status:` line and any script it changes, any doc section
+quoting the old state), and those are updated — or, for a branch the session may
+not push to, handed to the build's next pass — **before the next verify runs**,
+the old wording marked superseded with a link rather than deleted. Verify treats
+a record still quoting a withdrawn or changed decision as a finding.
+
 ## 3. Log the deferred smoke (mandatory)
 
 Whenever a smoke is deferred, add **one new file** to
@@ -226,6 +274,29 @@ least the boundary region plus one control. And say plainly where an existing fl
 leg passes either way — `063-issue-63.md` records that the 3-step Maestro fixture's
 legs cannot report the difference, which is why the flow is not evidence for AC1.
 A leg that cannot fail on the thing is not evidence for it.
+
+### Tag every device-script step with what it proves
+
+#73's owner scripts ran to 12 iPhone steps and A, B1–B13, C1–C3, D1–D2 on
+Android, checked on a combined integration build; the owner answered "All six
+passed on both phones", with no per-step notes. Mapping that onto the acceptance
+criteria had to be reconstructed afterwards, and three groups (the deep link, the
+library roots, keyboard-first) ended up "not reported". Separately, the plan had
+dropped one leg of the owner's own acceptance comment (deep links) on an
+unestablished reason, and only verify noticed. So, in every device script a plan,
+build or entry writes:
+
+- **Tag each step** `[AC<n>]` when the criterion cannot be met without it, or
+  `[info]` when it is a control or an observation. Every leg of the owner's
+  stated acceptance appears as at least one `[AC<n>]` step; a leg left out is
+  named, with its reason, as a question to the owner on the issue.
+- **Put the `[AC]` steps first and keep them short**, so an overall answer can
+  honestly be read as covering them. Ask the owner for an overall pass on the
+  `[AC]` steps by number, and for any failure by step number.
+- **Record the result against the tags**: an overall pass covers the `[AC]`
+  steps it was asked about; `[info]` steps not reported individually are listed
+  as not reported, and do not hold a criterion open. Name the build that was
+  checked (commit, and whether it was this PR alone or an integration build).
 
 ### Clearing an entry
 
