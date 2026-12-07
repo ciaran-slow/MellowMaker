@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 
 import {
@@ -29,29 +29,15 @@ import tokens from '@/ui/theme/tokens.json';
 const DUPLICATE_TITLE = 'You already imported this guide';
 
 export function GuideImportScreen() {
-  const guideImport = useGuideImport();
-  const { phase } = guideImport;
-
-  // Import outcomes are spoken on iOS through the announcement seam (A11Y-07):
-  // an already-imported video, and metadata that could not be fetched. Both are
-  // transitions into a *state*, announced here over the phase rather than inside
-  // the child — the child mounts already showing the text, which the seam's
-  // first-render rule would skip. The alert regions in the children remain
-  // Android's path.
-  //
-  // The rejected link is **not** announced here (issue #66): `UrlEntryForm` owns
-  // it through `CraftInlineError`, so it can be re-spoken when the maker submits
-  // the same bad link again. That is safe only because the form is already
-  // mounted when the error arrives — the only transition into `input` carrying a
-  // `urlError` is `submitUrl` from `input` itself, and `resetToInput` always
-  // clears it — so the first-render rule never swallows it. Announcing it here
-  // as well would make VoiceOver speak the rejection twice.
-  useAnnouncement(phase.kind === 'duplicate' ? DUPLICATE_TITLE : undefined);
-  useAnnouncement(
-    phase.kind === 'review' && phase.metadata !== 'ok'
-      ? metadataUnavailableMessage(phase.metadata.unavailable)
-      : undefined,
-  );
+  // `/guides/import` has no record id and stays mounted, so its identity is the
+  // import: each saved guide remounts the flow below, resetting the phase, the
+  // link field and the review (issue #91, fix loop 1). A lookup or review the
+  // maker abandoned keeps its key and survives a visit elsewhere; a create that
+  // throws never reaches `onCreated`, so it keeps the review.
+  const [importCount, setImportCount] = useState(0);
+  const startNextImport = useCallback(() => {
+    setImportCount((count) => count + 1);
+  }, []);
 
   // The back control and Android system back both navigate to the route's
   // parent (architecture §10).
@@ -77,45 +63,82 @@ export function GuideImportScreen() {
           Import from YouTube
         </Text>
 
-        {phase.kind === 'input' ? (
-          <UrlEntryForm
-            onSubmit={guideImport.submitUrl}
-            {...(phase.urlError === undefined
-              ? {}
-              : { urlError: phase.urlError })}
-          />
-        ) : null}
-
-        {phase.kind === 'fetching' ? (
-          <View
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityLabel="Looking up this video"
-            accessibilityState={{ busy: true }}
-            accessibilityLiveRegion="polite"
-          >
-            <ActivityIndicator color={tokens.colors.teal} size="large" />
-          </View>
-        ) : null}
-
-        {phase.kind === 'duplicate' ? (
-          <DuplicateNotice
-            guideId={phase.guideId}
-            onImportAnother={guideImport.resetToInput}
-            title={phase.title}
-          />
-        ) : null}
-
-        {phase.kind === 'review' ? (
-          <GuideReviewForm
-            key={phase.videoId}
-            onCreate={guideImport.createGuide}
-            onRetryFetch={guideImport.retryFetch}
-            phase={phase}
-          />
-        ) : null}
+        <GuideImportFlow key={importCount} onCreated={startNextImport} />
       </Screen>
     </View>
+  );
+}
+
+type GuideImportFlowProps = {
+  onCreated(): void;
+};
+
+/** One import, from the link to the saved guide. */
+function GuideImportFlow({ onCreated }: GuideImportFlowProps) {
+  const guideImport = useGuideImport(onCreated);
+  const { phase } = guideImport;
+
+  // Import outcomes are spoken on iOS through the announcement seam (A11Y-07):
+  // an already-imported video, and metadata that could not be fetched. Both are
+  // transitions into a *state*, announced here over the phase rather than inside
+  // the child — the child mounts already showing the text, which the seam's
+  // first-render rule would skip. The alert regions in the children remain
+  // Android's path.
+  //
+  // The rejected link is **not** announced here (issue #66): `UrlEntryForm` owns
+  // it through `CraftInlineError`, so it can be re-spoken when the maker submits
+  // the same bad link again. That is safe only because the form is already
+  // mounted when the error arrives — the only transition into `input` carrying a
+  // `urlError` is `submitUrl` from `input` itself, and `resetToInput` always
+  // clears it — so the first-render rule never swallows it. Announcing it here
+  // as well would make VoiceOver speak the rejection twice.
+  useAnnouncement(phase.kind === 'duplicate' ? DUPLICATE_TITLE : undefined);
+  useAnnouncement(
+    phase.kind === 'review' && phase.metadata !== 'ok'
+      ? metadataUnavailableMessage(phase.metadata.unavailable)
+      : undefined,
+  );
+
+  return (
+    <>
+      {phase.kind === 'input' ? (
+        <UrlEntryForm
+          onSubmit={guideImport.submitUrl}
+          {...(phase.urlError === undefined
+            ? {}
+            : { urlError: phase.urlError })}
+        />
+      ) : null}
+
+      {phase.kind === 'fetching' ? (
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="Looking up this video"
+          accessibilityState={{ busy: true }}
+          accessibilityLiveRegion="polite"
+        >
+          <ActivityIndicator color={tokens.colors.teal} size="large" />
+        </View>
+      ) : null}
+
+      {phase.kind === 'duplicate' ? (
+        <DuplicateNotice
+          guideId={phase.guideId}
+          onImportAnother={guideImport.resetToInput}
+          title={phase.title}
+        />
+      ) : null}
+
+      {phase.kind === 'review' ? (
+        <GuideReviewForm
+          key={phase.videoId}
+          onCreate={guideImport.createGuide}
+          onRetryFetch={guideImport.retryFetch}
+          phase={phase}
+        />
+      ) : null}
+    </>
   );
 }
 
