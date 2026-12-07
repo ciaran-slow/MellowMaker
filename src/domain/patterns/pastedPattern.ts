@@ -986,27 +986,92 @@ function lastRowComposes(cells: Cells, shape: TableShape, from: number): boolean
 }
 
 /**
- * The first row number after a row labelled with a word (`Foundation`, `MR`),
- * within one row's width, or -1. A flattened table that starts with such a row
- * is never composed: with a cell missing, a regular reading of it cannot be
- * told apart from one shifted by a cell, so it is kept as written, one cell per
- * step. This line only anchors the walk that keeps it.
+ * The lines, within `limit` cells from `from`, that start the row numbered
+ * `expected` (or a range from it): blank lines and dash cells not counted,
+ * never past a line that is not a cell or another table's header.
  */
-function firstNumberedRow(cells: Cells, width: number, labelRow: number): number {
+function rowsWithin(cells: Cells, from: number, expected: number, limit: number): number[] {
+  const found: number[] = [];
+  let index = from;
+  for (let seen = 0; seen < limit; index += 1) {
+    const cell = cells.at(index);
+    if (cell === null || isTableLabelWord(cell)) {
+      break;
+    }
+    if (cell === '' || EMPTY_CELL.test(cell)) {
+      continue;
+    }
+    if (isBoundary(cell, expected)) {
+      found.push(index);
+    }
+    seen += 1;
+  }
+
+  return found;
+}
+
+/**
+ * Where a flattened table that starts with a row labelled with a word
+ * (`Foundation`, `MR`) ends, or -1 when no row number follows the label within
+ * one row's width (then it is not a table). Such a table is never composed:
+ * with a cell missing, a regular reading of it cannot be told apart from one
+ * shifted by a cell. Its extent only says how far "kept as written" reaches.
+ *
+ * From each row number in the label row's room, the chain of consecutive
+ * numbers is followed, each within one row's width of the one before (blank
+ * lines and dash cells not counted; every line reading the next number is
+ * tried, since a count can read as one). The last row is the furthest line any
+ * chain reaches; the table ends after its cells: at most `width` − 1 lines,
+ * stopped early by a blank line, a line that is not a cell, another table's
+ * header or the end of the text. A chain through a count that rises by one
+ * only moves that end; it never changes a cell.
+ */
+function labelledTableEnd(cells: Cells, width: number, labelRow: number): number {
+  const starts: number[] = [];
   let index = labelRow + 1;
   for (let seen = 0; seen < width; seen += 1) {
     index = nonBlankFrom(cells, index);
     const cell = cells.at(index);
     if (cell === null || isTableLabelWord(cell)) {
-      return -1;
+      break;
     }
     if (rowNumberOf(cell) !== undefined) {
-      return index;
+      starts.push(index);
     }
     index += 1;
   }
+  if (starts.length === 0) {
+    return -1;
+  }
 
-  return -1;
+  // Breadth first: every line reached is visited once, so the walk is linear.
+  const reached = new Set<number>(starts);
+  let frontier = starts;
+  let last = Math.max(...starts);
+  while (frontier.length > 0) {
+    const next: number[] = [];
+    for (const line of frontier) {
+      for (const found of rowsWithin(cells, line + 1, (rowNumberOf(cells.at(line))?.end ?? 0) + 1, width)) {
+        if (!reached.has(found)) {
+          reached.add(found);
+          next.push(found);
+          last = Math.max(last, found);
+        }
+      }
+    }
+    frontier = next;
+  }
+
+  let end = last + 1;
+  for (let taken = 0; taken < width - 1; taken += 1) {
+    const cell = cells.at(end);
+    if (cell === null || cell === '' || isTableLabelWord(cell)) {
+      break;
+    }
+    end += 1;
+  }
+
+  return end;
 }
 
 /**
@@ -1020,8 +1085,10 @@ function firstNumberedRow(cells: Cells, width: number, labelRow: number): number
  * row whose cells read with certainty (`composeCells`) becomes one step; one
  * that does not keeps its number and each cell as separate steps, and the walk
  * re-anchors at the next row's number. A table whose first row is labelled
- * with a word (`Foundation`, `MR`) is never composed: it is kept as written,
- * one cell per step (`firstNumberedRow`).
+ * with a word (`Foundation`, `MR`) is never composed: every line of its
+ * extent (`labelledTableEnd`) is its own step, as written. A header whose next
+ * line is not a cell (a list item, heading, bold line or citation) is not a
+ * table.
  *
  * One ambiguity is resolved by rule: a line equal to `expected` followed by
  * another equal line is the row's count, and the second starts the next row,
@@ -1053,20 +1120,29 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
   const shape = tableShape(header);
   const { width } = shape;
   const headerEnd = index;
-  let first = nonBlankFrom(cells, index);
-  /** A first row with a word for its number (`Foundation`, `MR`, `Start`): its line. */
-  let labelRow = -1;
-  if (rowNumberOf(cells.at(first)) === undefined) {
-    labelRow = first;
-    first = firstNumberedRow(cells, width, labelRow);
-    if (first < 0) {
-      return undefined;
-    }
+  const first = nonBlankFrom(cells, index);
+  const firstCell = cells.at(first);
+  if (firstCell === null) {
+    // A list item, heading, bold line or citation (or the end of the text)
+    // straight under the header: not a table at all, read line by line.
+    return undefined;
   }
-  const labelled = labelRow >= 0;
+  // A first row with a word for its number (`Foundation`, `MR`, `Start`): kept as written.
+  const labelledEnd = rowNumberOf(firstCell) === undefined ? labelledTableEnd(cells, width, first) : undefined;
+  if (labelledEnd !== undefined && labelledEnd < 0) {
+    return undefined;
+  }
 
   for (let line = at; line < headerEnd; line += 1) {
     out.push({ kind: 'drop', at: line, reason: 'table-header-cell' });
+  }
+  if (labelledEnd !== undefined) {
+    for (let line = headerEnd; line < labelledEnd; line += 1) {
+      const cell = cells.at(line);
+      out.push(cell === '' ? { kind: 'line', at: line, raw: '' } : keptCell(line, cell ?? ''));
+    }
+
+    return labelledEnd;
   }
 
   /** Blank lines are kept as blank; the rest become the cells of one row. */
@@ -1107,22 +1183,14 @@ function scanFlattenedRoundTable(cells: Cells, at: number, out: Unit[]): number 
     return row?.counted !== true;
   };
 
-  if (labelled) {
-    everyRowCounted = false;
-    verbatim(undefined, [labelRow, ...nonBlank(labelRow + 1, first)]);
-  }
-
   let start = first;
   /** The row before had no count: its next number could have been that count. */
   let previousShort = false;
   /** This row's number could be the row before's count: none of it is composed. */
   let doubtful = false;
   for (;;) {
-    // A table that starts with a labelled row is kept as written, cell by
-    // cell, its numbers as pasted.
-    doubtful ||= labelled;
     const number = rowNumberOf(cells.at(start)) ?? { start: 0, end: 0, labelled: false, bare: true };
-    const lead = labelled ? (cells.at(start) ?? '') : rowLabel(shape, cells.at(start) ?? '', number);
+    const lead = rowLabel(shape, cells.at(start) ?? '', number);
     const expected = number.end + 1;
     const lines: number[] = [];
     let index = start + 1;
@@ -1465,7 +1533,45 @@ function segment(lines: readonly string[], cuts: readonly (CitationCut | undefin
     index += 1;
   }
 
-  return { units, flattened };
+  return { units: guardDrops(units, (at) => cuts[at]?.kept ?? lines[at] ?? ''), flattened };
+}
+
+/** A line a header scan matches: a round-table label or header cell, an abbreviation-table header, or a pipe header row. */
+function isHeaderLine(raw: string): boolean {
+  const text = raw.trim();
+  const lower = lowerOf(isPipeRow(text) ? (pipeCells(text)[0] ?? '') : text);
+
+  return (
+    ROUND_TABLE_LABELS.has(lower) ||
+    GLOSSARY_FIRST.includes(lower) ||
+    (!isPipeRow(text) && (isHeaderCell(text) || GLOSSARY_SECOND.includes(lower)))
+  );
+}
+
+/**
+ * The one guard on dropping a line (fix loop 6): `markup-only` only for a line
+ * with no letter or digit once its markup is stripped, `table-header-cell`
+ * only for a line a header scan matches. A unit that fails it is read as an
+ * ordinary line instead, so its text is placed, never lost.
+ */
+function guardDrops(units: readonly Unit[], rawAt: (at: number) => string): Unit[] {
+  const asLine = (at: number): Unit => ({ kind: 'line', at, raw: rawAt(at) });
+
+  return units.flatMap((unit): Unit[] => {
+    if (unit.kind === 'drop') {
+      const holds =
+        unit.reason === 'markup-only'
+          ? classify(rawAt(unit.at), false).blank
+          : unit.reason !== 'table-header-cell' || isHeaderLine(rawAt(unit.at));
+
+      return holds ? [unit] : [asLine(unit.at)];
+    }
+    if (unit.kind === 'glossary-header' && !unit.lines.every((at) => isHeaderLine(rawAt(at)))) {
+      return unit.lines.map(asLine);
+    }
+
+    return [unit];
+  });
 }
 
 /* ------------------------------------------------------------------------ */

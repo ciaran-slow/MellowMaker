@@ -158,9 +158,21 @@ export interface GeneratedTable {
   /** A first row labelled with a word (fix loop 4), when the table has one. */
   readonly labelRow: GeneratedRow | undefined;
   readonly rows: readonly GeneratedRow[];
+  /** Fix loop 6: a line that is not a table cell sits under the header or between two rows. */
+  readonly interrupted: boolean;
 }
 
 const ROW_WORDS = ['Foundation', 'MR', 'Start', 'Setup'];
+/**
+ * Fix loop 6: notes as a labelled table writes them — short nouns with no
+ * digit, some of which read as headings on their own line.
+ */
+const PLAIN_NOTES = ['Blue', 'White', 'Right side', 'Turn', 'Red yarn', 'Loose chain', 'Do not join', 'Yarn A', 'Gauge', 'Materials'];
+/** Fix loop 6: lines that are not table cells (list items, headings, bold lines, citations). */
+const MARKED_LINES = [
+  '1. Magic ring', '- Work in a spiral, do not join', '**Foundation**', '## Head', '\t•\tFoundation', '__Note__',
+  'site.com (https://site.com/a?utm_source=chatgpt.com)', '* Stuff as you go',
+];
 
 /**
  * A flattened round table whose counts collide with round numbers on purpose
@@ -174,20 +186,26 @@ const ROW_WORDS = ['Foundation', 'MR', 'Start', 'Setup'];
  * row may be bare, or have its count only, its note only, or both; and half of
  * labelled tables have counts rising by one from the first row's number or
  * above (a triangle, a shawl point).
+ *
+ * Fix loop 6: a labelled table's notes are plain nouns with no digit (`Blue`,
+ * `Right side`) and a third of them write their row numbers `Rnd n`,
+ * `Round n` or `R n`. With `interrupt`, a list item, heading, bold line or
+ * citation line sits directly under the header or between two rows.
  */
-export function generateTable(random: Random, deletions: number): GeneratedTable {
+export function generateTable(random: Random, deletions: number, interrupt = false): GeneratedTable {
   const header = random.pick(TABLE_HEADERS);
   const width = header.length;
   const start = 1 + random.int(12);
   const total = 2 + random.int(9);
   const ranges = random.next() < 0.25;
   const labelled = random.next() < 0.125;
+  const style = labelled ? random.pick(['', '', '', '', '', '', 'Rnd ', 'Round ', 'R']) : '';
   const cells: (string | undefined)[][] = [];
   const numbers: { round: number; number: string }[] = [];
   const rowCells = (index: number, count: number, instruction: string) => [
     `${instruction} ${index + 1}`,
     ...(width >= 3 ? [String(count)] : []),
-    ...(width >= 4 ? [`${random.pick(TABLE_NOTES)} ${index + 1}`] : []),
+    ...(width >= 4 ? [labelled ? random.pick(PLAIN_NOTES) : `${random.pick(TABLE_NOTES)} ${index + 1}`] : []),
   ];
   /** Fix loop 5: counts that rise by one from the first row's number or above. */
   let rising: number | undefined;
@@ -206,7 +224,7 @@ export function generateTable(random: Random, deletions: number): GeneratedTable
     const end = round + span;
     const kind = random.int(5);
     const count = rising !== undefined ? rising + index : kind <= 1 ? end + 1 : kind === 2 ? round : kind === 3 ? 6 * (index + 1) : 12;
-    numbers.push({ round, number: span === 0 ? String(round) : `${round}–${end}` });
+    numbers.push({ round, number: `${style}${span === 0 ? String(round) : `${round}–${end}`}` });
     cells.push(rowCells(cells.length, count, random.pick(TABLE_INSTRUCTIONS)));
     round = end + 1;
   }
@@ -220,8 +238,13 @@ export function generateTable(random: Random, deletions: number): GeneratedTable
   }
 
   const lines = ['Probe', ...header];
+  const interruptAt = interrupt ? random.int(cells.length) : -1;
+  const marked = interrupt ? random.pick(MARKED_LINES) : '';
   const all: GeneratedRow[] = cells.map((row, index) => {
     const { round, number } = numbers[index] ?? { round: 0, number: '' };
+    if (index === interruptAt) {
+      lines.push(marked);
+    }
     lines.push(number, ...row.filter((cell): cell is string => cell !== undefined));
 
     return { round, number, instruction: row[0], count: width >= 3 ? row[1] : undefined, note: width >= 4 ? row[2] : undefined };
@@ -235,5 +258,11 @@ export function generateTable(random: Random, deletions: number): GeneratedTable
     lines.push('Ears (make 2)', 'Ch 5, sc back along the chain.');
   }
 
-  return { raw: `${lines.join('\n')}\n`, label: header[0] === 'Row(s)' ? 'Row' : header[0] ?? 'Round', labelRow, rows };
+  return {
+    raw: `${lines.join('\n')}\n`,
+    label: header[0] === 'Row(s)' ? 'Row' : header[0] ?? 'Round',
+    labelRow,
+    rows,
+    interrupted: interrupt,
+  };
 }

@@ -349,3 +349,87 @@ describe('item 7: a citation cut never takes text that is not a domain', () => {
     expect(losslessViolations(paste)).toStrictEqual([]);
   });
 });
+
+/**
+ * Fix loop 6: the sixth review's items
+ * (https://github.com/ciaran-slow/MellowMaker/pull/96#pullrequestreview-6215588198),
+ * each on the paste the review wrote out.
+ */
+describe('fix loop 6, blocker 1: a line that is not a table cell is never part of a table', () => {
+  it.each([
+    [
+      'A: `1. Magic ring` under a Step header (kept at 2511a36, lost at d7e3868)',
+      ['Step', 'Instructions', 'Stitches', '1. Magic ring', '6 sc in MR', '6', '2. Increase', '2 sc in each st', '12', '3. Body', 'Sc around', '12'],
+      { title: 'Step', notes: 'Instructions\nStitches', sections: [{ steps: ['Magic ring', '6 sc in MR', '6', 'Increase', '2 sc in each st', '12', 'Body', 'Sc around', '12'] }] },
+    ],
+    [
+      'B: `**Foundation**` as the first row',
+      ['Simple Scarf', 'Row', 'Instructions', 'Stitches', '**Foundation**', 'Ch 21', '21', '1', 'Sc across', '20', '2', 'Sc across', '20'],
+      { title: 'Simple Scarf', notes: 'Row\nInstructions\nStitches', sections: [{ name: 'Foundation', steps: ['Ch 21', '21', '1', 'Sc across', '20', '2', 'Sc across', '20'] }] },
+    ],
+    [
+      'C: a bullet under a Steps / Notes header',
+      ['Steps', 'Notes', '- Work in a spiral, do not join', 'Round 1', '6 sc in MR (6)', 'Round 2', 'Inc around (12)'],
+      { title: 'Steps', notes: 'Notes', sections: [{ steps: ['Work in a spiral, do not join', 'Round 1: 6 sc in MR (6)', 'Round 2: Inc around (12)'] }] },
+    ],
+    [
+      'a `## Head` heading under the header',
+      ['Ball', 'Round', 'Instructions', 'Stitches', '## Head', '1', '6 sc in MR', '6', '2', 'Inc around', '12'],
+      { title: 'Ball', notes: 'Round\nInstructions\nStitches', sections: [{ name: 'Head', steps: ['1', '6 sc in MR', '6', '2', 'Inc around', '12'] }] },
+    ],
+    [
+      'a tab-bullet-tab line under the header',
+      ['Ball', 'Round', 'Instructions', 'Stitches', '\t•\tFoundation', 'Ch 21', '21', '1', 'Sc across', '20'],
+      { title: 'Ball', notes: 'Round\nInstructions', sections: [{ name: 'Stitches', steps: ['Foundation', 'Ch 21', '21', '1', 'Sc across', '20'] }] },
+    ],
+  ])('%s: every word is in the draft', (_name, paste, draft) => {
+    const raw = lines(...paste);
+
+    expect(parsePastedPattern(raw)).toStrictEqual({ ok: true, draft });
+    expect(losslessViolations(raw)).toStrictEqual([]);
+  });
+
+  it('B is reported line by line: nothing dropped but the header cells, which are header cells', () => {
+    const raw = lines('Simple Scarf', 'Row', 'Instructions', 'Stitches', '**Foundation**', 'Ch 21', '21', '1', 'Sc across', '20');
+
+    expect(explainPastedPattern(raw).lines.filter((line) => line.disposition.kind === 'dropped')).toStrictEqual([]);
+  });
+});
+
+describe('fix loop 6, blocker 2: a labelled table is kept as written over its whole extent', () => {
+  it('Striped Scarf: every cell is its own step, in order, and no cell names a section', () => {
+    const cells = [
+      'Foundation', 'Ch 21', '21', 'Blue',
+      '1', 'Sc across', '20', 'Blue',
+      '2', 'Ch 1, turn, sc across', '20', 'White',
+      '3', 'Ch 1, turn, sc across', '20', 'Blue',
+    ];
+    const raw = lines('Striped Scarf', 'Row', 'Instructions', 'Stitches', 'Colour', ...cells, 'Fasten off.');
+
+    // The last row's note `Blue` is inside the extent (row 3's cells: at most
+    // three lines after its number); `Fasten off.` is after it and is read as
+    // an ordinary line, a step here.
+    expect(parsePastedPattern(raw)).toStrictEqual({ ok: true, draft: { title: 'Striped Scarf', sections: [{ steps: [...cells, 'Fasten off.'] }] } });
+  });
+
+  it('row numbers written `Rnd n` are kept as written, never joined to the next cell', () => {
+    const cells = ['MR', 'Make a magic ring', '6', 'Rnd 1', '6 sc in MR', '6', 'Rnd 2', 'Inc in every st', '12', 'Rnd 3', '(Sc, inc) x 6', '18'];
+
+    expect(stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitches', ...cells))).toStrictEqual(cells);
+  });
+
+  it('the label row\'s search for a row number stops at a following table\'s header (M6)', () => {
+    expect(
+      parsePastedPattern(lines('Ball', 'Round', 'Instructions', 'Stitches', 'Notes', 'MR', 'Round', 'Instructions', '1', '6 sc in MR', '2', 'Inc around')),
+    ).toStrictEqual({
+      ok: true,
+      draft: { title: 'Ball', notes: 'Round\nInstructions\nStitches\nNotes\nMR', sections: [{ steps: ['Round 1: 6 sc in MR', 'Round 2: Inc around'] }] },
+    });
+  });
+
+  it('two tables back to back, the first labelled: the second is still composed', () => {
+    expect(
+      stepsOf(lines('Ball', 'Round', 'Instructions', 'Stitches', 'MR', 'Make a magic ring', '6', '1', 'Sc around', '6', 'Round', 'Instructions', 'Stitches', '1', '6 sc in MR', '6', '2', 'Inc around', '12')),
+    ).toStrictEqual(['MR', 'Make a magic ring', '6', '1', 'Sc around', '6', 'Round 1: 6 sc in MR (6)', 'Round 2: Inc around (12)']);
+  });
+});

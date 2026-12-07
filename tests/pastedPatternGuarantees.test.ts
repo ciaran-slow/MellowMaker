@@ -154,6 +154,9 @@ function stepsOf(raw: string): string[] {
  * not one of row n's own cells. Generated cells are unique per row, so a cell
  * that belongs to another row (or to the line after the table) is named.
  */
+/** A row number cell without its `Rnd ` / `Round ` / `R` prefix. */
+const numberOf = (cell: string) => cell.replace(/^[^\d]+(?=\d)/, '');
+
 function misattributions(table: GeneratedTable, steps: readonly string[]): string[] {
   const problems: string[] = [];
   const word = table.labelRow?.number;
@@ -161,7 +164,8 @@ function misattributions(table: GeneratedTable, steps: readonly string[]): strin
     // A row's number, composed or kept as written, is one of the table's own
     // (fix loop 4: a labelled first row's count was shown as a row number).
     const lead = new RegExp(`^${table.label} (\\S+?)(?::|$)`).exec(step);
-    if (lead !== null && !table.rows.some((candidate) => candidate.number === lead[1])) {
+    // A row number written `Rnd 4` (fix loop 6) is matched by its number.
+    if (lead !== null && !table.rows.some((candidate) => numberOf(candidate.number) === lead[1])) {
       problems.push(`a row numbered ${lead[1] ?? ''} that the table does not have: ${step}`);
     }
     const match =
@@ -170,7 +174,7 @@ function misattributions(table: GeneratedTable, steps: readonly string[]): strin
     if (match === null) {
       continue;
     }
-    const row = match[1] === word ? table.labelRow : table.rows.find((candidate) => candidate.number === match[1]);
+    const row = match[1] === word ? table.labelRow : table.rows.find((candidate) => numberOf(candidate.number) === match[1]);
     const own = [row?.instruction, row?.count, row?.note];
     const [first = '', ...notes] = (match[2] ?? '').split(' — ');
     const counted = /^(.*) \(([^()]*)\)$/.exec(first);
@@ -195,17 +199,21 @@ function misattributions(table: GeneratedTable, steps: readonly string[]): strin
  */
 function notKeptAsWritten(table: GeneratedTable, steps: readonly string[]): string[] {
   const problems: string[] = [];
+  // Fix loop 6: every cell (dash cells aside) is its own step, verbatim, and
+  // the cells are consecutive steps in table order; no cell names a section.
   const cells = [table.labelRow, ...table.rows]
     .flatMap((row) => (row === undefined ? [] : [row.number, row.instruction, row.count, row.note]))
     .filter((cell): cell is string => cell !== undefined && /[\p{L}\p{N}]/u.test(cell));
-  let at = 0;
-  for (const cell of cells) {
-    const found = steps.indexOf(cell, at);
-    if (found < 0) {
-      problems.push(`cell ${JSON.stringify(cell)} is not its own step after step ${at}: ${JSON.stringify(steps)}`);
-      break;
+  const from = steps.indexOf(cells[0] ?? '');
+  const run = from < 0 ? [] : steps.slice(from, from + cells.length);
+  if (JSON.stringify(run) !== JSON.stringify(cells)) {
+    problems.push(`cells ${JSON.stringify(cells)} are not consecutive steps: ${JSON.stringify(steps)}`);
+  }
+  const result = parsePastedPattern(table.raw);
+  for (const section of result.ok ? result.draft.sections : []) {
+    if (section.name !== undefined && cells.includes(section.name)) {
+      problems.push(`a cell names a section: ${section.name}`);
     }
-    at = found + 1;
   }
   const word = table.labelRow?.number ?? '';
   for (const step of steps) {
@@ -288,6 +296,25 @@ describe('guarantee 2: a composed row only ever holds its own cells', () => {
       expect(composedRows / allRows).toBeGreaterThan(0.7);
     },
   );
+
+  it('loses nothing and pairs no row wrongly over 3 000 tables with a list item, heading, bold line or citation under the header or between rows', () => {
+    // Fix loop 6 (sixth review, blocker 1): such a line is never a table cell.
+    const random = seeded(9_606);
+    const failures: string[] = [];
+    for (let run = 0; run < 3_000 && failures.length < 3; run += 1) {
+      const deletions = run % 3;
+      const table = generateTable(random, deletions, true);
+      // With an instruction missing just before the marked line, the row walk
+      // reads the next row's number as that row's cell: the "last line of the
+      // text" rule takes the marked line for the end (the same at `d7e3868`;
+      // numbered tables are out of this loop's scope, listed for #99). So the
+      // pairing is checked with every cell present; nothing is lost either way.
+      const problems = [...(deletions === 0 ? misattributions(table, stepsOf(table.raw)) : []), ...losslessViolations(table.raw)];
+      failures.push(...problems.map((problem) => `${JSON.stringify(table.raw)}: ${problem}`));
+    }
+
+    expect(failures).toStrictEqual([]);
+  });
 });
 
 /** The fastest of five runs, in milliseconds. */
@@ -348,7 +375,17 @@ const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[]
   // Fix loop 3's look-aheads: the row walk's blank skipping, a labelled first
   // row, an image caption's list neighbours, the markdown citation cut.
   ['a table with a long blank run inside one row', (length) => `Round\nInstructions\nStitch count\n1\nsc\n${'\n'.repeat(length - 60)}6\n2\nsc\n6\n`],
-  ['a labelled first row, then a long blank run', (length) => `Row\nInstructions\nStitch count\nFoundation\nCh 21\n${'\n'.repeat(length - 60)}1\nsc\n20\n`],
+  // Fix loop 6: a labelled table's extent, its counts rising by one (every
+  // count reads as the next row's number, so every chain is followed).
+  ['a labelled table whose counts all equal the next row', (length) => {
+    let rows = '';
+    for (let row = 1; rows.length < length - 80; row += 1) {
+      rows += `${row}\nsc across\n${row + 1}\nBlue\n`;
+    }
+
+    return `Row\nInstructions\nStitches\nColour\nFoundation\nCh 1\n1\n${rows}`;
+  }],
+  ['a labelled first row, then a long blank run',(length) => `Row\nInstructions\nStitch count\nFoundation\nCh 21\n${'\n'.repeat(length - 60)}1\nsc\n20\n`],
   ['image captions between bulleted items over blank runs', (length) => fill('    •    a\n\n\nCap (https://images.openai.com/a)\n\n\n', length)],
   ['markdown chat citations in one line', (length) => `Rnd 1: sc${fill(' ([s](https://s.com/a?utm_source=chatgpt.com))', length - 12)}`],
 ];
@@ -361,16 +398,14 @@ describe('guarantee 3: linear time', () => {
     expect(large.length).toBeGreaterThan(90_000);
 
     fastest(small); // warm the regexes
-    const smallBest = fastest(small);
+    fastest(small);
     const largeBest = fastest(large);
-    // The absolute bound is the falsifier: every quadratic found so far took
-    // 15–38 s at the cap. A ratio of two timings of a few milliseconds is noise
-    // on a shared runner (it reached 10 on CI at 4c86a7c), so the growth is
-    // only compared when the small input takes long enough to measure.
+    // The absolute bound alone is the falsifier: every quadratic found so far
+    // took 15–38 s at the cap, a linear parse well under 200 ms. No ratio of
+    // two timings is asserted: under CPU load noise alone reached 11.3, and no
+    // threshold separates linear (≈4×) from quadratic (≈16×) at these sizes
+    // (sixth review; fix loop 6).
     expect(largeBest).toBeLessThan(1_000);
-    if (smallBest >= 20) {
-      expect(largeBest / smallBest).toBeLessThan(10);
-    }
   });
 });
 
