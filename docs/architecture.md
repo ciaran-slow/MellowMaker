@@ -1476,18 +1476,31 @@ never remounts and never clears a draft. Focus-scoped work survives the remount:
 `useFocusEffect` runs on mount when the screen is already focused and cleans up
 on unmount, so after a params-only remount exactly one `useBackToParent`
 listener is live beside expo-router's container (two in all), and arriving at B
-costs exactly one read (`tests/focusReadBudget.test.tsx`). B starts at the top
+costs exactly one read on the Jest router, where the load microtask is faked
+(`tests/focusReadBudget.test.tsx`); under a real scheduler a first arrival may
+read twice — bounded, not a loop, and the same shape the working views already
+had — which is not established either way. B starts at the top
 of its scroll surface; returning to the same record keeps its position.
 Owner decision (issue #91, Q1 = a): an unsaved edit is kept while the maker is
 away from the *same* record, is gone once another record was opened on that
-screen in between, and never appears on another record. Routes with no param
-(`/patterns/new`, `/patterns/paste`) are not keyed; each resets its own draft
-after a successful create/save, before the navigation (§9.4), and keeps an
-abandoned draft. `tests/recordIdentityConvention.test.ts` walks `src/app/` and
-fails any dynamic route whose `@/`-imported elements are not keyed on every
-param of the path, any `_layout` inside a dynamic segment, and any file outside
-`src/app/` that reads the route itself (`useLocalSearchParams` and kin), so a
-screen learns its record only through the keyed prop. Rejected: `getId` /
+screen in between, and never appears on another record. The three
+routes with no param that commit a draft stay mounted too, and nothing resets
+them unless they reset themselves. Their identity is the commit: `/patterns/new`
+keys its create form on a create count and `/guides/import` keys its import flow
+on an import count, each bumped by a successful create before the navigation,
+so the whole draft — children's state included (an un-added step, the link
+field) — starts fresh, while a draft that was never committed, and a create
+that throws, keep their key and survive a visit elsewhere. `/patterns/paste`
+resets its own phase on save, before the navigation (§9.4), which unmounts
+every review child. A hand-written list of fields to clear is what missed the
+un-added step (#91's verify), so prefer the key. `tests/recordIdentityConvention.test.ts`
+walks `src/app/` and fails any dynamic route whose `@/`-imported elements are not
+keyed on every param of the path, any `_layout` inside a dynamic segment, any
+file outside `src/app/` that reads the route itself (`useLocalSearchParams` and
+kin), so a screen learns its record only through the keyed prop, and any
+static route that is unclassified or that commits a draft (its screen or a
+feature module that screen imports calls `create…(`/`save…(`) without naming a
+fresh-after-commit and an abandoned-draft router case. Rejected: `getId` /
 `dangerouslySingular` on `Tabs.Screen`, which buys the same remount by changing
 navigation state through an API marked unstable.
 
