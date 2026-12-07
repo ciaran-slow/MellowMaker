@@ -164,6 +164,64 @@ describe('patterns navigation', () => {
     expect(screen.getByLabelText('Step 1 of 1: Chain 20')).toBeOnTheScreen();
   });
 
+  it('shows the viewer the editor’s section order after a round trip (issue #82)', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPattern({
+      title: 'Sky Scarf',
+      steps: ['Chain 20', 'Turn'],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    expect(
+      await screen.findByLabelText('Step 1 of 2, current step: Chain 20'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+    // Add Body, give it a step, move Turn down across the boundary into
+    // it, then move the whole section above Steps.
+    await fireEvent.changeText(screen.getByLabelText('New section name'), 'Body');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+    await screen.findByRole('header', { name: 'Section 2 of 2: Body' });
+    await fireEvent.changeText(
+      screen.getByLabelText('New step instruction for section 2'),
+      'Edge',
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Add step to section 2' }),
+    );
+    await screen.findByLabelText('Step 3 of 3: Edge');
+    await fireEvent.press(screen.getByRole('button', { name: 'Move step 2 down' }));
+    await screen.findByText('Step 2 moved to Body.');
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Move section 2 up' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 2: Body' });
+
+    // Back to the already-mounted viewer through the library (the editor's own
+    // back control is #73's), so the viewer's focus re-read is what is tested.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+
+    // The viewer stays one flat list (headings are #86) in reading order.
+    expect(
+      await screen.findByLabelText('Step 1 of 3, current step: Turn'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Step 2 of 3, to do: Edge')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Step 3 of 3, to do: Chain 20'),
+    ).toBeOnTheScreen();
+  });
+
   it('resolves /patterns/new to create mode, not an editor for a pattern named new', async () => {
     await renderRouter(routes, { initialUrl: '/patterns/new' });
 
@@ -189,5 +247,160 @@ describe('patterns navigation', () => {
     expect(
       screen.getAllByRole('tab').map((tab) => tab.props.accessibilityLabel),
     ).toStrictEqual(['Stitches', 'Patterns', 'Guides']);
+  });
+
+  // Issue #73 — every back control navigates to its route's parent, from every
+  // arrival. This navigator is one flat `Tabs` whose `TabRouter` defaults to
+  // `backBehavior: 'firstRoute'`, so `router.back()` resolved to the first
+  // declared tab (Stitches) from everywhere. Three different arrival histories —
+  // a library push, a deep link with nothing behind it, and the post-create
+  // `replace` landing — must all produce the same landing (architecture §10).
+  describe('back controls (issue #73)', () => {
+    async function expectLibrary(result: { getPathname(): string }) {
+      await waitFor(() => {
+        expect(result.getPathname()).toBe('/patterns');
+      });
+      // The pathname alone would pass if the route changed but the library did
+      // not focus, so the library's own header must be on screen too.
+      expect(
+        await screen.findByRole('header', { name: 'Patterns' }),
+      ).toBeOnTheScreen();
+    }
+
+    it('P1: Back to patterns from a viewer opened from its library row lands on the library', async () => {
+      const database = await createAppDatabase();
+      const created = database.repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+
+      await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+      });
+      await screen.findByRole('header', { name: 'Sky Scarf' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+
+      await expectLibrary(result);
+      expect(await screen.findByLabelText('Sky Scarf')).toBeOnTheScreen();
+    });
+
+    it('P2: Back to pattern from the editor lands on that viewer, then Back to patterns lands on the library', async () => {
+      const database = await createAppDatabase();
+      const created = database.repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+
+      await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'Edit pattern' }),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(
+          `/patterns/${created.pattern.id}/edit`,
+        );
+      });
+      await screen.findByRole('header', { name: 'Edit pattern' });
+
+      // The editor names its parent — the pattern — not the library.
+      expect(
+        screen.queryByRole('button', { name: 'Back to patterns' }),
+      ).not.toBeOnTheScreen();
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+      });
+      expect(
+        await screen.findByRole('header', { name: 'Sky Scarf' }),
+      ).toBeOnTheScreen();
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+      await expectLibrary(result);
+    });
+
+    it('P3: Back to patterns from a deep-linked viewer with nothing behind it lands on the library', async () => {
+      const database = await createAppDatabase();
+      const created = database.repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+
+      const result = renderRouter(routes, {
+        initialUrl: `/patterns/${created.pattern.id}`,
+      });
+      await result;
+
+      await screen.findByRole('header', { name: 'Sky Scarf' });
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+
+      await expectLibrary(result);
+    });
+
+    it('P4: Back to patterns after the post-create replace landing lands on the library, with the new pattern listed', async () => {
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'New pattern' }),
+      );
+      await screen.findByRole('header', { name: 'New pattern' });
+      await fireEvent.changeText(
+        screen.getByLabelText('Pattern title'),
+        'Meadow Wrap',
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Create pattern' }),
+      );
+      await screen.findByRole('header', { name: 'Meadow Wrap' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+
+      // Not `/patterns/new` (where a history-reading back would land after the
+      // replace), and not `/dictionary` (where `firstRoute` lands).
+      await expectLibrary(result);
+      expect(await screen.findByLabelText('Meadow Wrap')).toBeOnTheScreen();
+    });
+
+    it('P5: Back to patterns from /patterns/new without creating lands on the library and writes nothing', async () => {
+      const database = await createAppDatabase();
+      const before = database.repositories.patterns.listPatterns().length;
+
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'New pattern' }),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe('/patterns/new');
+      });
+      await screen.findByRole('header', { name: 'New pattern' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+
+      await expectLibrary(result);
+      expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
+    });
   });
 });

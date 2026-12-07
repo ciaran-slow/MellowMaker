@@ -10,7 +10,10 @@ import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
-import { useScreenContentInsets } from '@/ui/components/screenLayout';
+import {
+  keyboardAwareScrollProps,
+  useScreenContentInsets,
+} from '@/ui/components/screenLayout';
 import tokens from '@/ui/theme/tokens.json';
 
 const READ_FAILED_TITLE = "We couldn't read your stitch dictionary";
@@ -124,6 +127,13 @@ export function DictionaryScreen() {
 
       {state.status === 'ready' ? (
         <FlatList
+          /*
+            The one keyboard rule for every scroll container (issue #81); the
+            search field above this list keeps the keyboard up while results
+            scroll, so the single-tap "Clear search" it used to spell out here is
+            now part of `keyboardAwareScrollProps` in `screenLayout.ts`.
+          */
+          {...keyboardAwareScrollProps}
           accessibilityLabel="Stitch results"
           className="w-full max-w-screen-sm self-center"
           contentContainerStyle={{
@@ -131,7 +141,6 @@ export function DictionaryScreen() {
             paddingBottom: contentInsets.paddingBottom,
           }}
           data={state.stitches}
-          keyboardShouldPersistTaps="handled"
           keyExtractor={(stitch) => stitch.id}
           ListEmptyComponent={
             isSearch ? (

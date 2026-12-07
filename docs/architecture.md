@@ -46,7 +46,7 @@ SQLite is the source of truth for core application state. Network services enric
 | Video | YouTube plays through the **YouTube IFrame Player API in a WebView** (`react-native-youtube-iframe` `2.4.1` over `react-native-webview` `13.16.1`), added by issue #11 (see §9.1). `expo-video` stays in the stack only for possible future non-YouTube media. |
 | Styling | NativeWind v4 |
 | Motion | React Native Reanimated |
-| Vector drawing | `react-native-svg` `15.15.4` — the version Expo SDK 57 bundles, so it autolinks and runs in Expo Go with no config plugin and no prebuild. Added by issue #46 for the stitch step drawings (see §10); `tests/reactNativeSvgPin.test.ts` holds the pin. |
+| Vector drawing | `react-native-svg` `15.15.4` — the version Expo SDK 57 bundles, so it autolinks and runs in Expo Go with no config plugin and no prebuild. Added by issue #46 for the stitch step drawings; since issue #80 the **static** rendering surface for the step diagrams (see §10), with no animation on it. `tests/reactNativeSvgPin.test.ts` holds the pin. |
 | Platforms | iOS and Android |
 | Navigation | Expo Router typed routes with Stitches, Patterns, and Guides bottom tabs |
 | Transient state and forms | React hooks/context and controlled inputs with pure domain validation; no global store or form dependency |
@@ -142,7 +142,9 @@ narrow interfaces where practical.
 Schema version 1 is the whole PRD0 schema, version 2 adds bundled-pattern
 provenance and the pattern seed ledger (issue #44), and version 3 rebuilds
 `pattern_step` and `guide_step` so each carries a named non-empty `CHECK` on
-`instruction` (issue #67) — all defined in `src/data/sqlite/migrations.ts`. That module is the single source of schema truth
+`instruction` (issue #67), and version 4 adds `pattern_section` and rebuilds
+`pattern_step` so every step belongs to one named, ordered section (issue #82) —
+all defined in `src/data/sqlite/migrations.ts`. That module is the single source of schema truth
 for the Expo adapter and for the `node:sqlite` integration tests, and it imports
 nothing.
 
@@ -150,9 +152,10 @@ nothing.
 |---|---|---|
 | `stitch` | Identity, name, abbreviation, difficulty, summary, ownership provenance, and a normalized `search_text` | parent of `stitch_instruction` |
 | `stitch_instruction` | Ordered instruction text and local image asset key | `stitch_id` → `stitch`, cascade |
-| `pattern` | Project metadata, notes, and `origin` provenance (`bundled`/`user`) | parent of steps, progress, counters |
+| `pattern` | Project metadata, notes, and `origin` provenance (`bundled`/`user`) | parent of sections, steps, progress, counters |
+| `pattern_section` | A named, ordered part of one pattern — "Head", "Body" (version 4). Every pattern has at least one; a migrated or newly created pattern has exactly one, titled **"Steps"**. `UNIQUE (id, pattern_id)` is the composite key `pattern_step` references | `pattern_id` → `pattern`, cascade |
 | `pattern_seed_state` | Durable slug-to-pattern seed ledger: which slugs the pattern seed has already inserted. `seed_version` is re-stamped on every apply, so it records the **highest release applied**, not the release that first inserted the slug | `pattern_id` -> `pattern` **set null** |
-| `pattern_step` | Ordered row/instruction text for one pattern; `instruction` carries `pattern_step_instruction_not_empty` (version 3) | `pattern_id` → `pattern`, cascade |
+| `pattern_step` | Ordered row/instruction text for one pattern; `instruction` carries `pattern_step_instruction_not_empty` (version 3). From version 4 `position` is scoped to the step's **section** (`UNIQUE (section_id, position)`) and reading order is `section.position, step.position, step.id` | `pattern_id` → `pattern`, cascade; `(section_id, pattern_id)` → `pattern_section(id, pattern_id)` **restrict** (version 4), so a step can never name another pattern's section and a section that holds steps cannot be deleted |
 | `pattern_progress` | One row per pattern holding the active position | `pattern_id` → `pattern` cascade; `active_step_id` → `pattern_step` **set null** |
 | `pattern_step_progress` | One row per step holding its `completed_at` instant | `step_id`/`pattern_id` cascade |
 | `imported_guide` | Canonical YouTube identity (`video_id` unique), URL, title, creator, thumbnail, notes, metadata sync instant | parent of guide steps and counters |
@@ -230,10 +233,10 @@ Conventions every table follows:
 | Identity | `id TEXT PRIMARY KEY` holding a generated v4 UUID. Never a name, slug, or list position. |
 | Timestamps | `INTEGER` milliseconds since the Unix epoch, UTC, in a column whose name ends in `_at`. One unit everywhere. |
 | Calendar dates | A wall-clock date stores ISO-8601 `YYYY-MM-DD` `TEXT`. Version 1 has no such column; every temporal value is an instant. Conversion to local time happens only in presentation. |
-| Ordering | Explicit `position INTEGER NOT NULL CHECK (position >= 0)`, contiguous from 0 within its parent, `UNIQUE (<parent>_id, position)`. Reads always `ORDER BY position ASC, id ASC`. |
-| Recency | `pattern` has no manual position; the library orders by `updated_at DESC, id ASC` through `pattern_recent_idx`. Manual positions exist only where the maker reorders: stitch instructions, pattern steps, guide steps, counters. |
+| Ordering | Explicit `position INTEGER NOT NULL CHECK (position >= 0)`, contiguous from 0 within its parent, `UNIQUE (<parent>_id, position)`. Reads always `ORDER BY position ASC, id ASC`. A pattern step's parent for ordering is its **section** (version 4): a pattern's steps are read `ORDER BY section.position, step.position, step.id`, and the completed-steps read orders the same way. |
+| Recency | `pattern` has no manual position; the library orders by `updated_at DESC, id ASC` through `pattern_recent_idx`. Manual positions exist only where the maker reorders: stitch instructions, pattern sections, pattern steps, guide steps, counters. |
 | Booleans | Not stored. Completion is a nullable `completed_at` instant, so "when" is never lost. |
-| Deletion | Every child of an aggregate root is `ON DELETE CASCADE`. Exactly two columns are `ON DELETE SET NULL`, both deliberately. `pattern_progress.active_step_id`, so deleting one step clears the pointer instead of destroying the pattern's progress. `pattern_seed_state.pattern_id` (version 2), so the ledger row **outlives the pattern it created**: if a cascade removed it, the next launch would see an unledgered slug and resurrect a bundled pattern the maker deliberately deleted. `ON UPDATE` is omitted because identifiers are immutable. |
+| Deletion | Every child of an aggregate root is `ON DELETE CASCADE`, with one deliberate exception: `pattern_step`'s section key is `ON DELETE RESTRICT` (version 4, issue #82), so a section that still holds steps structurally cannot be deleted — the editor's "Ungroup section" moves its steps into the neighbouring section first, and `deletePattern` deletes a pattern's steps before the pattern itself (§7 rule 11). Exactly two columns are `ON DELETE SET NULL`, both deliberately. `pattern_progress.active_step_id`, so deleting one step clears the pointer instead of destroying the pattern's progress. `pattern_seed_state.pattern_id` (version 2), so the ledger row **outlives the pattern it created**: if a cascade removed it, the next launch would see an unledgered slug and resurrect a bundled pattern the maker deliberately deleted. `ON UPDATE` is omitted because identifiers are immutable. |
 | Ownership | Two different marks for two different jobs. `stitch.ownership` (`seed`/`user`) with `stitch.seed_version` and `stitch.user_modified_at` governs **seed write authority**: a stitch release may insert or update only rows where `ownership = 'seed'` and `user_modified_at IS NULL`. `pattern.origin` (`bundled`/`user`) records **provenance only** and grants the seed nothing, because a bundled pattern is fully maker-owned from the instant it lands - it is freely editable, reorderable, and deletable, so there is no `user_modified_at` on `pattern` and nothing ever asks whether the maker has edited one. A maker-created pattern is always written `'user'` explicitly, which makes "a maker can never create a bundled pattern" structural. `imported_guide` and its children stay unmarked and are always maker-owned. |
 | Search | `stitch.search_text` is a stored generated column, `lower(trim(name)) \|\| ' ' \|\| lower(trim(abbreviation))`, indexed, so case- and whitespace-insensitive lookup cannot drift from its source columns. `StitchRepository.searchStitches` matches it with two token-prefix `LIKE ? ESCAPE '\'` clauses — `q%` and `% q%` — so an abbreviation matches as a whole token (`dc` never returns *Half double crochet* through `hdc`), a multi-word name still matches across its space, and the first clause stays index-eligible. `%`, `_`, and `\` a maker typed are escaped at that boundary rather than stripped during normalization, and results are ordered `search_text ASC, id ASC` like browse. No FTS table, no dependency, no migration. |
 | Exclusive owners | `counter.owner_kind` plus paired `CHECK`s guarantee exactly one pattern or one guide owner. `UNIQUE (pattern_id, position)` and `UNIQUE (guide_id, position)` order each owner independently because SQLite treats `NULL`s in a unique index as distinct. |
@@ -350,7 +353,21 @@ stitches, sections 8-11 patterns).
    unreachable in production, so a regression in it would be invisible.
 7. **Upgrade coverage.** Every future schema change appends a migration and ships
    its own populated fixture case that asserts literal maker rows survive.
-   `LATEST_SCHEMA_VERSION` is **3**. Migration 3 (issue #67) rebuilds
+   `LATEST_SCHEMA_VERSION` is **4**. Migration 4 (issue #82) creates
+   `pattern_section`, backfills one section titled `'Steps'` per pattern, and
+   rebuilds `pattern_step` with `section_id`; it is declared
+   `foreignKeys: 'off'` (rule 9, rule 11). Its populated upgrade fixture is the
+   "upgrades a populated version-3 database: every row survives and each pattern
+   gets one "Steps" section" case in `tests/databaseInitialization.test.ts`,
+   which starts from `MIGRATIONS.filter(m => m.version <= 3)` plus
+   `insertPopulatedBaseline` **and** `insertSeedLedgerBaseline` (a bundled
+   pattern, a live and a tombstone ledger row, and a zero-step pattern) and
+   asserts every step row literally, exactly one section per pattern with its
+   pattern's instants and a v4-UUID id, the completion instant and active
+   pointer, both guide steps' full rows, both counters, both ledger rows, the
+   table and index list, no `%_new` table, a clean `foreign_key_check`, and
+   `PRAGMA foreign_keys` back at `1`. The migration-3 cases filter `MIGRATIONS`
+   to `version <= 3` so they stay migration-3 tests. Migration 3 (issue #67) rebuilds
    `pattern_step` and `guide_step` through SQLite's 12-step table-rebuild
    procedure so each carries a named non-empty `CHECK` on `instruction`, and is
    declared `foreignKeys: 'off'` (rule 9). Its populated upgrade fixture is the
@@ -494,6 +511,40 @@ stitches, sections 8-11 patterns).
     Paste the resulting tables into the plan as evidence. They are what make a
     migration claim reviewable rather than hopeful, and they are what let verify
     reproduce the hazard independently instead of taking the diff's word for it.
+
+11. **What migration 4 established for the next migration.** #82 was the first
+    migration to add an ordered child entity *between* an aggregate root and an
+    existing child. Four of its choices are conventions to reuse:
+    - **Ids a frozen migration must generate are generated in SQL.** `migrations.ts`
+      imports nothing, so the injected `newId` is unreachable from a statement
+      list. The backfill builds a v4 UUID from `randomblob`/`random()` inside the
+      `INSERT … SELECT` (re-evaluated per row; measured distinct and
+      format-valid), and runtime writes keep using the injected `newId`.
+    - **A rebuild drops every index its old `UNIQUE` clauses provided — re-create
+      the ones a child key still needs.** The old `UNIQUE (pattern_id, position)`
+      autoindex was the only index on `pattern_step.pattern_id`; without it the
+      pattern-delete cascade and every `WHERE pattern_id = ?` scan the table.
+      Migration 4 adds `pattern_step_pattern_idx` explicitly. Read the query
+      plans (`EXPLAIN QUERY PLAN`) before and after a rebuild.
+    - **`ON DELETE RESTRICT` beside a cascade depends on cascade order, so never
+      rely on one statement.** SQLite runs a parent's `ON DELETE` actions in
+      table-creation order. As migrated, `DELETE FROM pattern` cascades the steps
+      before the sections and succeeds; after any later rebuild of
+      `pattern_section` (which re-creates it after `pattern_step`) the section
+      cascade runs first and `RESTRICT` refuses the delete (measured). So
+      `deletePattern` deletes the pattern's steps first, then the pattern, in one
+      transaction — order-independent — and
+      `tests/repositories.test.ts` R14 pins it by rebuilding `pattern_section`
+      and then deleting a pattern. A future rebuild of a `RESTRICT` parent
+      without `foreignKeys: 'off'` fails loudly instead of destroying rows, which
+      is a side benefit, not a reason to relax rule 9.
+    - **A row moving between two parents is parked at `2 × POSITION_OFFSET`.**
+      `reorderPositions` lifts a parent's rows into
+      `[POSITION_OFFSET, 2 × POSITION_OFFSET)`; a row parked in the target at only
+      `+POSITION_OFFSET` collides with one of them or not depending on the order
+      SQLite scans the rows (a mover with a higher rowid than the target's rows
+      fails — measured, pinned by R7). `POSITION_OFFSET` is exported from
+      `reorderPositions.ts` so the park value is derived from the one constant.
 
 Repositories are built by `createRepositories` over one `RepositoryContext`
 (connection, transaction runner, injected clock, injected identifier generator),
@@ -677,9 +728,10 @@ no-op, so the instructions are never blocked. **Lifecycle (NFR-10 / AC#4):** the
 player is released on **blur, not only on unmount** — `GuideWorkingViewReady`
 drives `useGuidePlayer.release()` from `useFocusEffect`'s blur cleanup and
 `resume()` from its focus body. Because guide routes are flat, hidden bottom-tab
-screens, navigating away via the `canGoBack()===false` `replace('/guides')`
-fallback leaves the view **mounted** (only blurred); a purely unmount-tied release
-would leave the WebView running off-screen. On blur a `live` ref flips false
+screens, no index change unmounts a route — navigating away with "Back to guides"
+(`router.navigate('/guides')`, issue #73), a tab press or a hardware back all
+leave the view **mounted** (only blurred); a purely unmount-tied release would
+leave the WebView running off-screen. On blur a `live` ref flips false
 (suppressing any in-flight `onReady`/`onError`/seek), the player ref is nulled, and
 the component unmounts the `<YoutubePlayer>` (real native WebView teardown); on
 focus it re-arms and remounts for a fresh load. **Retry (AC #3):** `retry()` returns the machine to `loading`
@@ -1099,14 +1151,124 @@ A screen that holds a **resource** — a media/WebView player, a subscription, o
 a timer — must release it on **blur** via `useFocusEffect`'s cleanup, not only on
 component unmount. The Stitches / Patterns / Guides routes are flat, hidden
 (`href: null`) bottom-tab screens with no nested Stack and no `unmountOnBlur`, so
-navigating away does **not** guarantee the screen unmounts — in particular the
-`canGoBack() === false → router.replace(...)` fallback leaves the departed view
-mounted but blurred. A release tied to unmount therefore leaks the resource
-off-screen (issue #11: the guide WebView player stayed alive after navigating
-away). Pair the blur `release()` with a focus `resume()` so the resource re-arms
-on return, and prove the release with a router-level test that asserts the
-resource was observably torn down — not merely that a post-teardown call does
-not throw.
+navigating away does **not** unmount the screen — whatever action moves the
+navigator's index (a back control's `router.navigate(...)`, a tab press, a
+hardware back), the departed view stays mounted but blurred. A release tied to
+unmount therefore leaks the resource off-screen (issue #11: the guide WebView
+player stayed alive after navigating away). Pair the blur `release()` with a
+focus `resume()` so the resource re-arms on return, and prove the release with a
+router-level test that asserts the resource was observably torn down — not
+merely that a post-teardown call does not throw.
+
+**A back control navigates to its parent route, never back through the
+navigator** (issue #73). The rule: *a hidden (`href: null`) child route's back
+control navigates, unconditionally and explicitly, to its own parent route — the
+route one segment up in the URL — and its label names that parent.
+`router.canGoBack()` and `router.back()` are not used in `src/` while this
+navigator is one flat `Tabs`.* The table today:
+
+| Route | Label | Destination |
+|---|---|---|
+| `/patterns/[patternId]` | Back to patterns | `router.navigate('/patterns')` |
+| `/patterns/new` | Back to patterns | `router.navigate('/patterns')` |
+| `/patterns/[patternId]/edit` | Back to pattern | the pattern's viewer |
+| `/guides/[guideId]` | Back to guides | `router.navigate('/guides')` |
+| `/guides/import` | Back to guides | `router.navigate('/guides')` |
+| `/guides/[guideId]/edit` | Back to guide | the guide's working view |
+| `/guides/[guideId]/save-as-pattern` | Cancel | the guide's working view |
+| `/dictionary/[stitchId]` | Back to stitches | `router.navigate('/dictionary')` |
+
+Why `router.back()` is not available here: expo-router vendors react-navigation,
+and its `TabRouter` defaults to `backBehavior: 'firstRoute'`, whose history is
+`[routes[0], routes[index]]`. `GO_BACK` therefore resolves to `routes[0]` — the
+first declared `<Tabs.Screen>`, i.e. Stitches — from **every** route, and
+`canGoBack()` is `true` even on a deep link with nothing behind it, which is why
+the shipped `canGoBack() ? back() : replace(<library>)` pair landed every back
+control on Stitches and its fallback never once ran. A pattern's home is its
+viewer and its editor is one level deeper, the same shape as a guide and its
+editor, so the editor's control returns to the viewer rather than throwing the
+maker two levels out.
+
+Three alternatives were measured on the installed `TabRouter` and rejected:
+
+- **`backBehavior="history"`** fixes the library-row arrivals but mis-lands after
+  a post-commit `replace`: the router's expo-router-specific `REPLACE` branch
+  slices `history` using an index into `routes`, so the replaced route stays the
+  back target — Back after creating a pattern lands on the empty **New pattern**
+  form, after importing a guide on the **import** screen, after saving a guide as
+  a pattern on the guide. The slice is harmless under `'firstRoute'` (history is
+  never longer than two) and lives in `node_modules`. Combining `'history'` with
+  explicit destinations is worse: the explicit `navigate` appends to the history
+  it just left, so a hardware back walks straight back into the screen the maker
+  left. `backBehavior` stays at its default.
+- **`router.replace(<parent>)`** reaches the same destinations, but the same
+  mis-slice collapses `'firstRoute'` history to one entry, so the next Android
+  hardware back exits the app from Patterns/Guides instead of stepping to
+  Stitches. `router.navigate(...)` leaves history exactly as a tab press does.
+- **Nested per-tab `Stack`s** are the only structure that makes hardware back
+  correct by construction, and they would unmount a popped screen — which changes
+  the meaning of the "hidden tab screens stay mounted" property this section's
+  blur-release and focus re-read conventions (and
+  `tests/focusReadBudget.test.tsx`) rest on. That is a design issue with its own
+  device pass, not a bug fix.
+
+**Android system back lands where the on-screen control does** (owner decision
+on #73, 2026-11-29). One primitive owns a screen's parent:
+`useBackToParent(parent)` (`src/ui/navigation/useBackToParent.ts`) returns the
+on-screen control's handler, and while — only while — the screen is focused it
+registers a `BackHandler` `hardwareBackPress` listener that calls the same
+`router.navigate(parent)` and returns `true`. Every back-control screen gets its
+handler from it; none calls `router.navigate` for its back itself. Three
+properties carry the mechanism, each pinned in
+`tests/systemBackNavigation.test.tsx`:
+
+- **Focus-scoped, never mount-scoped.** Every route here stays mounted once
+  visited (the hidden-tab property above), so a mount-scoped listener on a
+  pattern the maker left would keep answering system back from every other
+  screen, the libraries included. `useFocusEffect` adds it on focus and removes
+  it on blur.
+- **Registered once per focus.** `BackHandler` calls listeners newest-first and
+  stops at the first `true`. `CraftConfirmDialog` registers when it opens, after
+  the screen's focus did, so an open dialog still takes the first press and
+  cancels. That ordering holds only because a dialog never outlives its
+  screen's focus (the next convention): a dialog left open across a blur would
+  meet the screen's freshly re-registered listener on return, and lose to it. The listener reads the latest handler through a ref rather than
+  re-registering when it changes; a re-registration while the dialog is open
+  would put the screen's listener above the dialog's. (The editors also memoize
+  their object `parent`; the two defences are redundant, and only removing both
+  reddens the dialog tests.)
+- **Ahead of expo-router's container listener.** The container
+  (`expo-router/build/fork/useBackButton.native.js`) answers system back with
+  `canGoBack() ? goBack() : false`, i.e. Stitches from any child route. It
+  registers in the container's first commit while `DatabaseGate` is still
+  initializing; screens focus in a later commit, so theirs are newer and run
+  first. Consuming the press (`return true`) keeps the container from also
+  dispatching its `GO_BACK`.
+
+A **library root** (Stitches, Patterns, Guides) has no on-screen back control
+and no listener, so the navigator still answers: Patterns or Guides → Stitches
+(`'firstRoute'`), Stitches → the app exits. `backBehavior="history"` was
+re-measured for this decision and stays rejected: after the on-screen control's
+`navigate` to the library, `GO_BACK` re-enters the pattern just left, and after
+a delete's `replace` it re-enters the deleted pattern's editor.
+
+A **post-commit** landing — create, import, save-as-pattern, delete — keeps
+`router.replace(...)`; it is the one place the departed route is meant to be
+unreachable, and every back control (and system back) still lands right after
+it. `tests/backControlConvention.test.ts` walks `src/` and fails on four
+carriers: `canGoBack`, `router.back(`, `.goBack(` and a destructured `back`
+(`const { back } = useRouter()`). It does not catch every spelling — an alias,
+optional chaining, a raw `GO_BACK` dispatch or a `'..'` href get past it — so a
+new back control also needs its own behavioural test. Its second block fails a
+back-control screen (hand-listed, or any `.tsx` holding a `"Back to …"` label)
+that does not call `useBackToParent`, and any `hardwareBackPress` listener
+outside the primitive and `CraftConfirmDialog`. **Open, pre-existing:** a
+post-commit `replace` to a library leaves a one-entry tab history, so system back
+right after a delete lands on Patterns or Guides exits the app instead of
+stepping to Stitches; measured in `tests/systemBackNavigation.test.tsx`,
+recorded in `docs/runbooks/deferred-smokes/073-issue-73.md`, and tracked as #95. Introducing nested
+per-tab stacks is the change that would retire both the guard and the
+primitive's listener.
 
 Two further shared conventions, introduced by the pattern editor (issue #5):
 
@@ -1116,12 +1278,42 @@ Two further shared conventions, introduced by the pattern editor (issue #5):
   third-party list dependency and works with a screen reader. The persisted
   positions stay contiguous from zero: deleting a row re-compacts the remainder
   so an append at `position = count` can never collide with the
-  `UNIQUE (parent_id, position)` constraint.
+  `UNIQUE (parent_id, position)` constraint. **Pattern sections (issue #82)**
+  use the same controls twice: "Move section up/down" reorders sections, and a
+  step's Move up/down **crosses a section boundary** — up from the top of a
+  section lands at the end of the previous one, down from the bottom lands at
+  the top of the next, empty sections included — so only the pattern's first
+  and last step have a disabled control. One pure rule,
+  `planStepMove` in `src/domain/patterns/patternSections.ts`, decides both the
+  move and each row's enabled state. Step rows are numbered across the whole
+  pattern ("Step 4 of 9"), so the editor and the flat viewer agree. With exactly
+  one section every control keeps its pre-section label ("Add step",
+  "New step instruction", testID `pattern-step-field`); with two or more each
+  carries the section's **ordinal** (never its title, because duplicate titles
+  are ordinary) through `sectionControlLabel`. "Ungroup section" is disabled on
+  the last section — a pattern always keeps one — and needs no confirmation,
+  because it discards nothing. The **New pattern** form stays a flat list;
+  sections are added through Edit pattern (owner decision D6 on #82), and the
+  viewer shows one flat list in reading order until #86 adds headings.
 - **Destructive confirmation uses `CraftConfirmDialog`.** It is the one shared
   accessible confirmation surface: an in-tree overlay (not a React Native
   `Modal`, to stay testable and match the no-portal habit) that announces its
   message as an assertive `alert`, spells the consequence out in words rather
-  than colour, and on Android cancels on the hardware back button. Deliberate
+  than colour, and on Android cancels on the hardware back button. **A
+  confirmation never outlives its screen's focus** (#73): the overlay leaves the
+  tab bar reachable and the screen stays mounted when hidden, so when the screen
+  blurs with the dialog open, the dialog cancels itself through its own
+  `onCancel` (the same path as "Keep …"). This is the primitive's property, not
+  each owner's, so the only owner obligation is that `onCancel` closes the
+  dialog. Before it, a dialog left by a tab press reappeared on return — where
+  the screen's re-registered system-back listener outranked it and took the
+  press to the screen behind — carried over onto another pattern's editor (where
+  "Yes, delete" would delete the pattern on screen), and swallowed a system back
+  on a library root from the hidden screen. `tests/systemBackNavigation.test.tsx`
+  pins the cancel per owner (both editors, and the counter's Reset on both
+  working views); `tests/backControlConvention.test.ts` walks `src/` for
+  `<CraftConfirmDialog` and fails an owner that is not listed with its case.
+  Deliberate
   deletion of a whole pattern is confirmed through it because confirming
   discards the pattern's saved progress; lower-stakes edits such as removing a
   single step during editing stay immediate.
@@ -1158,12 +1350,12 @@ Four conventions introduced by the accessibility pass (issue #14):
   step accent bars, the tab bar's yellow divider, and decorative icons. The
   yellow accent already carries ink at 5.51:1 and has no companion.
   **"Decorative" in the accessibility sense and "decorative" in the palette sense
-  are different tests, and the stitch step drawings (#46) are the case that
-  separates them.** The drawings are decorative to assistive technology — hidden
-  outright, the instruction sentence carrying the meaning — yet a 3px stroke is a
-  *non-text graphic* under A11Y-04 and must clear 3:1 against the card, which the
-  bright accents do not (pink 2.72:1, teal 1.89:1, yellow 1.44:1). So they are
-  stroked in `pinkStrong`/`blueStrong`/`ink`. The palette rule is therefore about
+  are different tests, and the stitch step diagrams (#46, now #80) are the case
+  that separates them.** The diagrams are decorative to assistive technology —
+  hidden outright, the instruction sentence carrying the meaning — yet a fine
+  stroke is a *non-text graphic* under A11Y-04 and must clear 3:1 against the
+  card, which the bright accents do not (pink 2.72:1, teal 1.89:1, yellow
+  1.44:1). So they are stroked in `pinkStrong`/`blueStrong`/`tealStrong`/`ink`. The palette rule is therefore about
   **area, not semantics**: bright accents fill large regions where nothing depends
   on discriminating a shape; strong accents carry anything read as a form, whether
   that form is a glyph or a line. `docs/vision.md` §4 states the same rule.
@@ -1177,7 +1369,15 @@ Four conventions introduced by the accessibility pass (issue #14):
   in `src/` must resolve to a `STROKE_COLOR` role, a `tokens.colors.*` reference,
   or `"none"`. A hex ban alone is not enough — a colour imported from a sibling
   module carries no hex into the file that strokes with it, so it escaped both
-  hex rules (#46 verify finding, closed by the #46 retro).
+  hex rules (#46 verify finding, closed by the #46 retro). Issue #80 adds two
+  halves for the step diagrams. **`fill=`, scoped:** inside
+  `src/features/dictionary/presentation/` (`.ts` and `.tsx`) every `stroke=` and
+  `fill=` must be `"none"` or a `STROKE_COLOR` role — a bare `tokens.colors.*`,
+  which the repo-wide rule permits, would let `fill={tokens.colors.surface}` paint
+  an invisible arrowhead. **Knockout:** the diagram roles are split into card
+  roles (3:1 on both surfaces), text roles (4.5:1 — the numerals), and exactly one
+  knockout, `yarnCore`, measured against its casing instead of the card; the three
+  lists must cover `STROKE_COLOR` exactly, and a knockout may never be a `fill`.
 - **Announcements have two platform paths behind one seam.** React Native's
   `accessibilityLiveRegion` is honoured on Android only; VoiceOver never reads
   it, so without more every counter change, step completion, error, and loading
@@ -1232,6 +1432,18 @@ Four conventions introduced by the accessibility pass (issue #14):
   `<CraftAnnouncement accessibilityRole="alert" politeness="assertive">` a
   runtime copy of the banned shape with no `attempt` behind it and no literal
   for the walk to see.
+
+  `CraftAnnouncement` takes an **opt-in** `attempt` of its own (issue #82), for
+  a status line whose identical consecutive messages are reachable — the
+  pattern editor's structural status line, where ungrouping two sections both
+  titled "Arm" into the same neighbour says the same sentence twice. It is the
+  same three-part mechanism as `CraftInlineError`: the attempt reaches
+  `useAnnouncement` (iOS), and **only when provided** it keys the `Text` and
+  forms a `useId`-scoped `nativeID` (Android's remount and its assertable
+  carrier). A caller that omits it — the counter, the viewers — renders exactly
+  as before, with no `key` and no `nativeID`; `tests/CraftCounter.test.tsx` pins
+  that opting-out half. The editor bumps the attempt once per successful
+  structural write and never on a re-read the maker did not cause.
 - **Essential text never clamps.** Step instructions, notes, the counter value
   and controls, and error/empty bodies carry no `numberOfLines`, and nothing in
   `src/` sets `allowFontScaling={false}` or `maxFontSizeMultiplier`, so a large
@@ -1257,11 +1469,30 @@ One convention introduced by the field-alignment fix (issue #42):
   `minHeight: tokens.touch.minimum` as an inline token style — matching how
   `CraftPressable` and `CraftTabBarButton` already express touch minimums — and
   the single-line `TextInput` gets `paddingVertical: tokens.spacing[3]` instead
-  of a `min-h-touch` class of its own: 12 + the 24px body line + 12 is exactly
-  48, so the input's box still fills the whole tappable surface while its line
-  sits centred in it. The previous arrangement put the 48px minimum on the input
-  alone, and iOS top-aligns a short line inside a `TextInput`'s own height, so
-  every field's text read high. `textAlignVertical` is passed explicitly on both
+  of a `min-h-touch` class of its own. The previous arrangement put the 48px
+  minimum on the input alone, and iOS top-aligns a short line inside a
+  `TextInput`'s own height, so every field's text read high.
+  **Issue #79 completed this:** #42's padding fixed the box and never touched
+  the *line*, and the owner's device pass on 2026-09-06 still showed the text
+  high. `text-body` is three values, not one — `[16, { lineHeight: '24px',
+  fontWeight: '400' }]` — so the single-line branch now carries
+  `fontSize: tokens.typography.body.fontSize` as an inline token style and
+  **no line height at all**, while multiline keeps `text-body`. On the new
+  architecture a `lineHeight` on a `TextInput` becomes an `NSParagraphStyle`
+  `minimumLineHeight`/`maximumLineHeight` with none of the half-leading baseline
+  correction `<Text>` receives — `RCTApplyBaselineOffset` is called only from
+  `RCTTextLayoutManager`, never from `RCTTextInputComponentView` — while
+  Android's `CustomLineHeightSpan` splits the same leading evenly on the input.
+  The offset was therefore iOS-only and unreachable by padding: with the
+  fragment and the text rect both 24pt, no vertical placement rule had any slack
+  to place. Removing the line height emits no paragraph style at all, so the
+  rect exactly fits the natural line. The consequence, accepted deliberately, is
+  that the single-line input's own box drops from 48pt to
+  `12 + ≈19.1 + 12 ≈ 43pt`; the *surface* stays 48pt via the container minimum
+  and `items-center`, so the visible field and every existing assertion are
+  unchanged, and the ≈5pt of edge-of-surface tap area is recorded in
+  [`runbooks/deferred-smokes/079-issue-79.md`](./runbooks/deferred-smokes/079-issue-79.md).
+  `textAlignVertical` is passed explicitly on both
   branches (`center` single-line, `top` multiline; the prop is Android-only and
   inert on iOS) so the multiline contract has an exact expected value. Multiline
   fields keep their own `min-h-touch` and stay deliberately top-aligned.
@@ -1272,31 +1503,134 @@ One convention introduced by the field-alignment fix (issue #42):
   `className` as well as the style — a class-expressed minimum would otherwise
   be unassertable and unfalsifiable.
 
-One convention introduced by the stitch step animation spike (issue #46):
+One convention introduced by the keyboard fix (issue #81):
 
-- **Stitch step motion is decorative, token-stroked, and reduced-motion
-  final-frame.** Reanimated drives `strokeDashoffset` on
-  `Animated.createAnimatedComponent(Path)` from `react-native-svg`, so motion
-  stays on the one engine the codebase standardises on rather than adding a
-  second player. `useStrokeDraw` owns the gate beside `usePressScale`: under
-  reduced motion the shared value is *initialised* to the finished drawing and
-  neither `withTiming` nor `withDelay` is ever called, so the first painted
-  frame is the final frame and nothing is scheduled. The drawing is decorative —
-  `accessibilityElementsHidden` plus `importantForAccessibility="no-hide-descendants"`,
-  no `accessibilityRole="image"`, no text — because the step sentence above it
-  already says everything it shows; it renders in the same pass as that
-  sentence and sits **below** it, so neither a screen reader nor a large system
-  text size is affected by it. Stroke colours come only from `STROKE_COLOR`
-  (`ink`, `pinkStrong`, `blueStrong`), each measured at or above 3:1 against
-  both the white card and the off-white backdrop, and `accessibilityContrast`
-  additionally bans a raw hex reaching any `stroke`/`fill` in `src/` — the
-  class-based rules cannot see an SVG stroke, so the palette lookup is the only
-  way in. Path data is project-authored inline TypeScript in dictionary
-  presentation (`stitchStepArt.ts`): never an `assets/` file, which would enter
-  the bundled-imagery gate, and never seed content, which feature code may not
-  import at all. Being in that directory also puts it inside the
-  `offlineColdStart` walk by default, so the drawings can never become
-  network-dependent.
+- **One keyboard rule for every scroll container, and one growth report for
+  every multiline field.** `keyboardAwareScrollProps` in `screenLayout.ts` is
+  the single definition — `automaticallyAdjustKeyboardInsets: true` plus
+  `keyboardShouldPersistTaps: 'handled'` — spread onto `Screen`'s `ScrollView`
+  and onto each of the five `FlatList`s a screen owns directly, exactly as
+  `useScreenContentInsets` is applied in both places. Two lists host no field
+  today; they carry it anyway so the rule has no exemption list to go stale.
+  `automaticallyAdjustKeyboardInsets` is the iOS mechanism:
+  `RCTScrollViewComponentView.mm` grows the bottom `contentInset` by the
+  keyboard's overlap in absolute window coordinates — so a tab bar below the
+  list is accounted for — and shifts `contentOffset` by `focusEnd - keyboardTop`
+  so the first responder ends up above the keyboard. It defaults to `false`,
+  which is why the offset simply did not move when the keyboard opened and a
+  step field low on an editor screen was covered from the second step onward.
+  The prop is inert on Android, so it is set unconditionally rather than behind
+  a `Platform.OS` branch. **Android's half is owner-verified on one device, not
+  explained from source.** `ReactScrollView` does scroll a focused child into view
+  (`scrollsChildToFocus`, default `true`) and Expo does default the window to
+  `adjustResize`, but `react-native` 0.86.2 targets SDK 36 and enables
+  edge-to-edge wherever the OS enforces it (`WindowUtil.kt`), and no installed
+  Android source was found applying the IME inset to the content view — so
+  "the window shrinks to the area above the keyboard" is not a fact this
+  convention rests on. The owner's 2026-12-07 device result
+  (<https://github.com/ciaran-slow/MellowMaker/issues/81#issuecomment-7475107185>)
+  records the step field staying above the keyboard on their Android phone
+  (scenario D-3 in the deferred-smoke entry passing there); the Android version
+  was not stated, so whether that phone enforces edge-to-edge is not
+  established, and #16 keeps D-3 for an Android 15+ device.
+  `KeyboardAvoidingView` was **rejected**: it sets its own bottom padding,
+  height or position from keyboard events and never touches the scroll offset or
+  looks at the first responder, so it would shrink the viewport to the keyboard's
+  top and leave the focused field exactly as far below the fold as it already
+  was — it does not fix this defect at all — while fighting
+  `useScreenContentInsets`' bottom padding and double-counting against
+  `adjustResize`. A JS `scrollResponderScrollNativeHandleToKeyboard` path was
+  rejected too: its arithmetic mixes a content-relative `measureLayout` top with
+  a screen-relative keyboard Y, which is exact only when the scroll view's frame
+  origin is (0,0) — true for `Screen`, false for both working views, whose list
+  sits below a back control.
+  **The native reveal cannot cover a field that grows while the maker types**, so
+  `CraftTextField` carries the second half. That reveal runs only from
+  `UIKeyboardWillChangeFrameNotification`, and typing posts none; and for a
+  multiline input the focus rect is the bare caret rect, because iOS adds its
+  15pt cushion (`kSingleLineKeyboardBottomOffset`) only for a non-`UITextView`
+  input — so the caret's line is pinned flush to the keyboard's top edge, and
+  from the first wrap onward each new caret line would land under it. A
+  multiline field therefore reports the delta of its **text height** from
+  `onContentSizeChange` through `FieldGrowthContext`, and `Screen` scrolls by
+  exactly that delta, unanimated. No geometry is involved: when the text grows
+  by Δ, the caret moves down by Δ in content coordinates while the offset stays
+  put, so scrolling by Δ restores the caret's screen position exactly — which
+  makes it platform-neutral. The report is growth-only and focus-gated, and both
+  guards fail safe to the pre-fix behaviour rather than to a wrong scroll.
+  **The first wrap needs the box to move.** iOS emits `onContentSizeChange`
+  only from `updateLayoutMetrics:` (`RCTTextInputComponentView.mm`), which
+  Fabric calls only when the box's layout metrics change
+  (`RCTMountingManager.mm`). A box floored at 48 around one 24pt line therefore
+  absorbed the wrap to line two with no event at all, and that caret line stayed
+  under the keyboard (PR #84 verify, D-1). So the multiline input carries one
+  body line of bottom padding as an inline token style beside its 48 minimum:
+  one line is 24 + 24 = 48, exactly as before, and every wrap from line two on
+  grows the box and is reported. A multiline field is consequently one line
+  taller than it used to be once it holds two or more lines. Both values are
+  inline styles because a class-expressed value is unassertable under
+  `jest-expo` (§14).
+  **"Add step" moves the focused field without a keyboard event.** Because the
+  tap is handled, the keyboard stays up and the add-step field keeps focus while
+  a new row lands above it — 132pt on the pattern editor — and the native reveal
+  has nothing to re-run on (PR #84 verify, D-2). Every `CraftTextField` tells its
+  `Screen` when it gains and loses focus; the two add-step submits call
+  `useHoldFocusedField()` just before adding; `Screen` then measures the focused
+  field's top (Fabric's `measureLayout` answers synchronously from the committed
+  tree) and again on its next `onContentSizeChange`, and scrolls by however far
+  the field moved down. The hold is explicit on purpose: content that grows
+  above a focused field for any other reason — the maker opening "Edit step 1"
+  while the add-step field still has focus — is where the maker is looking, and
+  following the field there would yank the view. One hold covers one change.
+  The context's default is a no-op, so a field outside a `Screen` — the counter
+  rename in either working view — is unchanged. `tests/keyboardAvoidance.test.tsx`
+  walks `src/` for both carriers (the spread, and a literal keyboard prop
+  outside `screenLayout.ts`), pins the container set — matching `SectionList`,
+  `VirtualizedList`, `Animated.*`, generic and aliased spellings too — and the
+  `multiline` set, and asserts the rule on all ten routes through
+  `renderRouter`. **Keyboard
+  geometry itself is unassertable in Jest** — no layout engine, no keyboard, no
+  `UIScrollView` — so where the caret lands on glass is the owner's device pass
+  (passed on the owner's iPhone and Android phone, 2026-12-07), scripted in
+  [`runbooks/deferred-smokes/081-issue-81.md`](./runbooks/deferred-smokes/081-issue-81.md).
+
+One convention introduced by the static stitch step diagrams (issue #80, which
+replaces the issue #46 animation spike):
+
+- **Stitch step diagrams are static, decorative, token-stroked, and authored to a
+  written language.** No Reanimated runs on the stitch detail screen's diagrams:
+  #46's dash-offset draw-on never reached the native SVG path in Expo Go (the
+  owner's 2026-09-06 device result), so the whole animation path — the hook, the
+  animated component, the stagger, its tests, its two motion tokens, and the
+  `useAnimatedProps`/`withDelay` entries of the Jest Reanimated mocks — is gone,
+  and `tests/stitchDiagramLanguage.test.ts` walks `src/` to keep it gone (no
+  `useAnimatedProps`, no dash offsets or arrays, no file importing both
+  Reanimated and `react-native-svg`). `StitchStepDiagram` is a pure function of
+  its props: no effect, no state, no timer. The visual language lives in
+  [`stitch-diagram-language.md`](./stitch-diagram-language.md), whose constants
+  table is machine-compared against `stitchDiagram.ts`. Its role palette is
+  `fabric` and `label` in `ink` (7.95:1 on the card), `yarn` in `pinkStrong`
+  (4.52:1), `hook` in `blueStrong` (4.51:1), `arrow` in `tealStrong` (4.51:1), and
+  the `yarnCore` knockout in `surface`. Yarn is an outlined ribbon — one
+  centre-line painted as a `pinkStrong` casing with a white knockout channel on
+  the identical `d` — and the knockout is the one enumerated exemption from the
+  card rule, measured at 4.52:1 against its casing; a bright-pink core was
+  rejected at 1.66:1 because the two strand edges would smear into it. Each
+  stitch exports one `elements` record and per-step `carried`/`introduced` id
+  lists, so "this step continues from the last" is a checked rule rather than
+  copy-paste, and arrows and labels are step-local. The diagram is decorative —
+  `accessibilityElementsHidden` plus
+  `importantForAccessibility="no-hide-descendants"`, no `accessibilityRole="image"`
+  — because the step sentence above it already says everything it shows; it
+  renders in the same pass as that sentence and sits **below** it, so neither a
+  screen reader nor a large system text size is affected by it. Geometry is
+  project-authored inline TypeScript under
+  `src/features/dictionary/presentation/stitchArt/`, one module per stitch: never
+  an `assets/` file, which would enter the bundled-imagery gate, and never seed
+  content, which feature code may not import at all. Being in that directory
+  also puts it inside the `offlineColdStart` walk by default, so the diagrams can
+  never become network-dependent. Each stitch module is budgeted at 6,144 B
+  gzipped (`npm run measure:art`, enforced by `tests/stitchArtBudget.test.ts`).
 
 ## 11. State, forms, and concurrency
 
@@ -1366,7 +1700,7 @@ Use user-actionable states rather than raw exceptions:
 
 Log technical context in development without recording pattern text, notes, transcript content, or other maker-created data unnecessarily.
 
-**Telemetry (PRD0 decision 7 — resolved, issue #13).** PRD0 ships **no analytics, crash reporting, or telemetry**; no maker-created content or usage data leaves the device (NFR-13). Introducing any such SDK is a future deliberate decision that carries its own privacy disclosure. This is enforced, not merely stated: `tests/analyticsAbsent.test.ts` denylists analytics/crash dependencies and Expo plugins (with a planted-dependency non-tautology arm), and `tests/secretsAudit.test.ts` walks the committed trees for any credential/telemetry DSN. The no-egress guarantee for core content is proven by the #12 offline suite (`tests/offlineColdStart.test.tsx`), and `tests/youtubeOembedGateway.test.ts` pins that the single sanctioned network call is a pure function of the public 11-character video id, carrying no maker content.
+**Telemetry (PRD0 decision 7 — resolved, issue #13).** PRD0 ships **no analytics, crash reporting, or telemetry**; no maker-created content or usage data leaves the device (NFR-13). Introducing any such SDK is a future deliberate decision that carries its own privacy disclosure. This is enforced, not merely stated: `tests/analyticsAbsent.test.ts` denylists analytics/crash dependencies and Expo plugins (with a planted-dependency non-tautology arm), and `tests/secretsAudit.test.ts` walks the committed trees for any credential/telemetry DSN. The no-egress guarantee for core content is proven by the #12 offline suite (`tests/offlineColdStart.test.tsx`), and `tests/youtubeOembedGateway.test.ts` pins that the single sanctioned network call **made by application code** is a pure function of the public 11-character video id, carrying no maker content. An installed build makes one further request that application code does not: `expo-updates` checks Expo's update service at launch for a newer bundle on the build's channel (§13). That request carries the runtime version, platform and channel, and no maker content; it is the owner's deliberate choice for distributing test builds, it does not run in Expo Go or under Jest, and a failed or offline check falls back to the bundle already on the device, so the offline-first guarantee is unchanged.
 
 **Logging hygiene (NFR-12).** Production source under `src/` uses **no direct `console.*`** call. Any future diagnostic logging must go through a code/context-only seam that records error codes, ids, and versions — never pattern text, notes, transcript excerpts, or other maker content — mirroring the `DatabaseError` stance (§7.6). `tests/loggingHygiene.test.ts` walks `src/` and enforces the no-`console.*` invariant (with a synthetic-offender non-tautology arm).
 
@@ -1375,6 +1709,10 @@ Log technical context in development without recording pattern text, notes, tran
 ## 13. Build and configuration
 
 EAS configuration must retain distinct development, preview, and production concerns without committing signing secrets. Both production store targets must be reproducible from committed configuration.
+
+`eas.json` carries two profiles. **`preview`** builds an Android APK with internal distribution, so a tester installs it from a link with no store account, and it listens on the `preview` update channel. **`production`** builds a store artifact (`.aab` on Android) on the `production` channel with a remotely managed, auto-incremented build number. A `development` profile is not committed yet: it needs `expo-dev-client`, and daily development runs in Expo Go; it belongs to issue #15 with the store-signing and minimum-OS-version work. No signing material is committed — EAS generates and holds the Android keystore.
+
+Over-the-air updates use `expo-updates` (pinned to the SDK's bundled version) with `runtimeVersion: { policy: "appVersion" }`: an update is delivered only to builds whose `version` in `app.json` matches the one it was published from. An update can change JavaScript and assets only. **Any change to native code — adding or upgrading a native module, an Expo SDK bump, a config-plugin change — requires bumping `version` and shipping a new build**, or older installs would be handed JavaScript their binary cannot run. The update URL and the EAS project id are written into `app.json` by `eas init` and `eas update:configure`; both are public identifiers, not secrets. The application id is `com.ciaranslow.mellowmaker` on both platforms and must not change once a build has been shared, because a different id installs as a different app with an empty database. `tests/easConfig.test.ts` pins these contracts.
 
 Environment-dependent service URLs or public identifiers must use Expo-supported configuration. Secrets required to call a provider cannot be protected in a distributed mobile bundle and therefore require a separately designed trusted service.
 
@@ -1409,7 +1747,9 @@ right there. A value a test must pin therefore has to be either an inline
 explicit `className` string match, and the test should say which of the two it
 is doing. A plan that specifies `toHaveStyle` against a NativeWind class is not
 buildable as written; issue #42 moved the load-bearing values to inline token
-styles for exactly this reason.
+styles for exactly this reason, and issue #79 moved the single-line field's font
+size for the same reason, because "this input carries no line height" is
+assertable only as a `className` non-match while the value lives in a class.
 
 **A React `key` is invisible to this harness, in the same way and with the same
 consequence.** RNTL renders an identical tree either side of a key change: the
@@ -1512,7 +1852,7 @@ empty, still-seedable library.
 `DatabaseError('empty-step-instruction')` and the whole-batch rollback for
 `appendImportedGuideSteps` (the empty entry deliberately at index 1, so an
 `INSERT` has already run), for `saveImportedGuide`, `addGuideStep`,
-`updateGuideStep`, `createPattern`, `addStep`, and `editStep` — plus the mapper's
+`updateGuideStep`, `createPattern`, `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
 negative branch, where a different constraint failure must **not** be reported as
 an empty instruction. `expoSqliteAdapter` proves the constraint name survives the
 `expo-sqlite` seam, which is what justifies matching it with `includes`.
@@ -1631,44 +1971,45 @@ leaves the device (NFR-13). The stance and its enforcing guards are recorded in
 §12. Adopting any such SDK could only reopen this as a deliberate post-PRD0
 decision carrying its own privacy disclosure.
 
-The stitch step **rendering** decision is resolved: issue #46 confirmed
-`react-native-svg` `15.15.4` over `lottie-react-native`. Both are bundled in
-Expo Go for SDK 57, so packaging drove nothing: neither needs a dev build. svg
-won on the grounds this repository already holds. Its motion is the Reanimated
-the codebase standardises on, driving `strokeDashoffset` on the UI thread,
-rather than a second player with its own timeline; reduced motion is therefore
-expressed in the same `useReducedMotion` gate as `usePressScale`, with one
-convention and one falsifier shape, instead of a separate progress/frame API to
-freeze a final frame. Its content is plain path strings in a reviewable,
-diffable `.ts` file — trivially project-authored and auditable line by line
+The stitch step **rendering** decision is resolved, and was **revised — not
+reopened — by issue #80**. Issue #46 confirmed `react-native-svg` `15.15.4` over
+`lottie-react-native`. Both are bundled in Expo Go for SDK 57, so packaging drove
+nothing: neither needs a dev build. svg won on the grounds this repository
+already holds: its content is plain path strings in a reviewable, diffable `.ts`
+file — trivially project-authored and auditable line by line
 (`content-provenance.md` §3) — where a Lottie document is an opaque artifact
 exported from a third-party authoring tool whose provenance is a review burden
 and whose templates risk third-party derivation. It also adds no file under
 `assets/`, so the bundled-imagery gate stays green untouched, and it is one
-package rather than a package plus an authoring tool in the loop.
+package rather than a package plus an authoring tool in the loop. That half
+stands: `react-native-svg` stays at exactly `15.15.4`, and Lottie stays rejected.
 
-The **spike itself is merged**; what #46 deliberately leaves open is **whether
-the approach scales to the remaining eleven stitches**. That rollout question is
-answered against the thresholds pre-registered in the plan before any number
-existed, and its state as of the product owner's decision of **2026-09-04**
-([issue comment](https://github.com/ciaran-slow/MellowMaker/issues/46#issuecomment-5534448327))
-is:
+The **motion** half is closed **NO-GO**. On the product owner's physical iPhone
+(2026-09-06, [issue comment](https://github.com/ciaran-slow/MellowMaker/issues/46#issuecomment-5557126046))
+the drawings rendered already complete and static — Reanimated's animated props
+never reached the native SVG path in Expo Go — and their geometry fell short of
+a printed stitch guide's clarity. The owner decided on **static, high-clarity
+per-step diagrams authored in-house to a documented visual language**
+([`stitch-diagram-language.md`](./stitch-diagram-language.md)).
 
-| Pre-registered threshold | State |
-|---|---|
-| (1) minimum UI fps ≥ 55 across three list→detail cascade runs on the physical iPhone | **Deferred to #16, unmeasured.** No JDK, no Android SDK, no iOS simulator runtime on the build machine, and `react-native-svg` is mocked in every Jest suite, so nothing in this repository bears on it |
-| (2) per-stitch art ≤ 4 KB gzipped **and** a one-time `react-native-svg` bundle delta ≤ 150 KB | **Met.** Art 2,459 B gzipped (61% of budget); library delta 65,145 B gzipped (43% of budget). The owner decided the delta is read as **gzip** — compressed bytes are what cross the network and land on install. Read as raw Hermes bytecode the same delta is 180,981 B and would have **missed** by ~31 kB; both readings and the fact that the reading was chosen after the number existed are recorded in PR #55's go/no-go rather than hidden |
-| (3) median authoring time ≤ 30 minutes per step | **Retired by owner decision.** Paths are authored by agents in practice, so a human authoring clock does not describe the real cost. The rollout is judged on fps and size only |
-| (4) no regression in reduced motion, contrast, offline, or imagery | **Met**, each pinned by a suite; `offlineColdStart` and the imagery gate pass unedited |
+So the #46 rollout state is **withdrawn and replaced**:
 
-The resulting recommendation is a **provisional GO for the eleven-stitch
-rollout, contingent on #16's fps measurement clearing ≥ 55**. If it does not, the
-plan's pre-registered fallback applies: re-scope to **one animation per stitch
-instead of per step** and re-measure, rather than proceeding with the per-step
-cascade. The remaining device measurements #16 must clear are listed in
-[`runbooks/deferred-smokes/046-issue-46.md`](./runbooks/deferred-smokes/046-issue-46.md).
-A no-go names which threshold failed and by how much; the whole spike is one
-revert.
+- the **provisional GO** for the eleven-stitch rollout, contingent on #16's fps
+  measurement, is withdrawn. Threshold (1), minimum UI fps ≥ 55, **was never
+  measured and is now unmeasurable** — there is no motion left to measure — so
+  the provisional GO it was contingent on could never resolve;
+- the four #46 thresholds are superseded by #80's: a per-stitch art budget of
+  **≤ 6,144 B**, measured as `node:zlib` `gzipSync(file, { level: 9 }).length`
+  over each module under `src/features/dictionary/presentation/stitchArt/`
+  (`npm run measure:art`, enforced in CI by `tests/stitchArtBudget.test.ts` with
+  the budget pinned as a literal), plus no regression in any guarded suite;
+- the rollout itself is gated on **#80's prototype gate**: Single crochet's five
+  diagrams are authored alone and the owner judges them on the phone
+  ([`runbooks/deferred-smokes/080-issue-80.md`](./runbooks/deferred-smokes/080-issue-80.md)).
+  Only a `CLEAR — proceed.` verdict on #80 lets the remaining eleven stitches be
+  authored, in a follow-up issue filed by the orchestrator or the owner. A
+  `NOT CLEAR.` verdict routes to the geometry or the language, never back to
+  animation.
 
 The only remaining PRD0 decision is the minimum supported iOS/Android versions
 for the first EAS release (PRD0 decision 8), which belongs to the EAS/release

@@ -27,9 +27,11 @@ import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftCounter } from '@/ui/components/CraftCounter';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import {
+  keyboardAwareScrollProps,
   useScreenContentInsets,
   type ScreenContentInsets,
 } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const OPEN_FAILED_TITLE = "We couldn't open this guide";
@@ -68,13 +70,10 @@ export function GuideWorkingViewScreen({
     }, [refresh]),
   );
 
-  const goBack = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/guides');
-    }
-  }, [router]);
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10), from every arrival — library row, deep link, or
+  // the post-import replace landing.
+  const goBack = useBackToParent('/guides');
 
   const openEditor = useCallback(() => {
     router.push({
@@ -241,11 +240,12 @@ function GuideWorkingViewReady({
   const { release, resume } = player;
 
   // Release the WebView player on BLUR, not only on unmount (NFR-10 / AC#4).
-  // Guide routes are flat, hidden bottom-tab screens, so navigating away can
-  // leave this view mounted (the `canGoBack()===false` `replace('/guides')`
-  // fallback). `useFocusEffect`'s cleanup runs on blur regardless, so it releases
-  // the player and suppresses stale callbacks on both the unmounting back-history
-  // path and the still-mounted replace path. Focus re-arms and re-mounts it.
+  // Guide routes are flat, hidden bottom-tab screens with no nested Stack and no
+  // `unmountOnBlur`, so no index change unmounts a route: whatever moves away
+  // from this view (the back control, a tab press, a hardware back) leaves it
+  // mounted and only blurred. `useFocusEffect`'s cleanup runs on blur, so it
+  // releases the player and suppresses stale callbacks while the view stays
+  // mounted off-screen. Focus re-arms and re-mounts it.
   useFocusEffect(
     useCallback(() => {
       resume();
@@ -270,6 +270,11 @@ function GuideWorkingViewReady({
 
   return (
     <FlatList
+      // The one keyboard rule for every scroll container (issue #81); the
+      // counter's rename field and "Save name" live inside this surface, so the
+      // single-tap save it used to spell out here is now part of
+      // `keyboardAwareScrollProps` in `screenLayout.ts`.
+      {...keyboardAwareScrollProps}
       accessibilityLabel="Guide steps"
       className="w-full max-w-screen-sm flex-1 self-center"
       contentContainerStyle={{
@@ -316,12 +321,6 @@ function GuideWorkingViewReady({
           </CraftPressable>
         </View>
       }
-      /*
-        The counter's rename opens a text field and a "Save name" button inside
-        this scroll surface; the default `"never"` would spend the first tap
-        dismissing the keyboard, so saving a new name would need two taps.
-      */
-      keyboardShouldPersistTaps="handled"
       renderItem={({ index, item }) => {
         const detail = steps[index];
 

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type { PatternSnapshotDraft } from '@/domain/guides/guidePatternSnapshot';
@@ -21,6 +21,7 @@ import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that pattern";
@@ -68,13 +69,12 @@ export function SaveGuideAsPatternScreen({
   // the iOS announcement seam as well (A11Y-07).
   useAnnouncement(state.status === 'failed' ? SAVE_FAILED_TITLE : undefined);
 
-  function cancel() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace({ pathname: '/guides/[guideId]', params: { guideId } });
-    }
-  }
+  // Cancel and Android system back both navigate to the route's parent
+  // (architecture §10): the guide this review was opened from. Neither writes
+  // anything.
+  const cancel = useBackToParent(
+    useMemo(() => ({ pathname: '/guides/[guideId]', params: { guideId } }), [guideId]),
+  );
 
   return (
     <Screen accessibilityLabel="Save guide as pattern screen">

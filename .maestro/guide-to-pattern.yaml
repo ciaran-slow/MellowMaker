@@ -66,7 +66,10 @@ appId: ${APP_ID}
 # selector that can match it.
 - tapOn: "Edit pattern"
 - assertVisible: "Saved from YouTube.*"
-- tapOn: "Back to patterns"
+# The editor's back control names its parent, the pattern (issue #73), so the
+# leg must land on the viewer, not merely leave the editor.
+- tapOn: "Back to pattern"
+- assertVisible: "0 of 2 steps done"
 
 # Restart, still offline: the pattern and its steps reopen like any other.
 - launchApp:

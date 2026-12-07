@@ -1,15 +1,15 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { DIFFICULTY_LABEL } from '@/features/dictionary/presentation/stitchLabels';
-import { StitchStepAnimation } from '@/features/dictionary/presentation/StitchStepAnimation';
-import { stitchStepArt } from '@/features/dictionary/presentation/stitchStepArt';
+import { StitchStepDiagram } from '@/features/dictionary/presentation/StitchStepDiagram';
+import { stitchStepDiagram } from '@/features/dictionary/presentation/stitchDiagram';
 import { useStitchDetail } from '@/features/dictionary/presentation/useStitchDetail';
 import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { Screen } from '@/ui/components/Screen';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const READ_FAILED_TITLE = "We couldn't read your stitch dictionary";
@@ -19,7 +19,10 @@ type StitchDetailScreenProps = {
 };
 
 export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
-  const router = useRouter();
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10), so it holds for a deep link with nothing behind
+  // it too.
+  const goBack = useBackToParent('/dictionary');
   const { state, retry } = useStitchDetail(stitchId);
   useAnnouncement(state.status === 'failed' ? READ_FAILED_TITLE : undefined);
 
@@ -28,15 +31,7 @@ export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
       <CraftPressable
         accessibilityLabel="Back to stitches"
         className="items-center self-start bg-surface px-4"
-        onPress={() => {
-          // A deep link opens this screen with nothing behind it, so falling
-          // back to the list keeps the control from being dead.
-          if (router.canGoBack()) {
-            router.back();
-          } else {
-            router.replace('/dictionary');
-          }
-        }}
+        onPress={goBack}
       >
         <MaterialCommunityIcons
           accessibilityElementsHidden
@@ -127,9 +122,9 @@ export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
           </Text>
           <View className="gap-3">
             {state.stitch.instructions.map((instruction, index) => {
-              // Absent for every stitch without authored art, and for a
-              // maker-owned stitch, which carries no slug at all.
-              const art = stitchStepArt(state.stitch.slug, index);
+              // Absent for every stitch without an authored diagram, and for
+              // a maker-owned stitch, which carries no slug at all.
+              const diagram = stitchStepDiagram(state.stitch.slug, index);
 
               return (
                 <View
@@ -148,8 +143,8 @@ export function StitchDetailScreen({ stitchId }: StitchDetailScreenProps) {
                   </View>
                   {/* Below the sentence, so a large system text size never
                       squeezes the instruction column. */}
-                  {art === undefined ? null : (
-                    <StitchStepAnimation art={art} stepIndex={index} />
+                  {diagram === undefined ? null : (
+                    <StitchStepDiagram diagram={diagram} stepIndex={index} />
                   )}
                 </View>
               );

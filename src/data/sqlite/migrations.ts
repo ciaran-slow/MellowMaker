@@ -23,7 +23,9 @@
  *   so deleting one step clears the pointer instead of destroying the pattern's
  *   progress, and `pattern_seed_state.pattern_id` (version 2), so the seed
  *   ledger row outlives the pattern it created and the next launch cannot
- *   resurrect a bundled pattern the maker deleted.
+ *   resurrect a bundled pattern the maker deleted. Exactly one reference is
+ *   `ON DELETE RESTRICT` (version 4): `pattern_step`'s section key, so a section
+ *   that still holds steps structurally cannot be deleted;
  *
  * Every future schema change appends a migration with the next integer version
  * and ships its own populated upgrade fixture; existing statements are frozen.
@@ -269,10 +271,97 @@ const VERSION_3_STATEMENTS: readonly string[] = [
   'ALTER TABLE guide_step_new RENAME TO guide_step',
 ];
 
+/**
+ * Named, ordered sections inside a pattern (issue #82).
+ *
+ * `pattern_section` is its own ordered entity — `UNIQUE (pattern_id, position)`
+ * — and every step belongs to exactly one section, with its `position` now
+ * contiguous from 0 **within that section** (`UNIQUE (section_id, position)`).
+ * The old table-level `UNIQUE (pattern_id, position)` cannot be dropped by any
+ * `ALTER TABLE`, so `pattern_step` is rebuilt through the 12-step procedure
+ * exactly as migration 3 did: step 6 (`DROP`) strictly precedes step 7
+ * (`RENAME`).
+ *
+ * **This migration is declared `foreignKeys: 'off'` and cannot run without it.**
+ * Measured on a populated version-3 database: with enforcement on, the rebuild
+ * raised nothing, committed, set `user_version = 4`, and reported a clean
+ * `foreign_key_check` — having emptied `pattern_step_progress` and nulled
+ * `pattern_progress.active_step_id`. `PRAGMA defer_foreign_keys = ON` does not
+ * help: it read back `1` inside the transaction and the rows still went.
+ *
+ * `pattern_step` keeps `pattern_id` beside `section_id`, because the progress
+ * statements derive the parent pattern from the step in SQL. The redundancy is
+ * made unrepresentable by a **composite** foreign key against the section's
+ * `UNIQUE (id, pattern_id)`, so a step can never name another pattern's
+ * section. That key is `ON DELETE RESTRICT`: a section that still holds steps
+ * cannot be deleted (the repository "ungroups" it first). Because SQLite
+ * enumerates a parent's cascades in table-creation order, a single
+ * `DELETE FROM pattern` only works while the step cascade happens to run before
+ * the section cascade — `deletePattern` therefore deletes the steps first.
+ *
+ * Every existing pattern — maker, bundled, and zero-step alike — gets one
+ * section titled `'Steps'` at position 0, inheriting its pattern's instants.
+ * Section ids are v4 UUIDs generated **in SQL**, because this module imports
+ * nothing and the injected `newId` is unreachable here; `randomblob` and
+ * `random()` are re-evaluated per row. Both literals are frozen DDL and are
+ * deliberately not imported from the domain (architecture §7 rule 9).
+ *
+ * The rebuild drops the old `UNIQUE (pattern_id, position)` autoindex, which
+ * was the only index serving `pattern_step.pattern_id` — the pattern-delete
+ * cascade and every `WHERE pattern_id = ?` would otherwise scan the table — so
+ * `pattern_step_pattern_idx` re-creates it explicitly.
+ *
+ * `pattern_step_instruction_not_empty` is re-declared byte-identically, so
+ * `EMPTY_INSTRUCTION_CONSTRAINTS` needs no edit.
+ */
+const SECTION_ID_V4_SQL =
+  "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))";
+
+const VERSION_4_STATEMENTS: readonly string[] = [
+  `CREATE TABLE pattern_section (
+    id TEXT PRIMARY KEY,
+    pattern_id TEXT NOT NULL REFERENCES pattern(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (pattern_id, position),
+    UNIQUE (id, pattern_id)
+  )`,
+  `INSERT INTO pattern_section (id, pattern_id, position, title, created_at, updated_at)
+     SELECT ${SECTION_ID_V4_SQL}, id, 0, 'Steps', created_at, updated_at
+     FROM pattern`,
+  `CREATE TABLE pattern_step_new (
+    id TEXT PRIMARY KEY,
+    pattern_id TEXT NOT NULL REFERENCES pattern(id) ON DELETE CASCADE,
+    section_id TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    instruction TEXT NOT NULL
+      CONSTRAINT pattern_step_instruction_not_empty
+      CHECK (trim(instruction, char(9,10,11,12,13,32,160,65279)) <> ''),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (section_id, position),
+    FOREIGN KEY (section_id, pattern_id)
+      REFERENCES pattern_section(id, pattern_id) ON DELETE RESTRICT
+  )`,
+  // Every column verbatim; the only new value is the section id.
+  `INSERT INTO pattern_step_new (id, pattern_id, section_id, position, instruction, created_at, updated_at)
+     SELECT step.id, step.pattern_id, section.id, step.position, step.instruction,
+       step.created_at, step.updated_at
+     FROM pattern_step AS step
+     JOIN pattern_section AS section
+       ON section.pattern_id = step.pattern_id AND section.position = 0`,
+  'DROP TABLE pattern_step',
+  'ALTER TABLE pattern_step_new RENAME TO pattern_step',
+  'CREATE INDEX pattern_step_pattern_idx ON pattern_step (pattern_id)',
+];
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, statements: VERSION_1_STATEMENTS },
   { version: 2, statements: VERSION_2_STATEMENTS },
   { version: 3, statements: VERSION_3_STATEMENTS, foreignKeys: 'off' },
+  { version: 4, statements: VERSION_4_STATEMENTS, foreignKeys: 'off' },
 ];
 
-export const LATEST_SCHEMA_VERSION = 3;
+export const LATEST_SCHEMA_VERSION = 4;

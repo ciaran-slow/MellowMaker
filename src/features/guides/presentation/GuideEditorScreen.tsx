@@ -1,6 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -29,6 +28,8 @@ import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useHoldFocusedField } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that change";
@@ -38,17 +39,15 @@ type GuideEditorScreenProps = {
 };
 
 export function GuideEditorScreen({ guideId }: GuideEditorScreenProps) {
-  const router = useRouter();
   const editor = useGuideEditor(guideId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/guides');
-    }
-  }
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10): the guide this editor belongs to, which is what
+  // "Back to guide" names.
+  const goBack = useBackToParent(
+    useMemo(() => ({ pathname: '/guides/[guideId]', params: { guideId } }), [guideId]),
+  );
 
   function confirmDelete() {
     setConfirmingDelete(false);
@@ -347,6 +346,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   // of the same rejection is spoken again (issue #66). Both errors come from
   // the same submit and share the one counter.
   const [attempt, setAttempt] = useState(0);
+  const holdFocusedField = useHoldFocusedField();
 
   function submit() {
     setAttempt((n) => n + 1);
@@ -362,6 +362,10 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
 
     const transcriptValue = normalizeTranscriptExcerpt(transcript);
     const noteValue = normalizeMakerNote(note);
+    // The new row lands above this card, whose focused field keeps focus and
+    // the keyboard (the tap is handled — `keyboardAwareScrollProps`); see
+    // `holdFocusedField`.
+    holdFocusedField();
     onAdd({
       instruction: instructionResult.value,
       ...(timestampResult.value === undefined

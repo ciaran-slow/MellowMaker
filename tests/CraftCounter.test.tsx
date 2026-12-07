@@ -4,6 +4,14 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { CraftCounter } from '@/ui/components/CraftCounter';
 
+// The counter renders outside a navigator here. Its reset dialog cancels itself
+// when its screen blurs (`CraftConfirmDialog`, architecture §10), which needs a
+// navigator; that behaviour is pinned on the real router in
+// systemBackNavigation.test.tsx, so focus is a no-op stub in this unit suite.
+jest.mock('expo-router', () => ({
+  useFocusEffect: () => {},
+}));
+
 type Handlers = {
   onIncrement: jest.Mock;
   onDecrement: jest.Mock;
@@ -167,5 +175,35 @@ describe('CraftCounter', () => {
     // An unrelated re-render with the same announcement is silent.
     await rerender(counter('Rows: 1', 1));
     expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('opts out of the status-line repeat: no attempt, no nativeID, and the same message stays silent (issue #82)', async () => {
+    // `CraftAnnouncement` gained an opt-in `attempt` for the pattern editor's
+    // status line. A caller that omits it — this counter — must render no
+    // `key`/`nativeID` carrier and must not re-speak an unchanged message.
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    announce.mockClear();
+    const counter = (announcement: string, value: number) => (
+      <CraftCounter
+        announcement={announcement}
+        label="Rows"
+        onDecrement={jest.fn()}
+        onIncrement={jest.fn()}
+        onRename={jest.fn()}
+        onReset={jest.fn()}
+        value={value}
+      />
+    );
+
+    const { rerender } = await render(counter('', 0));
+    await rerender(counter('Rows: 2', 2));
+    await rerender(counter('Rows: 2', 2));
+    await rerender(counter('Rows: 2', 2));
+
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Rows: 2').props.nativeID).toBeUndefined();
   });
 });

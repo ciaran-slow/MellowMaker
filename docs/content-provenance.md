@@ -107,19 +107,24 @@ Adding an image set requires, in the same change:
 - updating the imagery gate in `tests/stitchSeedContent.test.ts`, which currently
   fails on the first `imageAssetKey` and on any bundled stitch artwork.
 
-**Motion geometry is not imagery (issue #46).** The stitch step animation spike
-bundles **no** imagery and sets `imageAssetKey` on zero records — both unchanged.
-Its project-authored vector *motion geometry* for single crochet lives as inline
-path data in `src/features/dictionary/presentation/stitchStepArt.ts`. It is
-presentation, not content: drawn for this repository from the authored
-instruction sentences, with no tracing of third-party diagrams, photographs, or
-video frames, so it carries no third-party derivation, needs no attribution
-surface, and adds no file under `assets/` — which is why the imagery gate above
-stays green **untouched**, and is the spike's own evidence that it bundled none.
-`imageAssetKey` is deliberately not used for it: that field means an available
-local *visual reference* in content, with its own licence and attribution
-obligations. No field of `stitchSeed.json` changed, so the §7 content-change
-checklist is untriggered and `seedVersion` stays 1.
+**Authored diagram geometry is not imagery (issue #80).** The stitch step
+diagrams bundle **no** imagery and set `imageAssetKey` on zero records — both
+unchanged. Their project-authored vector geometry lives as inline TypeScript
+under `src/features/dictionary/presentation/stitchArt/` (one module per stitch;
+only `singleCrochet.ts` exists while the owner's prototype gate is open), drawn
+to the visual language in [`stitch-diagram-language.md`](./stitch-diagram-language.md).
+It replaces issue #46's motion geometry (`stitchStepArt.ts`, now deleted) and
+takes the same stance. It is presentation, not content: drawn for this
+repository from the authored instruction sentences. The owner's reference image
+was used as a **style reference for clarity only** and was **never copied or
+traced**; no third-party diagram, photograph, video frame, public-domain scan,
+commissioned artwork, or AI-generated raster entered the set. So it carries no
+third-party derivation, needs no attribution surface, and adds no file under
+`assets/` — which is why the imagery gate above stays green **untouched**, and is
+the evidence that none was bundled. `imageAssetKey` is deliberately not used for
+it: that field means an available local *visual reference* in content, with its
+own licence and attribution obligations. No field of `stitchSeed.json` changed,
+so the §7 content-change checklist is untriggered and `seedVersion` stays 1.
 
 ## 5. Attribution and redistribution
 

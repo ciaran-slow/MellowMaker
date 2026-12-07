@@ -6,11 +6,14 @@ import type { RepositoryContext } from './repositoryContext';
 
 const SELECT_ACTIVE_STEP =
   'SELECT active_step_id FROM pattern_progress WHERE pattern_id = ?';
+// Reading order: a step's `position` is scoped to its section (issue #82), so
+// ordering by it alone would interleave sections.
 const SELECT_COMPLETED_STEPS = `SELECT progress.step_id AS step_id
   FROM pattern_step_progress AS progress
   JOIN pattern_step AS step ON step.id = progress.step_id
+  JOIN pattern_section AS section ON section.id = step.section_id
   WHERE progress.pattern_id = ? AND progress.completed_at IS NOT NULL
-  ORDER BY step.position ASC, step.id ASC`;
+  ORDER BY section.position ASC, step.position ASC, step.id ASC`;
 
 /**
  * One statement, so a rapid tap cannot read a stale value and write it back.

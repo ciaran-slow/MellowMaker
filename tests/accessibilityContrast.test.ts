@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { STROKE_COLOR } from '@/features/dictionary/presentation/stitchStepArt';
+import {
+  CARD_STROKE_ROLES,
+  KNOCKOUT_CASING,
+  KNOCKOUT_ROLES,
+  STROKE_COLOR,
+  TEXT_ROLES,
+} from '@/features/dictionary/presentation/stitchDiagram';
 import tokens from '@/ui/theme/tokens.json';
 
 import { contrastRatio } from './support/contrast';
@@ -57,9 +63,9 @@ const HEX_LITERAL = /#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b/;
  * Both rules above are about a *hex*, and a hex is only the loudest carrier.
  * A future component that strokes SVG art with a colour **imported from another
  * module** escapes them completely: the file it lives in holds no hex at all, so
- * the file-level rule never arms, and the literal-palette pin in
- * `StitchStepAnimation.test.tsx` reads only that one component's output (verify
- * finding on PR #55, issue #46). So the value itself is enumerated: every
+ * the file-level rule never arms, and a literal-palette pin in a component
+ * suite reads only that one component's output (verify finding on PR #55,
+ * issue #46). So the value itself is enumerated: every
  * `stroke=`/`fill=` in `src/` must resolve through the measured palette or be
  * `"none"`. A bare identifier — `stroke={brandColour}` — is red by construction,
  * which is the point: it forces the colour back through `STROKE_COLOR`, where
@@ -90,6 +96,41 @@ function walk(dir: string): string[] {
 }
 
 const sourceFiles = walk(srcDir);
+
+/**
+ * The stitch dictionary's presentation directory, `.ts` **and** `.tsx`: the
+ * one place SVG diagrams are drawn (issue #80). The repo-wide value rule above
+ * deliberately accepts a bare `tokens.colors.*`; inside the diagrams that is the
+ * carrier that escapes the role palette — `fill={tokens.colors.surface}` on an
+ * arrowhead is invisible on the card and passes every repo-wide rule.
+ */
+const DICTIONARY_PRESENTATION = path.join(srcDir, 'features/dictionary/presentation');
+
+function walkTs(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return walkTs(full);
+    }
+
+    return /\.tsx?$/.test(entry.name) ? [full] : [];
+  });
+}
+
+/** Inside the diagrams: `"none"` or a `STROKE_COLOR` role lookup, nothing else. */
+const DIAGRAM_STROKE_VALUE =
+  /^\s*(?:none|'none'|"none"|STROKE_COLOR\[[^\]]+\]|STROKE_COLOR\.[A-Za-z0-9_]+)\s*$/;
+/** Every `fill=` value written in one source file, as text. */
+const FILL_VALUE = /(?<![A-Za-z])fill=(?:"([^"\n]*)"|'([^'\n]*)'|\{([^{}]*)\})/g;
+
+function fillValues(source: string): string[] {
+  return [...source.matchAll(FILL_VALUE)].map(
+    (match) => match[1] ?? match[2] ?? match[3] ?? '',
+  );
+}
+
+/** The role a `STROKE_COLOR.<role>` lookup names, if it is one. */
+const roleOf = (value: string) => /^\s*STROKE_COLOR\.([A-Za-z0-9_]+)\s*$/.exec(value)?.[1];
 const rel = (file: string) => path.relative(repoRoot, file);
 
 function tokensIn(source: string, prefix: 'bg' | 'text'): string[] {
@@ -228,13 +269,14 @@ describe('accessibility contrast guard (A11Y-04)', () => {
     expect(colors.yellow).toBe('#FFD166');
   });
 
-  it('every stitch-art stroke colour clears 3:1 on both the card and the backdrop', () => {
+  it('every card role of the stitch diagrams clears 3:1 on both the card and the backdrop', () => {
     // Non-text graphics, so the 3:1 threshold applies rather than 4.5:1. The
-    // drawings sit on white cards, which themselves sit on the off-white
+    // diagrams sit on white cards, which themselves sit on the off-white
     // backdrop, so both surfaces are asserted with literal hexes.
     const offenders: string[] = [];
 
-    for (const [role, value] of Object.entries(STROKE_COLOR)) {
+    for (const role of CARD_STROKE_ROLES) {
+      const value = STROKE_COLOR[role];
       for (const surface of ['#FFFFFF', '#F9F8F6']) {
         const ratio = contrastRatio(value, surface);
         if (ratio < NON_TEXT_AA) {
@@ -249,6 +291,118 @@ describe('accessibility contrast guard (A11Y-04)', () => {
     }
 
     expect(offenders).toStrictEqual([]);
+  });
+
+  it('every text role of the stitch diagrams clears 4.5:1 on both surfaces', () => {
+    // The numeral is text, so the 3:1 non-text threshold does not apply to it:
+    // a numeral in pinkStrong (4.52:1 on white, 4.26:1 on the backdrop) would
+    // pass a 3:1 rule and still fail WCAG AA for text.
+    const offenders: string[] = [];
+
+    for (const role of TEXT_ROLES) {
+      for (const surface of ['#FFFFFF', '#F9F8F6']) {
+        const ratio = contrastRatio(STROKE_COLOR[role], surface);
+        if (ratio < TEXT_AA) {
+          offenders.push(`${role} on ${surface} = ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+
+    expect(offenders).toStrictEqual([]);
+    expect(contrastRatio('#C15169', '#F9F8F6')).toBeLessThan(TEXT_AA);
+  });
+
+  it('exempts exactly one knockout from the card rule, and holds it to its casing instead', () => {
+    // Written as a literal: any role at all could otherwise be declared a
+    // knockout and skip the card rule.
+    expect([...KNOCKOUT_ROLES]).toStrictEqual(['yarnCore']);
+    expect(STROKE_COLOR.yarnCore).toBe(colors.surface);
+
+    for (const knockout of KNOCKOUT_ROLES) {
+      const casing = KNOCKOUT_CASING[knockout];
+      expect(casing).toBeDefined();
+      expect(
+        contrastRatio(STROKE_COLOR[knockout], STROKE_COLOR[casing!]),
+      ).toBeGreaterThanOrEqual(NON_TEXT_AA);
+    }
+  });
+
+  it('admits no bright accent into the diagram palette', () => {
+    const allowed = new Set([
+      colors.ink,
+      colors.pinkStrong,
+      colors.tealStrong,
+      colors.blueStrong,
+      colors.surface,
+    ]);
+
+    expect(Object.values(STROKE_COLOR).filter((value) => !allowed.has(value))).toStrictEqual([]);
+  });
+
+  it('puts every diagram role on exactly one contrast list', () => {
+    // Duplicated from the conformance suite on purpose: this is the file where
+    // a role that appears on no list would dodge every rule above.
+    const listed = [...CARD_STROKE_ROLES, ...TEXT_ROLES, ...KNOCKOUT_ROLES];
+
+    expect([...listed].sort()).toStrictEqual(Object.keys(STROKE_COLOR).sort());
+    expect(new Set(listed).size).toBe(listed.length);
+  });
+
+  it('resolves every stroke and fill in the dictionary presentation through a diagram role, never a bare token', () => {
+    const files = walkTs(DICTIONARY_PRESENTATION);
+    const found = files.flatMap((file) => strokeAndFillValues(readFileSync(file, 'utf8')));
+    const offenders = files.flatMap((file) =>
+      strokeAndFillValues(readFileSync(file, 'utf8'))
+        .filter((value) => !DIAGRAM_STROKE_VALUE.test(value))
+        .map((value) => `${rel(file)}: ${value}`),
+    );
+
+    // Non-vacuous: the renderer's real attributes are found, in both forms.
+    expect(found).toContain('STROKE_COLOR.arrow');
+    expect(found).toContain('none');
+    expect(offenders).toStrictEqual([]);
+    // The carrier the repo-wide rule permits is exactly what this one rejects.
+    expect(RESOLVED_STROKE_VALUE.test('tokens.colors.surface')).toBe(true);
+    expect(DIAGRAM_STROKE_VALUE.test('tokens.colors.surface')).toBe(false);
+    expect(DIAGRAM_STROKE_VALUE.test('STROKE_COLOR[element.kind]')).toBe(true);
+  });
+
+  it('never fills with a knockout role, anywhere in src/', () => {
+    // `fill={STROKE_COLOR.yarnCore}` would paint a white shape at 1:1 on the
+    // card — invisible, and passing every stroke rule. A fill may name a card
+    // role (the arrowhead, 3:1) or a text role (the numeral, whose colour SVG
+    // text takes from `fill`, 4.5:1) — never a role that skipped the card rule.
+    const cardRoles = new Set<string>([...CARD_STROKE_ROLES, ...TEXT_ROLES]);
+    const files = [...new Set([...sourceFiles, ...walkTs(DICTIONARY_PRESENTATION)])];
+    const fills = files.flatMap((file) =>
+      fillValues(readFileSync(file, 'utf8')).map((value) => ({ file, value })),
+    );
+    const offenders = fills
+      .filter(({ value }) => {
+        const role = roleOf(value);
+        return role !== undefined && !cardRoles.has(role);
+      })
+      .map(({ file, value }) => `${rel(file)}: fill=${value}`);
+
+    expect(fills.some(({ value }) => roleOf(value) === 'arrow')).toBe(true);
+    expect(fills.some(({ value }) => roleOf(value) === 'label')).toBe(true);
+    expect(offenders).toStrictEqual([]);
+    expect(roleOf('STROKE_COLOR.yarnCore')).toBe('yarnCore');
+    expect(cardRoles.has('yarnCore')).toBe(false);
+  });
+
+  it('non-tautology: the diagram palette rules are doing real work, on measured numbers', () => {
+    // The rejected bright-pink strand core would smear into its casing.
+    expect(contrastRatio('#FF6B8B', '#C15169')).toBeLessThan(NON_TEXT_AA);
+    expect(contrastRatio('#FF6B8B', '#C15169')).toBeCloseTo(1.66, 2);
+    // The rejected bright-blue hook core, likewise.
+    expect(contrastRatio('#118AB2', '#1080A6')).toBeLessThan(NON_TEXT_AA);
+    // The knockout genuinely could not clear the card rule: the exemption is
+    // not decorative.
+    expect(contrastRatio('#FFFFFF', '#FFFFFF')).toBe(1);
+    // A numeral drawn over a pink strand would fail as text, which is why
+    // numerals live in the card-white gutters.
+    expect(contrastRatio('#26547C', '#C15169')).toBeLessThan(TEXT_AA);
   });
 
   it('never writes a raw colour into a stroke or fill anywhere in src/', () => {
@@ -291,11 +445,13 @@ describe('accessibility contrast guard (A11Y-04)', () => {
     );
 
     expect(found).toContain('none');
-    expect(found).toContain('STROKE_COLOR[stroke.role]');
+    expect(found).toContain('STROKE_COLOR.arrow');
 
-    // The forms that must pass.
+    // The forms that must pass — the dotted form the diagrams write, and the
+    // index form, so both accessors stay covered.
     expect(RESOLVED_STROKE_VALUE.test('none')).toBe(true);
-    expect(RESOLVED_STROKE_VALUE.test('STROKE_COLOR[art.draw.role]')).toBe(true);
+    expect(RESOLVED_STROKE_VALUE.test('STROKE_COLOR.arrow')).toBe(true);
+    expect(RESOLVED_STROKE_VALUE.test('STROKE_COLOR[element.kind]')).toBe(true);
     expect(RESOLVED_STROKE_VALUE.test('tokens.colors.pinkStrong')).toBe(true);
 
     // The carriers that must fail — an imported constant, a foreign map, a

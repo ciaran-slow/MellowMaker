@@ -1,14 +1,17 @@
-import { View, type ViewProps } from 'react-native';
+import { Text, View, type TextProps, type ViewProps } from 'react-native';
 
 /**
  * Shared Jest stub for `react-native-svg`, so no suite loads its native views.
  *
  * Each stubbed primitive renders a plain `View` with every prop spread through,
- * which is what makes `getByTestId(...).props.d`, `.props.stroke`,
- * `.props.strokeDasharray`, and `.props.animatedProps` inspectable from a test.
+ * which is what makes `.props.d`, `.props.stroke`, `.props.fill` and
+ * `.props.strokeWidth` inspectable from a test. SVG `Text` renders React
+ * Native's `Text` instead, because the renderer reports any raw string created
+ * outside a text host ("Text strings must be rendered within a <Text>
+ * component"), and a numeral is exactly such a string (issue #80).
  *
  * Following the `expoSqliteMock` stance, the module **throws on drift**: any
- * export the spike did not stub raises rather than resolving to `undefined`, so
+ * export the diagrams do not use raises rather than resolving to `undefined`, so
  * reaching for a new primitive is a red test instead of a silent no-op that
  * renders nothing. The mock holds no mutable state, so it needs no reset.
  */
@@ -22,12 +25,18 @@ function svgPrimitive(name: string) {
   return Primitive;
 }
 
+function SvgText(props: TextProps & Record<string, unknown>) {
+  return <Text {...props} />;
+}
+SvgText.displayName = 'MockSvgText';
+
 const stubs: Record<string, unknown> = {
   __esModule: true,
   default: svgPrimitive('Svg'),
   Svg: svgPrimitive('Svg'),
   Path: svgPrimitive('Path'),
   G: svgPrimitive('G'),
+  Text: SvgText,
 };
 
 /**

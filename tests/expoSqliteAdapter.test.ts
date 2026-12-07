@@ -13,7 +13,7 @@ describe('Expo SQLite adapter', () => {
   it('opens the application database, migrates it, and serves repositories', async () => {
     const database = await createAppDatabase();
 
-    expect(database.schemaVersion).toBe(3);
+    expect(database.schemaVersion).toBe(4);
 
     const created = database.repositories.patterns.createPattern({
       title: 'Sunrise Blanket',
@@ -32,7 +32,7 @@ describe('Expo SQLite adapter', () => {
     // Reopening the same database applies no migration and reads the row back.
     const reopened = await createAppDatabase();
 
-    expect(reopened.schemaVersion).toBe(3);
+    expect(reopened.schemaVersion).toBe(4);
     expect(
       reopened.repositories.patterns
         .getPatternWithSteps(created.pattern.id)
@@ -58,7 +58,7 @@ describe('Expo SQLite adapter', () => {
     const raw = (() => {
       try {
         openExpoSqliteConnection().run(
-          "INSERT INTO pattern_step (id, pattern_id, position, instruction, created_at, updated_at) VALUES ('s', 'p', 0, '', 1, 1)",
+          "INSERT INTO pattern_step (id, pattern_id, section_id, position, instruction, created_at, updated_at) VALUES ('s', 'p', 'sec', 0, '', 1, 1)",
         );
       } catch (error) {
         return error as Error;

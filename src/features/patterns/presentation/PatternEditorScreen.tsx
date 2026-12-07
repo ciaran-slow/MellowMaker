@@ -1,23 +1,32 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { type Href, useRouter } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
   CreatePatternInput,
+  PatternSection,
   PatternStep,
   PatternSummary,
 } from '@/data/contracts/patternRepository';
 import {
   normalizePatternNotes,
   validatePatternTitle,
+  validateSectionTitle,
   validateStepInstruction,
 } from '@/domain/patterns/patternDraft';
+import {
+  groupStepsBySection,
+  planStepMove,
+  ungroupTarget,
+} from '@/domain/patterns/patternSections';
+import { PatternSectionEditor } from '@/features/patterns/presentation/PatternSectionEditor';
 import { PatternStepEditorRow } from '@/features/patterns/presentation/PatternStepEditorRow';
 import {
   usePatternEditor,
   type PatternEditor,
 } from '@/features/patterns/presentation/usePatternEditor';
+import { CraftAnnouncement } from '@/ui/accessibility/CraftAnnouncement';
 import { CraftInlineError } from '@/ui/accessibility/CraftInlineError';
 import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
@@ -25,6 +34,8 @@ import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
 import { Screen } from '@/ui/components/Screen';
+import { useHoldFocusedField } from '@/ui/components/screenLayout';
+import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
 
 const SAVE_FAILED_TITLE = "We couldn't save that change";
@@ -38,13 +49,20 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
   const editor = usePatternEditor(patternId);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/patterns');
-    }
-  }
+  // The back control and Android system back both navigate to the route's
+  // parent (architecture §10): the library for `/patterns/new`, the pattern's
+  // viewer for its editor. Branch on the route-derived prop, never on load
+  // state, so neither the label nor the destination can change while the
+  // pattern loads.
+  const backLabel = patternId === undefined ? 'Back to patterns' : 'Back to pattern';
+  const parent = useMemo<Href>(
+    () =>
+      patternId === undefined
+        ? '/patterns'
+        : { pathname: '/patterns/[patternId]', params: { patternId } },
+    [patternId],
+  );
+  const goBack = useBackToParent(parent);
 
   function confirmDelete() {
     editor.deletePattern();
@@ -59,7 +77,7 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
     <View className="flex-1 bg-background">
       <Screen accessibilityLabel="Pattern editor screen">
         <CraftPressable
-          accessibilityLabel="Back to patterns"
+          accessibilityLabel={backLabel}
           className="items-center self-start bg-surface px-4"
           onPress={goBack}
         >
@@ -148,6 +166,7 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
           <EditPatternForm
             editor={editor}
             pattern={state.pattern}
+            sections={state.sections}
             steps={state.steps}
             onRequestDelete={() => {
               setConfirmingDelete(true);
@@ -285,6 +304,8 @@ function CreatePatternForm({ onCreate, onCreated }: CreatePatternFormProps) {
 type EditPatternFormProps = {
   editor: PatternEditor;
   pattern: PatternSummary;
+  sections: readonly PatternSection[];
+  /** Reading order: section order, then step order. */
   steps: readonly PatternStep[];
   onRequestDelete(): void;
 };
@@ -292,6 +313,7 @@ type EditPatternFormProps = {
 function EditPatternForm({
   editor,
   pattern,
+  sections,
   steps,
   onRequestDelete,
 }: EditPatternFormProps) {
@@ -348,39 +370,7 @@ function EditPatternForm({
         <Text className="text-label text-surface">Save details</Text>
       </CraftPressable>
 
-      <StepsSection
-        steps={steps.map((step) => ({
-          key: step.id,
-          instruction: step.instruction,
-        }))}
-        onEdit={(index, instruction) => {
-          const step = steps[index];
-          if (step !== undefined) {
-            editor.editStep(step.id, instruction);
-          }
-        }}
-        onDelete={(index) => {
-          const step = steps[index];
-          if (step !== undefined) {
-            editor.deleteStep(step.id);
-          }
-        }}
-        onMoveUp={(index) => {
-          const step = steps[index];
-          if (step !== undefined) {
-            editor.moveStepUp(step.id);
-          }
-        }}
-        onMoveDown={(index) => {
-          const step = steps[index];
-          if (step !== undefined) {
-            editor.moveStepDown(step.id);
-          }
-        }}
-        onAdd={(instruction) => {
-          editor.addStep(instruction);
-        }}
-      />
+      <SectionsEditor editor={editor} sections={sections} steps={steps} />
 
       <CraftPressable
         accessibilityHint="Removes this pattern and its progress"
@@ -415,6 +405,134 @@ function NotesField({ notes, onChangeNotes }: NotesFieldProps) {
         testID="pattern-notes-field"
         value={notes}
       />
+    </View>
+  );
+}
+
+type SectionsEditorProps = {
+  editor: PatternEditor;
+  sections: readonly PatternSection[];
+  steps: readonly PatternStep[];
+};
+
+/**
+ * The edit form's steps, organised into named sections (issue #82): one
+ * `PatternSectionEditor` per section, then the "Add section" field, then the
+ * status line that speaks structural changes. Step rows are numbered across
+ * the whole pattern, so the editor and the flat viewer agree on "Step 4".
+ */
+function SectionsEditor({ editor, sections, steps }: SectionsEditorProps) {
+  const groups = groupStepsBySection(sections, steps);
+  const ordinals = new Map(steps.map((step, ordinal) => [step.id, ordinal]));
+
+  return (
+    <View className="gap-6">
+      {groups.map((group, index) => {
+        const target = ungroupTarget(sections, group.section.id);
+
+        return (
+          <PatternSectionEditor
+            count={groups.length}
+            index={index}
+            key={group.section.id}
+            onAddStep={(instruction) => {
+              editor.addStepToSection(group.section.id, instruction);
+            }}
+            onDeleteStep={editor.deleteStep}
+            onEditStep={editor.editStep}
+            onMoveDown={() => {
+              editor.moveSectionDown(group.section.id);
+            }}
+            onMoveStepDown={editor.moveStepDown}
+            onMoveStepUp={editor.moveStepUp}
+            onMoveUp={() => {
+              editor.moveSectionUp(group.section.id);
+            }}
+            onRename={(title) => {
+              editor.renameSection(group.section.id, title);
+            }}
+            onUngroup={() => {
+              editor.ungroupSection(group.section.id);
+            }}
+            renderAddStep={(props) => <AddStepField {...props} />}
+            section={group.section}
+            steps={group.steps.map((step) => ({
+              step,
+              ordinal: ordinals.get(step.id) ?? 0,
+              canMoveUp: planStepMove(groups, step.id, 'up') !== undefined,
+              canMoveDown: planStepMove(groups, step.id, 'down') !== undefined,
+            }))}
+            totalSteps={steps.length}
+            ungroupInto={
+              target === undefined
+                ? undefined
+                : target.placement === 'append'
+                  ? 'above'
+                  : 'below'
+            }
+          />
+        );
+      })}
+
+      <AddSectionField onAdd={editor.addSection} />
+
+      <CraftAnnouncement
+        attempt={editor.announcement.attempt}
+        className="text-label text-ink"
+        message={editor.announcement.message}
+      />
+    </View>
+  );
+}
+
+type AddSectionFieldProps = {
+  onAdd(title: string): void;
+};
+
+function AddSectionField({ onAdd }: AddSectionFieldProps) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | undefined>(undefined);
+  // Bumped once per maker-initiated submit, whatever the outcome, so a repeat
+  // of the same rejection is spoken again (issue #66).
+  const [attempt, setAttempt] = useState(0);
+
+  function submit() {
+    setAttempt((n) => n + 1);
+    const result = validateSectionTitle(value);
+    if (!result.ok) {
+      setError('Give this section a name before adding it.');
+
+      return;
+    }
+
+    onAdd(result.value);
+    setValue('');
+    setError(undefined);
+  }
+
+  return (
+    <View className="gap-3">
+      <Text className="text-label text-ink">New section</Text>
+      <CraftTextField
+        accessibilityLabel="New section name"
+        autoCapitalize="sentences"
+        autoCorrect
+        icon="format-list-group"
+        onChangeText={setValue}
+        onSubmitEditing={submit}
+        placeholder="Head, Body, Arms…"
+        returnKeyType="done"
+        testID="pattern-section-field"
+        value={value}
+      />
+      <CraftInlineError attempt={attempt} message={error} />
+      <CraftPressable
+        accessibilityLabel="Add section"
+        className="items-center bg-tealStrong px-6 py-3"
+        onPress={submit}
+      >
+        <Text className="text-label text-surface">Add section</Text>
+      </CraftPressable>
     </View>
   );
 }
@@ -469,22 +587,36 @@ function StepsSection({
           />
         ))
       )}
-      <AddStepField onAdd={onAdd} />
+      <AddStepField
+        buttonLabel="Add step"
+        fieldLabel="New step instruction"
+        onAdd={onAdd}
+        testID="pattern-step-field"
+      />
     </View>
   );
 }
 
 type AddStepFieldProps = {
+  fieldLabel: string;
+  buttonLabel: string;
+  testID: string;
   onAdd(instruction: string): void;
 };
 
-function AddStepField({ onAdd }: AddStepFieldProps) {
+function AddStepField({
+  buttonLabel,
+  fieldLabel,
+  onAdd,
+  testID,
+}: AddStepFieldProps) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
   // Bumped once per maker-initiated submit, whatever the outcome, so a repeat
   // of the same rejection is spoken again (issue #66). Both `onPress` and
   // `onSubmitEditing` reach this handler; both are maker-initiated, both count.
   const [attempt, setAttempt] = useState(0);
+  const holdFocusedField = useHoldFocusedField();
 
   function submit() {
     setAttempt((n) => n + 1);
@@ -495,6 +627,11 @@ function AddStepField({ onAdd }: AddStepFieldProps) {
       return;
     }
 
+    // The new row lands above this field, which keeps focus and the keyboard
+    // (the tap is handled, so the keyboard stays up — `keyboardAwareScrollProps`),
+    // so a maker typing step after step would otherwise be typing into a field
+    // pushed under the keyboard.
+    holdFocusedField();
     onAdd(result.value);
     setValue('');
     setError(undefined);
@@ -503,7 +640,7 @@ function AddStepField({ onAdd }: AddStepFieldProps) {
   return (
     <View className="gap-3">
       <CraftTextField
-        accessibilityLabel="New step instruction"
+        accessibilityLabel={fieldLabel}
         autoCapitalize="sentences"
         autoCorrect
         icon="format-list-numbered"
@@ -512,12 +649,12 @@ function AddStepField({ onAdd }: AddStepFieldProps) {
         onSubmitEditing={submit}
         placeholder="What does the next step do?"
         returnKeyType="done"
-        testID="pattern-step-field"
+        testID={testID}
         value={value}
       />
       <CraftInlineError attempt={attempt} message={error} />
       <CraftPressable
-        accessibilityLabel="Add step"
+        accessibilityLabel={buttonLabel}
         className="items-center bg-tealStrong px-6 py-3"
         onPress={submit}
       >

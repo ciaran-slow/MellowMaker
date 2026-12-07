@@ -1,4 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 import { AccessibilityInfo, PixelRatio, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -11,6 +16,7 @@ import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+const mockNavigate = jest.fn();
 
 // The editor is rendered outside a navigator here, so navigation is captured
 // rather than performed; the navigation suite drives the real router.
@@ -19,9 +25,12 @@ jest.mock('expo-router', () => ({
     push: mockPush,
     replace: mockReplace,
     back: mockBack,
-    canGoBack: () => true,
+    navigate: mockNavigate,
   }),
   useLocalSearchParams: () => ({}),
+  // `useBackToParent` scopes its Android system-back listener to focus; the
+  // router-level suites drive that, so here focus is never simulated.
+  useFocusEffect: () => {},
 }));
 
 const safeAreaMetrics = {
@@ -47,6 +56,7 @@ describe('PatternEditorScreen', () => {
     mockPush.mockClear();
     mockReplace.mockClear();
     mockBack.mockClear();
+    mockNavigate.mockClear();
     database = createTestDatabase();
     repositories = database.repositories;
   });
@@ -314,6 +324,517 @@ describe('PatternEditorScreen', () => {
 
       expect(announce).not.toHaveBeenCalled();
       expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+    });
+  });
+
+  // Issue #73: a back control navigates to its route's parent (architecture
+  // §10). The screen serves two routes, so it names and reaches two parents.
+  describe('back control (issue #73)', () => {
+    it('on /patterns/new is named Back to patterns and navigates to the library', async () => {
+      await render(tree(repositories));
+      await screen.findByRole('header', { name: 'New pattern' });
+
+      expect(
+        screen.queryByRole('button', { name: 'Back to pattern' }),
+      ).not.toBeOnTheScreen();
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to patterns' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith('/patterns');
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('on /patterns/[patternId]/edit is named Back to pattern and navigates to that viewer', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Edit pattern' });
+
+      expect(
+        screen.queryByRole('button', { name: 'Back to patterns' }),
+      ).not.toBeOnTheScreen();
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/patterns/[patternId]',
+        params: { patternId: created.pattern.id },
+      });
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('names its parent from the route, not the load state: a failed read still reads Back to pattern', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Sky Scarf',
+        steps: ['Chain 20'],
+      });
+      jest
+        .spyOn(repositories.patterns, 'getPatternWithSteps')
+        .mockImplementation(() => {
+          throw new Error('read failed');
+        });
+      await render(tree(repositories, created.pattern.id));
+      expect(await screen.findByRole('alert')).toBeOnTheScreen();
+      expect(
+        screen.queryByRole('header', { name: 'Edit pattern' }),
+      ).not.toBeOnTheScreen();
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Back to pattern' }),
+      );
+
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/patterns/[patternId]',
+        params: { patternId: created.pattern.id },
+      });
+    });
+  });
+
+  describe('sections (issue #82)', () => {
+    let announce: jest.SpyInstance;
+
+    beforeEach(() => {
+      announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      announce.mockClear();
+    });
+
+    function disabledOf(name: string): boolean | undefined {
+      return screen.getByRole('button', { name }).props.accessibilityState
+        ?.disabled;
+    }
+
+    /** Section titles and step instructions in reading order, from SQLite. */
+    function persisted(patternId: string) {
+      const read = repositories.patterns.getPatternWithSteps(patternId);
+
+      return {
+        sections: read?.sections.map((section) => section.title),
+        steps: read?.steps.map((step) => [
+          step.instruction,
+          read.sections.findIndex((section) => section.id === step.sectionId),
+        ]),
+      };
+    }
+
+    /** Head [A, B] and Body [C, D]. */
+    function headAndBody() {
+      const created = repositories.patterns.createPattern({
+        title: 'Hedgehog',
+        steps: ['A', 'B'],
+      });
+      repositories.patterns.renameSection(created.sections[0]?.id ?? '', 'Head');
+      const body = repositories.patterns.addSection(created.pattern.id, 'Body');
+      repositories.patterns.addStepToSection(body.id, 'C');
+      repositories.patterns.addStepToSection(body.id, 'D');
+
+      return created.pattern.id;
+    }
+
+    it('shows one "Steps" heading with every section control disabled and the pre-section labels', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: ['A', 'B'],
+      });
+
+      await render(tree(repositories, created.pattern.id));
+
+      expect(
+        await screen.findByRole('header', { name: 'Section 1 of 1: Steps' }),
+      ).toBeOnTheScreen();
+      expect(disabledOf('Ungroup section')).toBe(true);
+      expect(disabledOf('Move section up')).toBe(true);
+      expect(disabledOf('Move section down')).toBe(true);
+      expect(disabledOf('Rename section')).toBeFalsy();
+      expect(screen.getByLabelText('New step instruction')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Add step' })).toBeOnTheScreen();
+    });
+
+    it('pressing the disabled Ungroup on the only section writes nothing', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: ['A'],
+      });
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Ungroup section' }),
+      );
+
+      expect(persisted(created.pattern.id)).toStrictEqual({
+        sections: ['Steps'],
+        steps: [['A', 0]],
+      });
+      expect(
+        screen.getByRole('header', { name: 'Section 1 of 1: Steps' }),
+      ).toBeOnTheScreen();
+      expect(
+        screen.queryByText("We couldn't save that change"),
+      ).not.toBeOnTheScreen();
+    });
+
+    it('adds a section, then ungroups it back into one, disabling Ungroup again', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: ['A', 'B'],
+      });
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.changeText(screen.getByLabelText('New section name'), ' Body ');
+      await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+
+      expect(
+        await screen.findByRole('header', { name: 'Section 2 of 2: Body' }),
+      ).toBeOnTheScreen();
+      expect(disabledOf('Ungroup section 1')).toBe(false);
+      expect(disabledOf('Ungroup section 2')).toBe(false);
+      expect(screen.getByText('No steps in this section yet.')).toBeOnTheScreen();
+
+      await fireEvent.changeText(
+        screen.getByLabelText('New step instruction for section 2'),
+        'C',
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Add step to section 2' }),
+      );
+      await screen.findByLabelText('Step 3 of 3: C');
+      expect(persisted(created.pattern.id)).toStrictEqual({
+        sections: ['Steps', 'Body'],
+        steps: [
+          ['A', 0],
+          ['B', 0],
+          ['C', 1],
+        ],
+      });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Ungroup section 2' }),
+      );
+
+      expect(
+        await screen.findByRole('header', { name: 'Section 1 of 1: Steps' }),
+      ).toBeOnTheScreen();
+      expect(disabledOf('Ungroup section')).toBe(true);
+      expect(persisted(created.pattern.id)).toStrictEqual({
+        sections: ['Steps'],
+        steps: [
+          ['A', 0],
+          ['B', 0],
+          ['C', 0],
+        ],
+      });
+    });
+
+    it('moves a step across a section boundary with Move up, and disables Move down only at the end', async () => {
+      const patternId = headAndBody();
+
+      await render(tree(repositories, patternId));
+      await screen.findByRole('header', { name: 'Section 2 of 2: Body' });
+
+      // C is the first step of Body: Move up crosses into Head.
+      expect(disabledOf('Move step 3 up')).toBe(false);
+      expect(disabledOf('Move step 2 down')).toBe(false);
+      expect(disabledOf('Move step 4 down')).toBe(true);
+      expect(disabledOf('Move step 1 up')).toBe(true);
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Move step 3 up' }));
+
+      await waitFor(() => {
+        expect(persisted(patternId)).toStrictEqual({
+          sections: ['Head', 'Body'],
+          steps: [
+            ['A', 0],
+            ['B', 0],
+            ['C', 0],
+            ['D', 1],
+          ],
+        });
+      });
+      expect(screen.getByLabelText('Step 3 of 4: C')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Move step 3 down' }));
+      await waitFor(() => {
+        expect(persisted(patternId).steps).toStrictEqual([
+          ['A', 0],
+          ['B', 0],
+          ['C', 1],
+          ['D', 1],
+        ]);
+      });
+    });
+
+    it('moves the last step down into an empty last section', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Doll',
+        steps: ['A', 'B'],
+      });
+      repositories.patterns.addSection(created.pattern.id, 'Arms');
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 2 of 2: Arms' });
+
+      expect(disabledOf('Move step 2 down')).toBe(false);
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Move step 2 down' }),
+      );
+
+      await waitFor(() => {
+        expect(persisted(created.pattern.id).steps).toStrictEqual([
+          ['A', 0],
+          ['B', 1],
+        ]);
+      });
+      expect(disabledOf('Move step 2 down')).toBe(true);
+    });
+
+    it('moves a whole section up and down', async () => {
+      const patternId = headAndBody();
+
+      await render(tree(repositories, patternId));
+      await screen.findByRole('header', { name: 'Section 2 of 2: Body' });
+      expect(disabledOf('Move section 1 up')).toBe(true);
+      expect(disabledOf('Move section 2 down')).toBe(true);
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Move section 2 up' }),
+      );
+
+      expect(
+        await screen.findByRole('header', { name: 'Section 1 of 2: Body' }),
+      ).toBeOnTheScreen();
+      expect(persisted(patternId)).toStrictEqual({
+        sections: ['Body', 'Head'],
+        steps: [
+          ['C', 0],
+          ['D', 0],
+          ['A', 1],
+          ['B', 1],
+        ],
+      });
+    });
+
+    it('renames a section, refusing a blank name with an alert and writing nothing', async () => {
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: ['A'],
+      });
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section' }));
+      await fireEvent.changeText(screen.getByLabelText('Section name'), '   ');
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Give this section a name.',
+      );
+      expect(persisted(created.pattern.id).sections).toStrictEqual(['Steps']);
+
+      await fireEvent.changeText(screen.getByLabelText('Section name'), ' Head ');
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+
+      expect(
+        await screen.findByRole('header', { name: 'Section 1 of 1: Head' }),
+      ).toBeOnTheScreen();
+      expect(persisted(created.pattern.id).sections).toStrictEqual(['Head']);
+    });
+
+    it('iOS: a blank section name pressed twice is announced twice', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: [],
+      });
+      const BLANK = 'Give this section a name before adding it.';
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(BLANK);
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        BLANK,
+        BLANK,
+      ]);
+      expect(persisted(created.pattern.id).sections).toStrictEqual(['Steps']);
+    });
+
+    it('iOS: a blank rename saved twice is announced twice', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: [],
+      });
+      const BLANK = 'Give this section a name.';
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section' }));
+      await fireEvent.changeText(screen.getByLabelText('Section name'), ' ');
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section name' }),
+      );
+
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        BLANK,
+        BLANK,
+      ]);
+      expect(persisted(created.pattern.id).sections).toStrictEqual(['Steps']);
+    });
+
+    it('Android: a blank section name pressed twice advances the alert identity', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      const created = repositories.patterns.createPattern({
+        title: 'Plain',
+        steps: [],
+      });
+
+      await render(tree(repositories, created.pattern.id));
+      await screen.findByRole('header', { name: 'Section 1 of 1: Steps' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+      const first = screen.getByRole('alert').props.nativeID;
+      await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+
+      expect(announce).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+    });
+
+    /** Body [b0], Arm [x0], Arm [y0]: two sections share a title. */
+    function bodyArmArm() {
+      const created = repositories.patterns.createPattern({
+        title: 'Octopus',
+        steps: ['b0'],
+      });
+      repositories.patterns.renameSection(created.sections[0]?.id ?? '', 'Body');
+      const first = repositories.patterns.addSection(created.pattern.id, 'Arm');
+      repositories.patterns.addStepToSection(first.id, 'x0');
+      const second = repositories.patterns.addSection(created.pattern.id, 'Arm');
+      repositories.patterns.addStepToSection(second.id, 'y0');
+
+      return created.pattern.id;
+    }
+
+    const UNGROUPED = 'Ungrouped Arm. Its steps joined Body.';
+
+    it('iOS: two identical consecutive ungroup messages are both spoken, and a re-read the maker did not cause is not', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const patternId = bodyArmArm();
+
+      await render(tree(repositories, patternId));
+      await screen.findByRole('header', { name: 'Section 3 of 3: Arm' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Ungroup section 2' }),
+      );
+      await screen.findByRole('header', { name: 'Section 2 of 2: Arm' });
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Ungroup section 2' }),
+      );
+      await screen.findByRole('header', { name: 'Section 1 of 1: Body' });
+
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        UNGROUPED,
+        UNGROUPED,
+      ]);
+      expect(persisted(patternId)).toStrictEqual({
+        sections: ['Body'],
+        steps: [
+          ['b0', 0],
+          ['x0', 0],
+          ['y0', 0],
+        ],
+      });
+
+      // Must not break: Save details re-reads the pattern and announces nothing.
+      await fireEvent.press(screen.getByRole('button', { name: 'Save details' }));
+      expect(announce).toHaveBeenCalledTimes(2);
+    });
+
+    it('Android: the announcer never fires, and the status line identity advances between identical messages', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      const patternId = bodyArmArm();
+
+      await render(tree(repositories, patternId));
+      await screen.findByRole('header', { name: 'Section 3 of 3: Arm' });
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Ungroup section 2' }),
+      );
+      await screen.findByRole('header', { name: 'Section 2 of 2: Arm' });
+      const first = screen.getByText(UNGROUPED).props.nativeID;
+      expect(screen.getByText(UNGROUPED).props.accessibilityLiveRegion).toBe(
+        'polite',
+      );
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Ungroup section 2' }),
+      );
+      await screen.findByRole('header', { name: 'Section 1 of 1: Body' });
+
+      expect(announce).not.toHaveBeenCalled();
+      expect(first).toEqual(expect.any(String));
+      expect(screen.getByText(UNGROUPED).props.nativeID).not.toBe(first);
+    });
+
+    it('iOS: announces section adds, renames, moves and boundary crossings in words', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const patternId = headAndBody();
+
+      await render(tree(repositories, patternId));
+      await screen.findByRole('header', { name: 'Section 2 of 2: Body' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Move step 3 up' }));
+      await screen.findByText('Step 3 moved to Head.');
+      // A move inside one section stays silent, as it always has.
+      await fireEvent.press(screen.getByRole('button', { name: 'Move step 1 down' }));
+      await waitFor(() => {
+        expect(persisted(patternId).steps?.[0]).toStrictEqual(['B', 0]);
+      });
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Move section 2 up' }),
+      );
+      await screen.findByText('Moved section Body up.');
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section 1' }));
+      await fireEvent.changeText(screen.getByLabelText('Section 1 name'), 'Torso');
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Save section 1 name' }),
+      );
+      await screen.findByText('Renamed section to Torso.');
+      await fireEvent.changeText(screen.getByLabelText('New section name'), 'Ears');
+      await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+      await screen.findByText('Added section Ears.');
+
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        'Step 3 moved to Head.',
+        'Moved section Body up.',
+        'Renamed section to Torso.',
+        'Added section Ears.',
+      ]);
     });
   });
 });
