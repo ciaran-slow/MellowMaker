@@ -249,10 +249,12 @@ describe('pattern editor: shows the pattern it was opened for', () => {
 
     await pressTab(result, 'Patterns', '/patterns');
     await navigate(result, `/patterns/${seeded.bravo}/edit`);
-    await expectTitleField('Pattern title', 'Bravo');
+    await settle();
 
+    // Asserted before the title, so each carrier is red on its own account.
     expect(screen.getByLabelText('New section name')).toHaveDisplayValue('');
     expect(screen.queryByText('Added section Body.')).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('Bravo');
     expect(screen.queryByLabelText('Section name')).not.toBeOnTheScreen();
     expect(screen.queryByLabelText('Section 1 name')).not.toBeOnTheScreen();
     expect(pattern(seeded, seeded.bravo)?.sections).toHaveLength(1);
@@ -373,9 +375,14 @@ describe('guide editor: shows the guide it was opened for', () => {
 
     await pressTab(result, 'Guides', '/guides');
     await navigate(result, `/guides/${seeded.guideBravo}/edit`);
-    await expectTitleField('Guide title', 'Guide Bravo');
+    await settle();
 
+    // Asserted before the title, so each carrier is red on its own account.
+    expect(
+      screen.queryByRole('button', { name: 'Add 3 steps' }),
+    ).not.toBeOnTheScreen();
     expect(screen.getByLabelText('New step instruction')).toHaveDisplayValue('');
+    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('Guide Bravo');
     expect(
       screen.getByLabelText('Pasted YouTube chapters or transcript'),
     ).toHaveDisplayValue('');
