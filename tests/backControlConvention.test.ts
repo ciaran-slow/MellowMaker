@@ -245,17 +245,24 @@ describe('back-control convention: system back follows the on-screen control', (
  * a scenario on the real router sees that. A new owner fails the walk below
  * until it is listed here with a case of its own.
  */
+// Each owner also lists its params-only case (issue #91): a navigation that
+// changes only the record id never blurs, so cancel-on-blur cannot reach it;
+// the route's record key is what closes the dialog, and a new owner needs both.
 const CONFIRM_DIALOG_OWNERS: Readonly<Record<string, readonly string[]>> = {
   'src/features/guides/presentation/GuideEditorScreen.tsx': [
     'guide editor: a dialog left by a tab press is gone on re-entry',
+    'guide editor: a dialog open on A is gone after a params-only navigation to B',
   ],
   'src/features/patterns/presentation/PatternEditorScreen.tsx': [
     'pattern editor: a dialog left by a tab press is gone on re-entry',
+    'pattern editor: a dialog open on A is gone after a params-only navigation to B',
   ],
   // The counter is rendered by both working views; each is its own surface.
   'src/ui/components/CraftCounter.tsx': [
     'pattern viewer counter: a Reset dialog left by a tab press is gone on return',
     'guide working view counter: a Reset dialog left by a tab press is gone on return',
+    'pattern viewer counter: a Reset dialog open on A is gone after a params-only navigation to B',
+    'guide working view counter: a Reset dialog open on A is gone after a params-only navigation to B',
   ],
 };
 
@@ -315,6 +322,6 @@ describe('confirmation-dialog convention: every owner is held to a cancel-on-blu
         },
       ]),
     ).toStrictEqual(['src/features/example/presentation/ExampleScreen.tsx']);
-    expect(missingBlurCases('')).toHaveLength(4);
+    expect(missingBlurCases('')).toHaveLength(8);
   });
 });

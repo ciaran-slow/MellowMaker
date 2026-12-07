@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import {
   fireEvent,
   renderRouter,
@@ -966,5 +967,173 @@ describe('a library root has no back control, so the navigator still answers', (
 
     expect(exitApp).toHaveBeenCalledTimes(1);
     expect(result.getPathname()).toBe('/guides');
+  });
+});
+
+/**
+ * Issue #91: a navigation that changes only the route's id — no blur, so the
+ * dialog's cancel-on-blur never fires; an incoming `mellowmaker://` deep link
+ * is the path — remounts the screen on the new record, because each dynamic
+ * route keys its screen on its param (architecture §10). An open dialog on A is
+ * therefore gone on B, and its confirm can never act on B. A `CraftConfirmDialog`
+ * sets `accessibilityViewIsModal`, so B's content being queryable *without*
+ * `includeHiddenElements` is itself the proof that no dialog is open.
+ */
+describe('a confirmation dialog does not survive a params-only navigation to another record (issue #91)', () => {
+  async function navigateParamsOnly(
+    result: ReturnType<typeof renderRouter>,
+    href: string,
+  ): Promise<void> {
+    await act(async () => {
+      router.navigate(href as never);
+    });
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(href);
+    });
+    // Let B's arrival read land before asserting on what B shows.
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+  }
+
+  async function seedTwoPatterns() {
+    const first = await seedPattern('Sky Scarf');
+    const second = first.database.repositories.patterns.createPattern({
+      title: 'Meadow Wrap',
+      steps: ['Chain 12'],
+    }).pattern.id;
+
+    return { database: first.database, first: first.patternId, second };
+  }
+
+  async function seedTwoGuides() {
+    const first = await seedGuide();
+    const second = first.database.repositories.guides.saveImportedGuide({
+      guide: {
+        videoId: 'M7lc1UVf-VE',
+        sourceUrl: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+        title: 'Granny Square Basics',
+      },
+      steps: [{ instruction: 'Chain 4', origin: 'user' }],
+    }).guide.id;
+
+    return { database: first.database, first: first.guideId, second };
+  }
+
+  it('pattern editor: a dialog open on A is gone after a params-only navigation to B', async () => {
+    const { database, first, second } = await seedTwoPatterns();
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${first}/edit`,
+    });
+    await result;
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete pattern' }),
+    );
+    expect(screen.getByText('Delete this pattern?')).toBeOnTheScreen();
+
+    await navigateParamsOnly(result, `/patterns/${second}/edit`);
+
+    expect(screen.queryByText('Delete this pattern?')).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue(
+      'Meadow Wrap',
+    );
+    expect(database.repositories.patterns.getPatternWithSteps(first)).toBeDefined();
+    expect(database.repositories.patterns.getPatternWithSteps(second)).toBeDefined();
+  });
+
+  it('guide editor: a dialog open on A is gone after a params-only navigation to B', async () => {
+    const { database, first, second } = await seedTwoGuides();
+    const result = renderRouter(routes, {
+      initialUrl: `/guides/${first}/edit`,
+    });
+    await result;
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete guide' }),
+    );
+    expect(screen.getByText('Delete this guide?')).toBeOnTheScreen();
+
+    await navigateParamsOnly(result, `/guides/${second}/edit`);
+
+    expect(screen.queryByText('Delete this guide?')).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue(
+      'Granny Square Basics',
+    );
+    expect(database.repositories.guides.getGuideWithSteps(first)).toBeDefined();
+    expect(database.repositories.guides.getGuideWithSteps(second)).toBeDefined();
+  });
+
+  it('pattern viewer counter: a Reset dialog open on A is gone after a params-only navigation to B', async () => {
+    const { database, first, second } = await seedTwoPatterns();
+    const counters = database.repositories.counters;
+    const secondCounter = counters.getOrCreatePrimaryCounter({
+      kind: 'pattern',
+      id: second,
+    });
+    counters.adjustCounter(secondCounter.id, 7);
+    const result = renderRouter(routes, { initialUrl: `/patterns/${first}` });
+    await result;
+    await fireEvent.press(await screen.findByLabelText('Increase Rows'));
+    await fireEvent.press(await screen.findByLabelText('Reset Rows'));
+    expect(screen.getByText('Reset this counter?')).toBeOnTheScreen();
+
+    await navigateParamsOnly(result, `/patterns/${second}`);
+
+    expect(screen.queryByText('Reset this counter?')).not.toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Meadow Wrap' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Rows: 7')).toBeOnTheScreen();
+    expect(counters.getOrCreatePrimaryCounter({ kind: 'pattern', id: second }).value).toBe(7);
+  });
+
+  it('guide working view counter: a Reset dialog open on A is gone after a params-only navigation to B', async () => {
+    const { database, first, second } = await seedTwoGuides();
+    const counters = database.repositories.counters;
+    const secondCounter = counters.getOrCreatePrimaryCounter({
+      kind: 'guide',
+      id: second,
+    });
+    counters.adjustCounter(secondCounter.id, 7);
+    const result = renderRouter(routes, { initialUrl: `/guides/${first}` });
+    await result;
+    await fireEvent.press(await screen.findByLabelText('Increase Rows'));
+    await fireEvent.press(await screen.findByLabelText('Reset Rows'));
+    expect(screen.getByText('Reset this counter?')).toBeOnTheScreen();
+
+    await navigateParamsOnly(result, `/guides/${second}`);
+
+    expect(screen.queryByText('Reset this counter?')).not.toBeOnTheScreen();
+    expect(
+      screen.getByRole('header', { name: 'Granny Square Basics' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Rows: 7')).toBeOnTheScreen();
+    expect(counters.getOrCreatePrimaryCounter({ kind: 'guide', id: second }).value).toBe(7);
+  });
+
+  it("pattern editor: after a params-only remount on B, one listener answers and system back lands on B's viewer", async () => {
+    const { first, second } = await seedTwoPatterns();
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${first}/edit`,
+    });
+    await result;
+    await screen.findByRole('button', { name: 'Back to pattern' });
+    expect(liveListeners).toBe(2);
+
+    await navigateParamsOnly(result, `/patterns/${second}/edit`);
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue(
+      'Meadow Wrap',
+    );
+
+    // expo-router's container and exactly one screen listener: the unmounted
+    // A instance's focus cleanup removed its own.
+    expect(liveListeners).toBe(2);
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${second}`);
+    });
+    expect(listenerResults).toStrictEqual([true]);
+    expect(
+      await screen.findByRole('header', { name: 'Meadow Wrap' }),
+    ).toBeOnTheScreen();
   });
 });
