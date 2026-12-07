@@ -98,7 +98,12 @@ describe('text scaling policy (A11Y-05)', () => {
       'Body, worked in continuous rounds from the base upwards with the colour changes at the start of every fourth and eighth round';
     expect(title.length).toBeGreaterThan(120);
     await render(
-      <PatternViewerSectionHeading count={3} empty={false} index={1} title={title} />,
+      <PatternViewerSectionHeading
+        count={3}
+        empty={false}
+        index={1}
+        title={title}
+      />,
     );
 
     const heading = screen.getByRole('header', {

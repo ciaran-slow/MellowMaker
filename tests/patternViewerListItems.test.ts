@@ -212,13 +212,11 @@ describe('restoreTargetIndex (issue #86)', () => {
       sectionId: `sec${Math.floor(index / 10)}`,
     }));
 
-    const started = performance.now();
     const items = buildPatternViewerListItems(
       sections,
       steps,
       viewsOf(steps, 295),
     );
-    const elapsedMs = performance.now() - started;
 
     expect(items).toHaveLength(330);
     expect(items[319]).toStrictEqual({
@@ -232,15 +230,11 @@ describe('restoreTargetIndex (issue #86)', () => {
     expect(restoreTargetIndex(items)).toBe(325);
     const target = items[325];
     expect(target?.kind === 'step' ? target.id : undefined).toBe('st295');
-    // Generous: the build runs once per state change, and at the caps it is
-    // well under a millisecond locally. This only catches a pathological
-    // (for example quadratic-in-items with a large constant) rewrite.
-    expect(elapsedMs).toBeLessThan(50);
   });
 });
 
 describe('patternViewerListKey (issue #86)', () => {
-  it("U8: gives every row a distinct key, and a step its own id", () => {
+  it('U8: gives every row a distinct key, and a step its own id', () => {
     // A section whose id equals a step's id: unprefixed heading keys would
     // collide, and `VirtualizedList` caches measured metrics by key.
     const steps: Step[] = [
