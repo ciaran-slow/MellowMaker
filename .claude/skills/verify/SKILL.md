@@ -136,6 +136,13 @@ the unmeasured half. If any is missing, the criterion is **unmet** and the verdi
 is not ready to merge. Write the phrase the same way every time so the state stays
 searchable rather than being re-improvised per review.
 
+**Check what the PR closes.** Run `gh pr view <pr> --json closingIssuesReferences`.
+If it closes an issue that reports a symptom seen on a device, and the criterion
+that the symptom is gone has no owner device result on the issue, that is a
+finding: the verdict is not ready to merge until the keyword is `Refs #<n>` or the
+result is posted (`smoke-verification.md` §2.1; #48 closed #42 unobserved, and the
+first device check failed).
+
 When a review derives a **platform-specific failure scenario it cannot run**
 (the #43 Android `removeClippedSubviews`/WebView case is the template: read off
 a framework default, plausible, never observed), do not prescribe a prop change

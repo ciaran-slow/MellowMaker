@@ -681,6 +681,10 @@ writer and free for every reader after.
 The PR body must include:
 
 - `Closes #<n>`;
+  but `Refs #<n>` when the issue reports a symptom seen on a device and the
+  criterion that it is gone has no owner device result yet
+  (`docs/runbooks/smoke-verification.md` §2.1, #79 retro). Switch it to
+  `Closes` only once that result is posted on the issue;
 - user-visible behavior delivered;
 - implementation and persistence notes;
 - tests, gates, simulators/devices, and platforms actually run;

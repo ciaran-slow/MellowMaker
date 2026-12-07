@@ -165,6 +165,16 @@ measurement the environment **could** have taken (§1 — measure it), and it is
 a way to retire a criterion. Retiring one is an owner decision in its own right,
 posted on the issue with its reason, as #46's threshold (3) was.
 
+**Nor does a provisional criterion close a defect whose symptom only a device
+shows** (#79 retro). When the issue reports something the owner saw on a phone
+(text sitting high, a screen that freezes), "the symptom is gone" is met only by
+the owner's device result on a build containing the fix. If that half merges
+provisional or pending, the PR carries `Refs #<n>`, not `Closes #<n>`, and the
+issue stays open until the result is posted. #48 merged with `Closes #42` and
+AC1 provisional; the issue closed on the merge click, the retro called the cycle
+clean, and the owner's first check three days later failed — the plan's own
+fallback suspect (R2, the line height) became #79.
+
 ### Recording an owner device result: ask about every device-only half at once
 
 When the owner reports a device result, the session recording it does three
@@ -190,6 +200,10 @@ things **in the same exchange, before posting**:
   A "no" means the upgrade step was not exercised. Ask in the same exchange
   whether to exercise it (from an older build) or rest it on the fixture test.
   #82's pass came back with an empty iPhone and an unknown Android phone.
+- [ ] **A step whose answer decides whether a follow-up is filed, if not
+  reported, is asked again in the same exchange.** If the owner does not run it,
+  propose the follow-up as an issue. The edge tap went unreported in #42's pass
+  and again in #79's (`079-issue-79.md` §2).
 
 **Any owner decision that withdraws or grants a deferral, or changes a
 criterion, while a PR is open updates the records that quote it in the same
