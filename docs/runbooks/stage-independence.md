@@ -105,6 +105,12 @@ held and was noticed missing only by chance, and #85 had no records at all. The
 build's "expected missing verify block" is true when the build writes it and
 stops being an excuse once anyone is about to merge.
 
+The merge body also lists every constituent verify finding that names another
+PR in the merge, each with its issue or the script step that covered it (#82
+retro). #90's review named #84's `holdFocusedField()` for "whichever merges
+second"; #103 merged both, listed the gap only as a "known follow-up", and it
+became #105.
+
 **An owner gate does not hold verify.** Verify reviews the code as soon as the
 build stops; it cannot discharge the owner's gate and does not wait for it.
 #80's plan said so (§7.5 step 2), but verify was held nine days for the owner's

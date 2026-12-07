@@ -556,6 +556,12 @@ stitches, sections 8-11 patterns).
       SQLite scans the rows (a mover with a higher rowid than the target's rows
       fails — measured, pinned by R7). `POSITION_OFFSET` is exported from
       `reorderPositions.ts` so the park value is derived from the one constant.
+    - **Two of these rules are enforced by tests** (#82 retro).
+      `tests/migrationConventions.test.ts` fails when a migration drops a table
+      without `foreignKeys: 'off'` (rule 9). It also fails when a foreign-key
+      child column is not the first column of any index; two bounded
+      `SET NULL` keys are accepted by name. Cascade order and the park value
+      have no such test; R14 and R7 pin them.
 
 Repositories are built by `createRepositories` over one `RepositoryContext`
 (connection, transaction runner, injected clock, injected identifier generator),

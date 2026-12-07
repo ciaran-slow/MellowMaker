@@ -1282,6 +1282,71 @@ describe('SQLite repositories', () => {
       ]);
       expect(countRows('SELECT COUNT(*) AS total FROM pattern_section')).toBe(1);
     });
+
+    // The #82 verify's coverage gap: running any of these outside the
+    // transaction runner left every suite green. Each write ends by touching
+    // the pattern, so failing that last statement leaves every earlier write
+    // made — and only the transaction can take them back.
+    type SectionWrite = (
+      patterns: ReturnType<typeof createRepositories>['patterns'],
+      ids: ReturnType<typeof twoSections> & { readonly a1: string },
+    ) => void;
+    const ROLLBACK_CASES: readonly (readonly [string, SectionWrite])[] = [
+      ['addSection', (patterns, ids) => patterns.addSection(ids.patternId, 'C')],
+      ['renameSection', (patterns, ids) => patterns.renameSection(ids.sectionB, 'Renamed')],
+      ['reorderSections', (patterns, ids) =>
+        patterns.reorderSections(ids.patternId, [ids.sectionB, ids.sectionA])],
+      ['ungroupSection (a later section)', (patterns, ids) =>
+        patterns.ungroupSection(ids.sectionB)],
+      ['ungroupSection (the first section)', (patterns, ids) =>
+        patterns.ungroupSection(ids.sectionA)],
+      ['reorderSectionSteps', (patterns, ids) =>
+        patterns.reorderSectionSteps(
+          ids.sectionA,
+          [...(patterns.getPatternWithSteps(ids.patternId)?.steps ?? [])]
+            .filter((step) => step.sectionId === ids.sectionA)
+            .map((step) => step.id)
+            .reverse(),
+        )],
+      ['moveStepToSection', (patterns, ids) =>
+        patterns.moveStepToSection(ids.a1, ids.sectionB, 1)],
+    ];
+
+    it.each(ROLLBACK_CASES)(
+      'R21: %s rolls back whole when its last write fails',
+      (_name, write) => {
+        const ids = twoSections();
+        const a1 = stepId(ids.patternId, 'a1');
+        const snapshot = () => ({
+          sections: database.connection.all(
+            'SELECT id, pattern_id, position, title, updated_at FROM pattern_section ORDER BY id',
+          ),
+          steps: database.connection.all(
+            'SELECT id, section_id, position, instruction, updated_at FROM pattern_step ORDER BY id',
+          ),
+          patterns: database.connection.all(
+            'SELECT id, updated_at FROM pattern ORDER BY id',
+          ),
+        });
+        const before = snapshot();
+        const failing = createRepositories({
+          connection: failingAt(
+            database.connection,
+            'UPDATE pattern SET updated_at = ? WHERE id = ?',
+            1,
+          ),
+          now: database.now,
+          newId: database.newId,
+        });
+
+        expect(() => {
+          write(failing.patterns, { ...ids, a1 });
+        }).toThrow('simulated write failure');
+
+        expect(snapshot()).toStrictEqual(before);
+        expect(layout(ids.patternId)).toStrictEqual(TWO_SECTIONS);
+      },
+    );
   });
 
   describe('createPatternWithSections (issue #93)', () => {
