@@ -91,6 +91,15 @@ an issue that lists every current instance an audit found. An issue that keeps
 collecting addenda from each review (#91 took two from PR #88's) is the symptom,
 not the fix.
 
+**A fix nobody has seen working is not a clean cycle.** If the issue reported a
+symptom seen on a device and no owner device result shows it gone, the Retro
+Summary's first line says so. It does not rate the cycle as going well. It checks
+the issue is still open (`smoke-verification.md` §2.1), and it proposes, as an
+issue, any fallback cause the plan named for "if it still fails". #42's retro
+PR merged 22 minutes after the fix and called the cycle clean, with AC1 unobserved
+and the plan's R2 unfiled. The owner's check failed three days later, and R2
+became #79.
+
 If the verify review recorded a **non-blocking coverage gap**, own its
 durable landing: either (a) confirm it was fixed in-cycle, or (b) commit the row
 to `docs/runbooks/test-debt.md` as part of the retro follow-up. The retro commit
