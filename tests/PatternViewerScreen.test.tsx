@@ -1156,7 +1156,7 @@ describe('PatternViewerScreen', () => {
       await fireEvent(list, 'contentSizeChange', 390, 3000);
       const beforeUnmount = scrollToIndex.mock.calls.length;
 
-      screen.unmount();
+      await screen.unmount();
       await flushDeferredAttempt(FILL_BATCH_PERIOD_MS);
 
       expect(scrollToIndex).toHaveBeenCalledTimes(beforeUnmount);

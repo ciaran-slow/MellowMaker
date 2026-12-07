@@ -175,6 +175,24 @@ the criteria conflict with **each other**, with `docs/vision.md`, or with a
 repository constraint — not when they merely outrank the issue's own guess at
 how to satisfy them.
 
+**A non-goal, a deferral, or an "unchanged by this PR" line must say what it
+leaves wrong — and when that is the issue's own symptom, it is an owner call, not
+a non-goal.** #73's owner reported that Back from a pattern landed on Stitches.
+The plan fixed the on-screen controls and listed "no change to Android hardware
+back — GO_BACK resolves to the Stitches tab" as a non-goal, while its §6 said
+"iOS and Android are identical here"; the Android deferral was granted the same
+day without that sentence in view. Told plainly, once the owner had an Android
+phone, that the back gesture still went to Stitches, the owner reversed it in one
+line, and the extension was then built with no plan and cost two more verify
+rounds and a fix loop. So for every non-goal, deferral request, or behaviour left
+unchanged on another platform or input path (system back, a deep link, a screen
+reader, a second entry point), write one sentence a maker would recognise:
+*"on Android, the back gesture from a pattern still lands on Stitches"*. If that
+sentence is the issue's reported symptom reached another way, do not file it under
+non-goals: list it as a numbered open call at the top of the plan, plan the
+narrower scope as the default, and say what the other answer would add, so any
+deferral is granted with the known-wrong behaviour in view.
+
 ### 4.1 Diagnosing a defect this environment cannot reproduce
 
 Most bug issues here are reported from the product owner's physical iPhone, and
@@ -379,6 +397,14 @@ all three of these explicitly, each with the file that will carry it:
 Skipping any of the three is a plan defect, not a build detail: none of them is
 reachable by inspecting the diff, and no mutation of the shipped code finds them
 (see the build skill's note on missing mechanisms).
+
+The same hazard covers what a screen **holds while focused**, not only what it
+reads: a focus-scoped listener or subscription, and transient screen-local state
+such as an open confirmation dialog, a status line, or a staged draft. For each
+one the plan adds, name a real-router case that arms it, leaves by the tab bar,
+returns to the **same** record and then to **another** record on the same route,
+and asserts what is shown and what the next event does (#73: a dialog left open
+across a tab press lost system back to the screen behind it on re-entry).
 
 When the plan names a specific display value or directs reuse of an existing
 component, confirm the cited data contract/query and the component's props

@@ -43,6 +43,16 @@ const CARRIERS: readonly { name: string; pattern: RegExp }[] = [
     name: 'destructured back',
     pattern: /\{[^}]*\bback\b[^}]*\}\s*=\s*(?:useRouter\s*\(\s*\)|router\b)/,
   },
+  // Spellings PR #88's first verify found green on the four above (issue #73
+  // retro): an alias (`nav.back()`), a chained or optional call
+  // (`useRouter().back()`, `router?.back()`), computed access, a raw `GO_BACK`
+  // action, and a `'..'` href, which expo-router's `linkTo` turns into
+  // `goBack()`. A wrapper hook is still invisible to a text guard; the
+  // `useBackToParent` block below and each screen's behaviour cases cover it.
+  { name: '.back(', pattern: /\.\s*back\s*\(/ },
+  { name: "['back']", pattern: /\[\s*(['"`])back\1\s*\]/ },
+  { name: 'GO_BACK action', pattern: /(['"])GO_BACK\1/ },
+  { name: "'..' href", pattern: /(['"`])\.\.\/?\1/ },
 ];
 
 /**
@@ -110,7 +120,27 @@ describe('back-control convention: no navigator back in src/', () => {
     ).toStrictEqual(['canGoBack']);
     expect(violations('onPress={() => router.back()}')).toStrictEqual([
       'router.back(',
+      '.back(',
     ]);
+    // The spellings the first four missed (issue #73 retro), one per carrier.
+    expect(violations('const nav = useRouter(); nav.back();')).toStrictEqual([
+      '.back(',
+    ]);
+    expect(violations('useRouter().back();')).toStrictEqual(['.back(']);
+    expect(violations('router?.back();')).toStrictEqual(['.back(']);
+    expect(violations("router['back']();")).toStrictEqual(["['back']"]);
+    expect(
+      violations("navigation.dispatch({ type: 'GO_BACK' });"),
+    ).toStrictEqual(['GO_BACK action']);
+    expect(violations("router.navigate('..');")).toStrictEqual(["'..' href"]);
+    expect(violations('<Link href="../">Up</Link>')).toStrictEqual([
+      "'..' href",
+    ]);
+    // A relative import, and prose naming the action (as useBackToParent's
+    // header does, in backticks), do not trip.
+    expect(
+      violations("import { x } from '../x';\n// dispatches `GO_BACK`"),
+    ).toStrictEqual([]);
     expect(violations('navigation.goBack();')).toStrictEqual(['.goBack(']);
     expect(
       violations('const { push, back } = useRouter();\nback();'),

@@ -80,6 +80,17 @@ and adds no new judgement, say plainly that it supersedes nothing, and declare
 (`docs/runbooks/stage-independence.md` §4). Never invent the missing artifact: if
 the record does not exist anywhere, that is a finding, not something to author now.
 
+**A defect class that recurs after a skill already names it gets a guard, not
+more prose.** Before recommending a rule, grep `.claude/skills/` and `docs/` for
+the class. If a rule already exists and the class came back anyway — mounted-tab
+staleness was codified in the plan skill §5.1 by the #51 retro, then recurred as
+#91's seeded drafts and #73's dialog that outlived its screen's focus — the
+recommendation must be enforceable: a walk guard or test that fails on the next
+instance (as `tests/backControlConvention.test.ts`'s dialog-owner block does), or
+an issue that lists every current instance an audit found. An issue that keeps
+collecting addenda from each review (#91 took two from PR #88's) is the symptom,
+not the fix.
+
 If the verify review recorded a **non-blocking coverage gap**, own its
 durable landing: either (a) confirm it was fixed in-cycle, or (b) commit the row
 to `docs/runbooks/test-debt.md` as part of the retro follow-up. The retro commit
