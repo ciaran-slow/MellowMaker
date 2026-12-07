@@ -151,6 +151,23 @@ measurement the environment **could** have taken (§1 — measure it), and it is
 a way to retire a criterion. Retiring one is an owner decision in its own right,
 posted on the issue with its reason, as #46's threshold (3) was.
 
+### Recording an owner device result: ask about every device-only half at once
+
+When the owner reports a device result, the session recording it does three
+things **in the same exchange, before posting**:
+
+- [ ] **Quote the owner's words, and if they could mean more than one thing, ask
+  which** — "its all good for now. keep going" (#93) had to be resolved into
+  "All six passed on both phones" before anything merged.
+- [ ] **List every device-only half the issue's criteria carry** — screen reader
+  (VoiceOver and TalkBack), Android system back, keyboard, each platform — and,
+  for each the owner did not explicitly run, **ask now: run it, or defer it to
+  #16?** Record the answer as an owner decision under condition 3.
+- [ ] **Never write a half as "stays with #16" without that decision.** #93's
+  result comment did, so the screen-reader half was neither run nor deferred,
+  and the verify of PR #87 (#80, checked on the same pass) came back "not ready —
+  records only" until the owner was asked and the deferral posted.
+
 ## 3. Log the deferred smoke (mandatory)
 
 Whenever a smoke is deferred, add **one new file** to

@@ -385,6 +385,22 @@ const SCALING_SHAPES: readonly (readonly [string, (length: number) => string])[]
 
     return `Row\nInstructions\nStitches\nColour\nFoundation\nCh 1\n1\n${rows}`;
   }],
+  // The #93 retro, from the seventh review's coverage gap: the shape above
+  // leaves its table at row 1000 (row numbers have at most three digits), so
+  // most of it is read outside the extent and a quadratic inside
+  // `labelledTableEnd` passed. Tables of 900 rows keep every line inside one.
+  ['repeated labelled tables, each under 1000 rows', (length) => {
+    let text = '';
+    while (text.length < length - 2_000) {
+      let table = 'Row\nInstructions\nStitches\nColour\nFoundation\nCh 1\n1\n';
+      for (let row = 1; row <= 900 && text.length + table.length < length - 40; row += 1) {
+        table += `${row}\nsc across\n${row + 1}\nBlue\n`;
+      }
+      text += `${table}\n`;
+    }
+
+    return text;
+  }],
   ['a labelled first row, then a long blank run',(length) => `Row\nInstructions\nStitch count\nFoundation\nCh 21\n${'\n'.repeat(length - 60)}1\nsc\n20\n`],
   ['image captions between bulleted items over blank runs', (length) => fill('    •    a\n\n\nCap (https://images.openai.com/a)\n\n\n', length)],
   ['markdown chat citations in one line', (length) => `Rnd 1: sc${fill(' ([s](https://s.com/a?utm_source=chatgpt.com))', length - 12)}`],

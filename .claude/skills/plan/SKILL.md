@@ -619,6 +619,40 @@ cost the threshold was written to bound; neither is evidence. Estimate authoring
 or rollout cost from an artifact instead — bytes of authored source per stitch,
 count of distinct path strings, diff size — which a later stage can re-measure.
 
+### 6.2 A parser of text the maker brings from elsewhere
+
+#93's paste parser cost **seven verify passes and six fix loops**. The plan pinned
+six samples it wrote itself ("nothing was fetched"), all markdown-shaped, although
+the issue body said to "collect real samples". The owner's first real paste —
+an answer selected and copied in the ChatGPT app, which flattens tables to one
+cell per line and carries no markdown — failed outright. The plan then specified
+the parser rule by rule, one of them lossy ("drop chatty lines"), so every review
+found a new way to lose text, and the structural guarantee that ended it arrived
+only in fix loop 2. For any parser of pasted, imported or transcribed text, the
+plan must carry all four of these:
+
+- [ ] **One real sample, obtained through the path the maker will use**
+  (selected and copied in the named app, not its export or markdown view),
+  committed under `tests/fixtures/` with its source and copy method in the PR.
+  If the plan cannot obtain one, **"paste me one real sample from <source>"** is
+  a numbered owner open call, and the plan says the build does not start
+  without it. Self-written samples are labelled as such and never satisfy an
+  acceptance criterion that says "real" or "real-shaped".
+- [ ] **The invariants, before any rule.** Every input line gets exactly one
+  disposition; the reasons a line may vanish are a **closed list**, and each one
+  is an owner decision (§4), not a parser rule; a time bound at the length cap,
+  stated as an absolute figure; never throws.
+- [ ] **A generated-input property test per invariant**, whose oracle reads only
+  the input and the output — never the parser's own disposition or reason
+  (#93's first lossless checker trusted the parser's drop reasons and returned
+  `[]` on four pastes that lost text) — and whose generators include, for every
+  cue the rules key on, inputs **without** that cue (an instruction cell that
+  does not start with a stitch verb, a note with no digit, a labelled first
+  row). Name those negated cues in the plan.
+- [ ] **What the maker can correct in the review is not a blocker.** Say which
+  misreadings the review screen shows and the maker can fix, so verify can route
+  them to a follow-up instead of a fix loop (verify skill §6).
+
 ## 7. Post and confirm
 
 Write the plan to a temporary file, compare it once against every acceptance

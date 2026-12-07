@@ -177,6 +177,13 @@ Fixtures must falsify the mechanism they claim to test. Ordering fixtures
 cannot already be in desired order; a boundary fixture cannot be calculated
 from the constant it is intended to pin.
 
+For a parser of text the maker brings from elsewhere, check the plan's §6.2
+items: is there a committed fixture copied through the maker's real path, or only
+samples the plan wrote? Does the lossless/property oracle read anything the parser
+reports about itself? Do the generators draw inputs without each cue the rules
+key on? A "no" to any of these is a finding even when every test is green — #93's
+were all green over the shape the owner's first real paste had.
+
 Use a narrowly targeted temporary mutation or scratch test when it materially
 reduces uncertainty about high-risk coverage. Restore it immediately and
 confirm the worktree matches the PR head before reporting. Never leave review
@@ -270,11 +277,32 @@ build stage real work, and a remedy invented from the review's mental model of
 the code sends it to build a mechanism the code already has. #14's first review
 told the build to add a carry-across-reload mechanism so a tab return would stay
 quiet; every list hook's `reload` already keeps the list `ready`, so nothing was
-needed. Before naming a remedy, **read the code path the remedy depends on and
+needed. The same holds for an **algorithm**: #93's fix-loop briefs twice
+prescribed a table-reading rule that misread pinned tables, and the build had to
+stop and report each time (build skill §3). Give the failing inputs and the
+property the output must keep; leave the rule to the build. Before naming a remedy, **read the code path the remedy depends on and
 cite the file/line proving it is actually missing**. If you have not read it,
 state the finding and its failing scenario and stop there — "fix direction is
 the build's call" is a complete finding. Never let an unread remedy become a
 requirement for merge.
+
+**For a heuristic feature (a parser, a classifier, anything that guesses at the
+maker's text), only these are blockers:** text lost from what the maker sees;
+a wrong number (a count or label on the wrong row); a common shape that yields no
+usable result; input within the cap that is slow or throws; a guarantee written in
+a doc or the PR body that is false; a regression against the base or the previous
+head; a red gate; an unmet acceptance criterion. A misreading the review screen
+shows and the maker can correct there is **not** a blocker: list it with its input
+under a "For the follow-up issue" heading and say which issue should hold it. #93's
+first three reviews treated every imperfect filing as a blocker and each fix loop
+reopened the whole surface; convergence came once the brief named these classes
+and routed correctable misfilings to #99.
+
+**Every blocker's failing input goes into the posted review verbatim**, not only
+into a scratch file. #93's reviewers' pastes and checkers were lost when a restart
+wiped the session scratchpad, and the fix loop had to rebuild them from the review
+text. If an input is too long to quote, say how to generate it (generator, seed,
+count).
 
 When you accept a coverage gap as a **non-blocking follow-up** — a real but
 non-blocking missing test — record it as a dedicated "Non-blocking coverage gap"
