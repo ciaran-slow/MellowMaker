@@ -403,6 +403,21 @@ after a `router.replace`, after a delete, and after a second visit to a
 write-capable screen. `tests/focusReadBudget.test.tsx` is the companion guard for
 the loop hazard the fix introduces on the way in (one bounded read per focus).
 
+**Run the same scenario for anything a screen holds while focused.** #73's first
+system-back build registered a `hardwareBackPress` listener on each focus and
+passed its own 20 cases, including two "an open dialog takes system back first"
+cases — both opened the dialog on a first, unbroken focus. Verify opened *Delete
+pattern*, left by the tab bar, came back to the same editor, and system back went
+to the viewer behind a dialog that was still open: the re-focus had registered the
+screen's listener above the dialog's. So for every new **focus-scoped
+registration** (a `useFocusEffect` listener, subscription or timer) and every new
+piece of **transient screen-local state** (an open dialog, a status line, a staged
+draft), add a real-router case that arms it, leaves **by the tab bar**, returns to
+the same record, and asserts what is shown and what the next event does; then the
+same leaving for **another record** on the same route. A first-focus case cannot
+fail on either, and no mutation of the code finds the missing case. This applies
+equally to scope an owner decision adds after the plan, where no plan named it.
+
 **Plant the mutation in every carrier the guard claims to cover.** For an
 enumeration/walk guard, a single mutation in the obvious syntactic form proves
 only that form. Plant the same violation in each distinct place the value can be
