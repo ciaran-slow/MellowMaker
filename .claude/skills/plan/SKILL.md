@@ -326,7 +326,7 @@ unverified — the same honesty §4.1 demands of an un-reproduced diagnosis.
   (`unsupported-schema-version`, architecture §7 rule 3) until the app is deleted,
   with its data. Say in §7 that device checks of other open PRs on that phone go
   first or run on a combined build that includes this migration
-  (`docs/runbooks/smoke-verification.md` §3, "Combined builds").
+  (`docs/runbooks/smoke-verification.md` §3, "Tag every device-script step").
 
 Run probes in a worktree, never the primary checkout, named
 `tests/zz<n>PlanProbe*.test.ts`. #82's first plan run was killed mid-probe and

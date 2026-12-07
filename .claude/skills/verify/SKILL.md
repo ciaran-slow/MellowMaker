@@ -327,7 +327,7 @@ nobody, because both merged together in an integration branch. It shipped and
 became #105. Put such a finding under "For the follow-up issue" with a proposed
 title, and say in the review's **Next** section that it must be filed, or become
 a step in the combined build's device script, before either PR merges
-(`docs/runbooks/smoke-verification.md` §3, "Combined builds").
+(`docs/runbooks/smoke-verification.md` §3, "Tag every device-script step").
 
 Include:
 
