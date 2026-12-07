@@ -81,6 +81,7 @@ export default function TabsLayout() {
         options={{ href: null }}
       />
       <Tabs.Screen name="patterns/new" options={{ href: null }} />
+      <Tabs.Screen name="patterns/paste" options={{ href: null }} />
       <Tabs.Screen name="patterns/[patternId]/index" options={{ href: null }} />
       <Tabs.Screen name="patterns/[patternId]/edit" options={{ href: null }} />
       <Tabs.Screen name="guides/import" options={{ href: null }} />

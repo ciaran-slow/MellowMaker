@@ -8,9 +8,12 @@ import type { Repositories } from '@/data/contracts/appDatabase';
 import { applyBundledPatternSeed } from '@/data/seed/patternSeed';
 import { applyBundledStitchSeed } from '@/data/seed/stitchSeed';
 import { guidePatternSnapshot } from '@/domain/guides/guidePatternSnapshot';
+import { parsePastedPattern } from '@/domain/patterns/pastedPattern';
+import { toCreateInput, toReviewDraft } from '@/domain/patterns/pastedPatternDraft';
 import { DictionaryScreen } from '@/features/dictionary/presentation/DictionaryScreen';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
+import { F4 } from './support/pastedPatternFixtures';
 import { BASELINE, insertPopulatedBaseline } from './support/populatedBaseline';
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 import { firstSectionId } from './support/patternSections';
@@ -237,6 +240,32 @@ describe('offline cold start — core reads and writes never touch the network',
       'Make a magic ring and chain three',
       'Chain three and work eleven double crochets into the ring',
     ]);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('creates a pattern from a paste with no network (issue #93)', () => {
+    const { patterns } = database.repositories;
+
+    // The exact composition the paste screen commits: the pure parse, the pure
+    // review mapping, one local transactional write.
+    const parsed = parsePastedPattern(F4);
+    expect(parsed.ok).toBe(true);
+    const mapped = parsed.ok ? toCreateInput(toReviewDraft(parsed.draft)) : undefined;
+    expect(mapped?.ok).toBe(true);
+    const created = patterns.createPatternWithSections(
+      mapped !== undefined && mapped.ok ? mapped.input : { title: '', sections: [] },
+    );
+
+    const reread = patterns.getPatternWithSteps(created.pattern.id);
+    expect(reread?.pattern.title).toBe('Little Frog');
+    expect(reread?.sections.map((section) => section.title)).toStrictEqual([
+      'Head',
+      'Eyes (make 2)',
+      'Legs (Make 4)',
+      'Assembly',
+    ]);
+    expect(reread?.steps).toHaveLength(9);
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });

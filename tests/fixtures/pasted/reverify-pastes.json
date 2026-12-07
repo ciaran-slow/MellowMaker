@@ -1,0 +1,440 @@
+[
+ {
+  "id": "prev-B1-scrunchie",
+  "shape": "markdown",
+  "purpose": "B1: pleasantry-prefixed instructions",
+  "raw": "Scrunchie\n\nRnd 1: Sc 40 around the hair tie, join.\nRnd 2: Ch 3, 4 dc in each st around.\nIf you'd like a fuller scrunchie, repeat Rnd 2 once more.\nFeel free to switch colour here.\nHere is the tricky bit: sl st loosely in each st around.\nEnjoy the ruffles as they form, then fasten off.\nSure up the join with a knot.\n3. Here's where you change to pink: sc around (40)\n"
+ },
+ {
+  "id": "prev-B1-notes-block",
+  "shape": "markdown",
+  "purpose": "B1: pleasantry-prefixed lines under a Notes heading",
+  "raw": "Shawl\n\nNotes\nHere is the gauge I used: 16 sts to 10 cm.\nFeel free to use any yarn weight.\n\nRow 1: ch 4, 2 dc in 4th ch from hook.\nRow 2: ch 3, turn, 2 dc in first st, dc across.\n"
+ },
+ {
+  "id": "prev-B2-bee-leadins",
+  "shape": "markdown",
+  "purpose": "B2: colour lead-in after each part heading",
+  "raw": "# Bee\n\n## Body\nUsing yellow yarn:\n\n**Round 1:** 6 sc in MR (6)\n**Round 2:** inc around (12)\n**Round 3:** sc around (12)\n\n## Wings (Make 2)\nWith white yarn:\n\n**Round 1:** 6 sc in MR (6)\nFasten off, leaving a long tail for sewing.\n"
+ },
+ {
+  "id": "prev-B2-hat",
+  "shape": "markdown",
+  "purpose": "B2: short lines after blanks with nothing under them",
+  "raw": "Hat\n\nRnd 1: 6 sc in MR (6)\n\nRnd 2: inc around (12)\n\nChange to blue\n\nRnd 3: sc around (12)\n\nAdd safety eyes\n\nClose the hole\n"
+ },
+ {
+  "id": "prev-B2-bold-closing",
+  "shape": "markdown",
+  "purpose": "B2: closing line bolded whole",
+  "raw": "Mug Rug\n\nRow 1: ch 21, sc in 2nd ch from hook and across (20)\nRow 2: ch 1, turn, sc across (20)\n\n**Fasten off and weave in ends.**\n"
+ },
+ {
+  "id": "prev-B2-octopus",
+  "shape": "markdown",
+  "purpose": "B2: title after an unknown opener sentence",
+  "raw": "Great choice! Below is a simple pattern you can finish in an evening.\n\n# 🐙 Tiny Octopus\n\n## Materials\n- Cotton yarn\n- 3 mm hook\n\n## Head\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\n"
+ },
+ {
+  "id": "prev-B3-bunny",
+  "shape": "markdown",
+  "purpose": "B3: labelled rounds after Materials:",
+  "raw": "Bunny\n\nMaterials:\n- DK yarn\n- 3 mm hook\n\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nRnd 3: sc around (12)\nFasten off.\n"
+ },
+ {
+  "id": "prev-B3-bunny-ears",
+  "shape": "markdown",
+  "purpose": "B3: with a later part",
+  "raw": "Bunny\n\nMaterials:\n- DK yarn\n- 3 mm hook\n\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nRnd 3: sc around (12)\nFasten off.\n\nEars (make 2)\nRnd 1: 6 sc in MR (6)\nRnd 2: sc around (6)\n"
+ },
+ {
+  "id": "prev-B3-uk-rows",
+  "shape": "markdown",
+  "purpose": "B3: UK rows, You'll need:, CRLF, NBSP, smart quotes",
+  "raw": "Dishcloth (UK terms)\r\n\r\nYou’ll need:\r\n- 50 g cotton DK\r\n- 4 mm hook\r\n\r\nRow 1: ch 26, dc in 2nd ch from hook and across (25)\r\nRow 2: ch 1, turn, dc across “loosely” (25)\r\nRows 3–20: repeat Row 2.\r\nFasten off.\r\n"
+ },
+ {
+  "id": "prev-B3-notes-mid",
+  "shape": "markdown",
+  "purpose": "B3: a Notes heading mid-pattern, later unheaded rounds",
+  "raw": "Cowl\n\nRnd 1: ch 60, join, sc around (60)\nRnd 2: sc around (60)\n\nNotes\nWork in a spiral from here.\n\nRnd 3: hdc around (60)\nRnd 4: hdc around (60)\nFasten off.\n"
+ },
+ {
+  "id": "prev-B3-yarn-parts",
+  "shape": "markdown",
+  "purpose": "B3: parts that begin with a front-matter keyword",
+  "raw": "Two-tone Coaster\n\nYarn A\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\n\nYarn B\nRnd 3: sc, inc around (18)\nFasten off.\n"
+ },
+ {
+  "id": "prev-B3-size-parts",
+  "shape": "markdown",
+  "purpose": "B3: Size small / Size large",
+  "raw": "Bowl\n\nSize small\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\n\nSize large\nRnd 1: 8 sc in MR (8)\nRnd 2: inc around (16)\n"
+ },
+ {
+  "id": "prev-N1-numbered-no-opener",
+  "shape": "markdown",
+  "purpose": "finding 1: numbered list with no stitch-verb opener",
+  "raw": "Ball\n\n1. 6 sc in magic ring (6)\n2. Inc in each stitch around (12)\n3. (Sc, inc) x6 (18)\n4. Sc around for 3 rounds (18)\n5. (Sc, dec) x6 (12)\n6. Stuff firmly.\n7. Dec x6 and fasten off.\n"
+ },
+ {
+  "id": "prev-N1-count-before-colon",
+  "shape": "markdown",
+  "purpose": "finding 1: Rnd 1 (6 sts): label",
+  "raw": "Ball\n\nRnd 1 (6 sts): 6 sc in MR\nRnd 2 (12 sts): inc around\n"
+ },
+ {
+  "id": "prev-N1-md-table",
+  "shape": "markdown",
+  "purpose": "finding 1: markdown table rows",
+  "raw": "# Ball\n\n| Round | Instructions | Stitches |\n|---|---|---|\n| 1 | 6 sc in MR | 6 |\n| 2 | inc around | 12 |\n| 3-5 | sc around | 12 |\n"
+ },
+ {
+  "id": "prev-N1-numbered-bold-parts",
+  "shape": "markdown",
+  "purpose": "finding 1: 1. **Head** with indented bullets",
+  "raw": "# Bear\n\n1. **Head**\n   - Rnd 1: 6 sc in MR (6)\n   - Rnd 2: inc around (12)\n2. **Body**\n   - Rnd 1: 6 sc in MR (6)\n   - Stuff firmly.\n"
+ },
+ {
+  "id": "prev-N2-repeat-markers",
+  "shape": "markdown",
+  "purpose": "finding 2: ** inside a step, leading * ",
+  "raw": "Lace Edge\n\nRow 1: ch 20.\n*Ch 3, sk 1, ** sc in next st, ch 1; rep from ** once, rep from * around.\n* Sc in next 2 sts, inc; repeat from * around.\n"
+ },
+ {
+  "id": "prev-N3-empty-names",
+  "shape": "markdown",
+  "purpose": "finding 3: a line that is only : or an emoji and :",
+  "raw": "Bee\n\n:\nRnd 1: 6 sc in MR (6)\n🐝:\nRnd 2: inc around (12)\n"
+ },
+ {
+  "id": "prev-N4-round-headings",
+  "shape": "markdown",
+  "purpose": "finding 4: ### Round 1 headings, **Round 1:** own line, **Body:** prose",
+  "raw": "# Star\n\n### Round 1\n6 sc in MR (6)\n\n### Round 2\ninc around (12)\n\n**Round 3:**\nsc, inc around (18)\n\n**Body:** Use blue yarn.\nRnd 4: sc around (18)\n"
+ },
+ {
+  "id": "prev-word-boundary",
+  "shape": "markdown",
+  "purpose": "word-boundary: Scarf for Sam",
+  "raw": "Scarf for Sam\n\nRow 1: ch 20.\n"
+ },
+ {
+  "id": "new-F01-table-after-title-2col",
+  "shape": "flattened",
+  "purpose": "2-column table directly after the title; counts written in the instruction",
+  "raw": "Tiny Bee\nRound\nInstructions\n1\n6 sc in magic ring (6)\n2\n2 sc in each st around (12)\n3\n(1 sc, inc) x6 (18)\n4-6\nsc in each st around (18)\n7\n(1 sc, dec) x6 (12)\nStuff firmly.\n8\ndec x6 (6)\nFasten off and weave in the tail.\n"
+ },
+ {
+  "id": "new-F02-rnd-whattodo-sts",
+  "shape": "flattened",
+  "purpose": "header words differ: Rnd / What to do / Sts",
+  "raw": "Mini Whale\nBee amigurumi (https://images.openai.com/static-rsc-4/abcDEF123)\n\n3\nA little whale in two parts.\nBody\nRnd\nWhat to do\nSts\n1\n6 sc in MR\n6\n2\ninc x6\n12\n3\n(sc, inc) x6\n18\n4–7\nsc around\n18\n8\n(sc, dec) x6\n12\nTail\nRnd\nWhat to do\nSts\n1\n4 sc in MR\n4\n2\ninc x4\n8\nSew the tail to the body.\n"
+ },
+ {
+  "id": "new-F03-four-col-notes",
+  "shape": "flattened",
+  "purpose": "4 columns with a Notes column; some notes cells missing, one an em dash",
+  "raw": "Striped Ball\nRound\nInstructions\nStitch count\nNotes\n1\n6 sc in MR\n6\nYellow yarn\n2\ninc around\n12\n—\n3\n(sc, inc) x6\n18\n4\nsc around\n18\nChange to black on the last stitch\n5\nsc around\n18\n6\n(sc, dec) x6\n12\nStuff now\n7\ndec x6\n6\nClose the hole.\n"
+ },
+ {
+  "id": "new-F04-ragged",
+  "shape": "flattened",
+  "purpose": "ragged: counts missing mid-table, a count equal to the next round number, table cut mid-row",
+  "raw": "Cup Cosy\nUsing cotton yarn and a 4 mm hook.\nRound\nInstructions\nStitch count\n1\nch 30, join\n30\n2\nsc around\n3\nsc around\n30\n4\ndec, sc around\n5\n5\ninc, sc around\n6\n6\nsc around\n7\nsc around\n30\n8\nhdc around\n"
+ },
+ {
+  "id": "new-F05-two-tables-back-to-back",
+  "shape": "flattened",
+  "purpose": "two tables back to back with no heading between, numbering restarts",
+  "raw": "Mushroom\n    •    Red yarn\n\n    •    White yarn\n\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\ninc around\n12\n3\nsc around\n12\nRound\nInstructions\nStitch count\n1\n8 sc in MR\n8\n2\nsc around\n8\n3\nsc around\n8\n"
+ },
+ {
+  "id": "new-F06-bullets-numbers-nbsp",
+  "shape": "flattened",
+  "purpose": "indented bullets, list numbers before spaces/tabs/NBSP, a step that begins with a real number, a line that is only 12",
+  "raw": "Flower Coaster\nWhat you need\n    •    Cotton yarn\n\n\n    •    4 mm hook\n\n\nCentre\n    1    Ch 4, join with a sl st.\n\n\n    2    2 sc in next st, repeat around.\n\n\n    3\t12 dc in the ring.\n\n\n    4    3 dc in each st around.\n\n\nYou should now have\n12\npetals.\nPetals\n    •    2 sc in next st\n\n\n    •    Ch 3, 2 dc in same st, sl st in next st.\n\n\n5\tFasten off.\n2 sc in next st to finish the edge.\n"
+ },
+ {
+  "id": "new-F07-headings-other-citations",
+  "shape": "flattened",
+  "purpose": "plain headings, citations from other hosts, a real step ending with a link, a real step ending with a chatgpt-marked link",
+  "raw": "Sleepy Cat\nBee amigurumi (https://images.openai.com/static-rsc-4/abcDEF123)\n\n\n\nravelry.com (https://www.ravelry.com/patterns/library/tiny-bee?utm_source=chatgpt.com)\nHead\n    1    Rnd 1: 6 sc in MR (6).\n\n    2    Rnd 2: inc around (12).\n\n    3    Watch the invisible decrease tutorial (https://www.youtube.com/watch?v=abc123)\n\n    4    Rnd 3: sc around (12).\n\nRavelry project page (https://www.ravelry.com/projects/someone/sleepy-cat)\nEars\n    1    Ch 4, sc in 2nd ch from hook and across (3).\n\n    2    Sew the ears on as shown here (https://example.com/ears?utm_source=chatgpt.com)\n\n    3    Rnd 5: see the chart (https://example.com/chart?utm_source=chatgpt.com)\n\nClose the head. See the photo (https://example.com/photo?utm_source=chatgpt.com)\n"
+ },
+ {
+  "id": "new-F08-no-signal",
+  "shape": "flattened",
+  "purpose": "flattened paste with NO signal: plain headings with no blank lines, plain lines",
+  "raw": "Pocket Ghost\nA two-part ghost for beginners.\nMaterials\nWhite yarn\n3 mm hook\nBody\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nRnds 3-6: sc around (12)\nArms\nCh 5, sl st back along the chain.\nFasten off.\nAssembly\nSew the arms to the body.\n"
+ },
+ {
+  "id": "new-F09-unnumbered-first-row",
+  "shape": "flattened",
+  "purpose": "a table whose first row has no round number",
+  "raw": "Acorn\nRound\nInstructions\nStitch count\nSetup\nMake a magic ring\n—\n1\n6 sc in the ring\n6\n2\ninc around\n12\n3\nsc around\n12\n"
+ },
+ {
+  "id": "new-F10-labelled-cells-skips",
+  "shape": "flattened",
+  "purpose": "labelled cells, ranges, a skipped round and a repeated round number",
+  "raw": "Egg\nRound\nInstructions\nStitch count\nR1\n6 sc in MR\n6\nRnd 2\ninc around\n12\n3-5\nsc around\n12\n6–8\nsc around\n12\n10\ndec around\n6\n10\nfasten off\n6\n"
+ },
+ {
+  "id": "new-F11-row-foundation",
+  "shape": "flattened",
+  "purpose": "Row table whose first row is the foundation chain",
+  "raw": "Dish Cloth\nRow\nInstructions\nStitches\nFoundation\nCh 21\n20\n1\nsc in 2nd ch from hook and across\n20\n2\nch 1, turn, sc across\n20\n3-20\nrepeat Row 2\n20\n"
+ },
+ {
+  "id": "new-F12-glossary-then-heading",
+  "shape": "flattened",
+  "purpose": "abbreviation table then a short heading and a non-round line",
+  "raw": "Pear\nAbbreviation\nMeaning\nMR\nMagic ring\nsc\nSingle crochet\nBody\nStart with green yarn.\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\ninc around\n12\nLeaf\nCh 6, sc back along the chain.\n"
+ },
+ {
+  "id": "new-F13-table-blank-lines",
+  "shape": "flattened",
+  "purpose": "a clipboard that puts a blank line between table rows",
+  "raw": "Pebble\nravelry.com (https://www.ravelry.com/patterns/library/tiny-bee?utm_source=chatgpt.com)\nRound\nInstructions\nStitch count\n\n1\n6 sc in MR\n6\n\n2\ninc around\n12\n\n3\nsc around\n12\n"
+ },
+ {
+  "id": "new-F14-table-empty-cells",
+  "shape": "flattened",
+  "purpose": "a clipboard that keeps an empty line for an empty cell",
+  "raw": "Bead\nRound\nInstructions\nStitch count\nNotes\n1\n6 sc in MR\n6\n\n2\ninc around\n12\nBlue yarn\n3\nsc around\n12\n\n"
+ },
+ {
+  "id": "new-F15-citation-then-number-step",
+  "shape": "flattened",
+  "purpose": "a citation directly before real numbered content",
+  "raw": "Button\nravelry.com (https://www.ravelry.com/patterns/library/tiny-bee?utm_source=chatgpt.com)\n\n6\nsc in a magic ring, then\n12\nsc around the edge.\n"
+ },
+ {
+  "id": "new-M01-markdown-one-citation",
+  "shape": "markdown",
+  "purpose": "a markdown paste that carries ONE citation line; short lines with no blank before them",
+  "raw": "# Chunky Bunny\n\nA quick bunny for a weekend.\n\nravelry.com (https://www.ravelry.com/patterns/library/tiny-bee?utm_source=chatgpt.com)\n\n## Head\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nInvisible decrease next\nRnd 3: dec around (6)\nRight side facing out\nFasten off.\n\n## Ears (make 2)\nRnd 1: 4 sc in MR (4)\nRnds 2-5: sc around (4)\n"
+ },
+ {
+  "id": "new-M02-pipe-table-rnd-notes",
+  "shape": "markdown",
+  "purpose": "markdown pipe table: Rnd / What to do / Sts / Notes, ragged rows, a non-numbered row",
+  "raw": "# Apple\n\n## Body\n\n| Rnd | What to do | Sts | Notes |\n|:---|:---|---:|:---|\n| 1 | 6 sc in MR | 6 | red yarn |\n| 2 | inc around | 12 | |\n| 3 | (sc, inc) x6 | 18 |\n| 4-6 | sc around | 18 | — |\n| Stuff | fill firmly | | |\n| 7 | (sc, dec) x6 | 12 | 2 sc first |\n\n## Stalk\nCh 5, sl st back.\n"
+ },
+ {
+  "id": "new-M03-notes-app-plain-materials",
+  "shape": "markdown",
+  "purpose": "notes-app text: plain (unbulleted) materials, then an unlabelled foundation chain",
+  "raw": "Market Bag\n\nMaterials:\nCotton yarn, 200 g\n5 mm hook\n\nCh 31.\nRow 1: sc in 2nd ch from hook and across (30)\nRow 2: ch 1, turn, sc across (30)\nRows 3-40: repeat Row 2.\n\nFinishing\nSew the sides together.\nWeave in the ends.\n"
+ },
+ {
+  "id": "new-M04-chatty-shaped-pattern-text",
+  "shape": "markdown",
+  "purpose": "pattern text that begins with a pleasantry phrase: title, a first step, and an optional last instruction",
+  "raw": "Good Luck Clover Keychain\n\nEnjoy this quick make with scrap yarn\n\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nFasten off.\nIf you'd like a longer stem, repeat Row 2 twice more.\n"
+ },
+ {
+  "id": "new-M05-real-numbers",
+  "shape": "markdown",
+  "purpose": "numbers that are pattern text, not list numbers",
+  "raw": "Petal Square\n\n1. 2 sc in next st, sc in next 3 sts.\n2) 12 dc in ring, join.\n3. 3.5 mm hook: ch 4.\n10. Rnd 10: sc around (40)\n4 dc in each corner space.\n12\n2 sc in next st\n- 3 dc in next st\n  1.  5 dc in ring\n"
+ },
+ {
+  "id": "new-M06-links",
+  "shape": "markdown",
+  "purpose": "markdown links and steps that end with a link",
+  "raw": "# Owl\n\nBased on a free pattern ([Ravelry](https://www.ravelry.com/patterns/library/owl?utm_source=chatgpt.com)).\n\n## Body\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12). See the video (https://youtu.be/xyz)\nAttach safety eyes ([guide](https://example.com/eyes))\nClose the hole as shown (https://example.com/close?utm_source=chatgpt.com)\n"
+ },
+ {
+  "id": "new-M07-keyword-part-names",
+  "shape": "markdown",
+  "purpose": "part names that begin with a notes keyword, and a closing notes heading",
+  "raw": "# Fox\n\n## Head\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\n\n## Tips of the ears (make 2)\nWith white yarn:\nRnd 1: 4 sc in MR (4)\nRnd 2: inc around (8)\n\n## Yarn tail\nCut the yarn, leaving 20 cm.\nRnd 1: 5 sc in MR (5)\n\n## Notes\n- Stuff as you go.\n- Eyes sit between rounds 4 and 5.\n"
+ },
+ {
+  "id": "new-M08-parts-with-subparts",
+  "shape": "markdown",
+  "purpose": "every part has sub-headings, so the part heading has no step of its own",
+  "raw": "# Ladybird\n\n## Part 1: Body\n\n### Red shell\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\n\n### Black head\nRnd 3: sc around (12)\n\n## Part 2: Spots\n\n### Large spot\nRnd 1: 6 sc in MR (6)\n\n### Small spot\nRnd 1: 4 sc in MR (4)\n"
+ },
+ {
+  "id": "new-M09-round-on-own-line",
+  "shape": "markdown",
+  "purpose": "round label on its own line with the instruction under it; a dash label",
+  "raw": "# Pumpkin\n\n**Round 1**\n6 sc in MR (6)\n\n**Round 2**\ninc around (12)\n\nRound 3\n(sc, inc) x6 (18)\n\nRnd 4 – sc around (18)\nRnd 5 - 6: sc around (18)\n"
+ },
+ {
+  "id": "new-M10-fences-quotes",
+  "shape": "markdown",
+  "purpose": "code fence, block quote, checkboxes, html break, emoji-only line",
+  "raw": "# Worm\n\n> A silly worm. Takes ten minutes.\n\n🐛🐛🐛\n\n```\nRnd 1: 6 sc in MR (6)\nRnds 2-20: sc around (6)\n```\n\n- [ ] Stuff lightly\n- [x] Close the end<br>Fasten off.\n"
+ },
+ {
+  "id": "new-M11-bulleted-steps-front-zone",
+  "shape": "markdown",
+  "purpose": "a bulleted steps list straight under the title, first bullet not an opener",
+  "raw": "Granny Circle\n\n- 6 sc in a magic ring\n- Inc in each st around (12)\n- (Sc, inc) around (18)\n- Fasten off.\n"
+ },
+ {
+  "id": "new-M12-inline-first-line",
+  "shape": "markdown",
+  "purpose": "an assistant reply whose first line carries the first round",
+  "raw": "Sure! Here's the pattern: Rnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nRnd 3: sc around (12)\n"
+ },
+ {
+  "id": "new-M13-numbered-chatty-first",
+  "shape": "markdown",
+  "purpose": "a numbered list whose first item starts with a pleasantry phrase",
+  "raw": "1. Enjoy an easy start: ch 20\n2. Sc in 2nd ch from hook and across (19)\n3. Fasten off.\n"
+ },
+ {
+  "id": "new-F5-plan-tips",
+  "shape": "markdown",
+  "purpose": "the plan's F5: a bulleted tips answer must be refused",
+  "raw": "Here are some tips for choosing yarn for amigurumi:\n\n- Cotton yarn gives crisp stitch definition.\n- Acrylic is soft, cheap and easy to wash.\n- Use a hook one or two sizes smaller than the label suggests.\n\nI hope this helps! Let me know if you have any other questions.\n"
+ },
+ {
+  "id": "probe-G1-glossary-heading-numbered",
+  "shape": "flattened",
+  "purpose": "abbreviation table, then a short part heading, then a numbered list of rounds",
+  "raw": "Tiny Ball\nCrochet abbreviations\nAbbreviation\nMeaning\nMR\nMagic ring\nSC\nSingle crochet\nINC\nIncrease\nHead\n    1    Round 1: 6 SC into MR (6).\n\n    2    Round 2: INC around (12).\n\n    3    Fasten off.\n\n"
+ },
+ {
+  "id": "probe-G2-glossary-heading-leadin-table",
+  "shape": "flattened",
+  "purpose": "abbreviation table, then a short part heading, a colour lead-in, then a round table",
+  "raw": "Tiny Ball\nCrochet abbreviations\nAbbreviation\nMeaning\nMR\nMagic ring\nSC\nSingle crochet\nINC\nIncrease\nHead\nUsing pink yarn:\nRound\nInstructions\nStitch count\n1\n6 SC into MR\n6\n2\nINC around\n12\nBody\nChange to blue yarn.\nRound\nInstructions\nStitch count\n1\n6 SC into MR\n6\n"
+ },
+ {
+  "id": "probe-G3-glossary-heading-table",
+  "shape": "flattened",
+  "purpose": "abbreviation table, short part heading, round table directly (expected safe)",
+  "raw": "Tiny Ball\nCrochet abbreviations\nAbbreviation\nMeaning\nMR\nMagic ring\nSC\nSingle crochet\nINC\nIncrease\nHead\nRound\nInstructions\nStitch count\n1\n6 SC into MR\n6\n2\nINC around\n12\n"
+ },
+ {
+  "id": "probe-G4-glossary-heading-sentence",
+  "shape": "flattened",
+  "purpose": "abbreviation table, then Pattern / Body headings and a sentence",
+  "raw": "Tiny Ball\nCrochet abbreviations\nAbbreviation\nMeaning\nMR\nMagic ring\nSC\nSingle crochet\nINC\nIncrease\nPattern\nBody\nWe work in continuous rounds.\n    1    Round 1: 6 SC into MR (6).\n\n    2    Round 2: INC around (12).\n\n"
+ },
+ {
+  "id": "probe-T1-notes-col-then-heading",
+  "shape": "flattened",
+  "purpose": "4-column table whose last row has no Notes cell, followed by a part heading and its table",
+  "raw": "Whale\nBody\nRound\nInstructions\nStitch count\nNotes\n1\n6 sc in MR\n6\nBlue yarn\n2\ninc around\n12\nTail\nRound\nInstructions\nStitch count\nNotes\n1\n4 sc in MR\n4\nBlue yarn\n2\nsc around\n4\nSew the tail on.\n"
+ },
+ {
+  "id": "probe-T2-start-row-2col",
+  "shape": "flattened",
+  "purpose": "2-column table whose first row is unnumbered",
+  "raw": "Coaster\nRound\nInstructions\nStart\nMagic ring\n1\n6 sc in ring\n2\n2 sc in each st\n"
+ },
+ {
+  "id": "probe-T3-header-variants",
+  "shape": "flattened",
+  "purpose": "header words outside the closed list: Round #, Step",
+  "raw": "Cactus\n    •    Green yarn\n\nPot\nRound #\nInstructions\nStitches\n1\n6 sc in MR\n6\n2\ninc around\n12\nAssembly\nStep\nWhat to do\n1\nSew the cactus into the pot.\n2\nWeave in the ends.\n"
+ },
+ {
+  "id": "probe-T4-multiline-cell",
+  "shape": "flattened",
+  "purpose": "a table cell that carries a line break",
+  "raw": "Bell\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\ninc around,\nchange to gold\n12\n3\nsc around\n12\n"
+ },
+ {
+  "id": "probe-T5-count-first",
+  "shape": "flattened",
+  "purpose": "count column before the instruction column",
+  "raw": "Dot\nRound\nSts\nInstructions\n1\n6\n6 sc in MR\n2\n12\ninc around\n"
+ },
+ {
+  "id": "probe-C1-citation-guard-markers",
+  "shape": "flattened",
+  "purpose": "a labelled round carrying a chatgpt-marked link behind a list number, a bullet, or bold",
+  "raw": "Leaf\nBee amigurumi (https://images.openai.com/static-rsc-4/abcDEF123)\nStem\n    1    Rnd 1: 6 sc in MR (6) example.com (https://example.com/a?utm_source=chatgpt.com)\n\n    2    Rnd 2: inc around (12)\n\n    •    Rnd 3: sc around (12) example.com (https://example.com/b?utm_source=chatgpt.com)\n\nRnd 4: sc around (12) example.com (https://example.com/c?utm_source=chatgpt.com)\n"
+ },
+ {
+  "id": "probe-C2-citation-guard-markdown",
+  "shape": "markdown",
+  "purpose": "markdown: a round in a list item or in bold, carrying a chatgpt-marked link",
+  "raw": "# Leaf\n\n## Stem\n1. Rnd 1: 6 sc in MR (6) (https://example.com/a?utm_source=chatgpt.com)\n2. Rnd 2: inc around (12)\n- Rnd 3: sc around (12) (https://example.com/b?utm_source=chatgpt.com)\n**Rnd 4:** sc around (12) (https://example.com/c?utm_source=chatgpt.com)\nRnd 5: sc around (12) (https://example.com/d?utm_source=chatgpt.com)\n"
+ },
+ {
+  "id": "probe-P1-title-then-chatty-step",
+  "shape": "markdown",
+  "purpose": "a real line that starts with a pleasantry phrase directly after the title",
+  "raw": "Scrunchie\n\nHere is the tricky bit: sl st loosely in each st around.\nRnd 1: Sc 40 around the hair tie, join.\nRnd 2: Ch 3, 4 dc in each st around.\n"
+ },
+ {
+  "id": "probe-P2-message-first-line",
+  "shape": "markdown",
+  "purpose": "a message from a friend: the first line carries the foundation instruction",
+  "raw": "Here's the pattern for the coaster: ch 4, join with sl st to form a ring\nRnd 1: ch 3, 11 dc in ring, join (12)\nRnd 2: ch 3, dc in same st, 2 dc in each st around, join (24)\nFasten off.\n"
+ },
+ {
+  "id": "probe-P3-numbered-first-item-chatty",
+  "shape": "markdown",
+  "purpose": "the previous review's own B1 line as the first numbered item",
+  "raw": "Bracelet\n\n1. Here's where you start: ch 30.\n2. Sc in 2nd ch from hook and across (29)\n3. Fasten off.\n"
+ },
+ {
+  "id": "probe-P4-trailing-optional-instruction",
+  "shape": "markdown",
+  "purpose": "an optional last instruction that starts with a pleasantry phrase",
+  "raw": "Scarf\n\nRow 1: ch 25, hdc in 3rd ch from hook and across (23)\nRow 2: ch 2, turn, hdc across (23)\nRows 3-40: repeat Row 2.\nFasten off.\nIf you'd like a fringe, cut 20 cm strands and knot two into each end stitch.\n"
+ },
+ {
+  "id": "probe-H1-heading-per-round-digits",
+  "shape": "markdown",
+  "purpose": "one markdown heading per round, instructions that start with a number or a bracket",
+  "raw": "# Ball\n\n### Round 1\n6 sc in magic ring (6)\n\n### Round 2\n2 sc in each st around (12)\n\n### Round 3\n(sc, inc) x6 (18)\n\n### Rounds 4-6\n1 sc in each st around (18)\n\n### Round 7\n(sc, dec) x6 (12)\n"
+ },
+ {
+  "id": "probe-H2-parts-with-prose-only",
+  "shape": "markdown",
+  "purpose": "parts whose only lines are prose no opener knows",
+  "raw": "# Bear\n\n## Head\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\n\n## Eyes\nTwo black safety eyes between rounds 8 and 9.\n\n## Nose\nA few stitches of pink yarn over round 10.\n\n## Ears (make 2)\nRnd 1: 6 sc in MR (6)\n"
+ },
+ {
+  "id": "probe-M1-plain-materials-flattened",
+  "shape": "flattened",
+  "purpose": "flattened: plain materials lines then an unlabelled foundation chain",
+  "raw": "Market Bag\nWhat you'll need\nCotton yarn, 200 g\n5 mm hook\nBag\nCh 31.\n    1    Row 1: sc in 2nd ch from hook and across (30).\n\n    2    Row 2: ch 1, turn, sc across (30).\n\n"
+ },
+ {
+  "id": "probe-R1-two-trailing-countless-rows",
+  "shape": "flattened",
+  "purpose": "a table whose last two rows have no stitch count",
+  "raw": "Mini Egg\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\nInc around\n12\n3\nStuff firmly\n4\nDec around and fasten off\n"
+ },
+ {
+  "id": "probe-R2-countless-rows-then-heading",
+  "shape": "flattened",
+  "purpose": "two count-less rows, then the next part",
+  "raw": "Mini Egg\nBody\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\nStuff firmly\n3\nClose the hole\nTail\nRound\nInstructions\nStitch count\n1\n4 sc in MR\n4\n"
+ },
+ {
+  "id": "probe-R3-count-equals-next-round-with-notes",
+  "shape": "flattened",
+  "purpose": "4 columns, every cell present; round 5 has 6 stitches",
+  "raw": "Arm\nRound\nInstructions\nStitch count\nNotes\n4\nsc around\n6\nPink yarn\n5\nsc around\n6\nChange to white\n6\nsc around\n6\nStuff lightly\n7\ndec around\n3\nFasten off\n"
+ },
+ {
+  "id": "probe-R4-desktop-tab-table",
+  "shape": "flattened",
+  "purpose": "a desktop browser copy of a table: tab-separated cells, one row per line",
+  "raw": "Tiny Ball\n\nRound\tInstructions\tStitch count\n1\t6 sc in MR\t6\n2\tinc around\t12\n3\tsc around\t12\n"
+ },
+ {
+  "id": "probe-R5-rounds-heading-then-table",
+  "shape": "flattened",
+  "purpose": "a plain heading \"Rounds\" directly above a table",
+  "raw": "Tiny Ball\nRounds\nRound\nInstructions\nStitch count\n1\n6 sc in MR\n6\n2\ninc around\n12\n"
+ },
+ {
+  "id": "probe-R6-code-fence",
+  "shape": "markdown",
+  "purpose": "a pattern inside a markdown code fence",
+  "raw": "# Tiny Ball\n\n**Materials:** cotton yarn, 3 mm hook\n\n```text\nRnd 1: 6 sc in MR (6)\nRnd 2: inc around (12)\nRnd 3: sc around (12)\n```\n\nFasten off.\n"
+ }
+]

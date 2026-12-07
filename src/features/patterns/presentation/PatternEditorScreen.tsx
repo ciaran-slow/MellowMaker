@@ -91,6 +91,9 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
 
         {state.status === 'create' ? (
           <CreatePatternForm
+            onPaste={() => {
+              router.push('/patterns/paste');
+            }}
             onCreate={editor.createDraftPattern}
             onCreated={(id) => {
               router.replace({
@@ -193,9 +196,15 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
 type CreatePatternFormProps = {
   onCreate: PatternEditor['createDraftPattern'];
   onCreated(id: string): void;
+  /** Opens "Paste a pattern" (issue #93), which always creates a new pattern. */
+  onPaste(): void;
 };
 
-function CreatePatternForm({ onCreate, onCreated }: CreatePatternFormProps) {
+function CreatePatternForm({
+  onCreate,
+  onCreated,
+  onPaste,
+}: CreatePatternFormProps) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [steps, setSteps] = useState<readonly string[]>([]);
@@ -240,6 +249,21 @@ function CreatePatternForm({ onCreate, onCreated }: CreatePatternFormProps) {
       <Text accessibilityRole="header" className="text-display text-ink">
         New pattern
       </Text>
+
+      <CraftPressable
+        accessibilityHint="Make a pattern from text you copied"
+        accessibilityLabel="Paste a pattern"
+        className="flex-row items-center justify-center gap-2 bg-surface px-6 py-3"
+        onPress={onPaste}
+      >
+        <MaterialCommunityIcons
+          accessibilityElementsHidden
+          color={tokens.colors.ink}
+          name="content-paste"
+          size={tokens.typography.body.fontSize}
+        />
+        <Text className="text-label text-ink">Paste a pattern</Text>
+      </CraftPressable>
 
       <View className="gap-3">
         <Text className="text-label text-ink">Title</Text>

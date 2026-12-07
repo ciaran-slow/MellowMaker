@@ -9,6 +9,8 @@ import {
 import type { PatternSummary } from '@/data/contracts/patternRepository';
 import { createAppDatabase } from '@/platform/database/createAppDatabase';
 
+import { F2, F4 } from './support/pastedPatternFixtures';
+
 const routes = 'src/app';
 
 function libraryTitles(): readonly string[] {
@@ -402,5 +404,168 @@ describe('patterns navigation', () => {
       await expectLibrary(result);
       expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
     });
+  });
+});
+
+/**
+ * Issue #93 on the real router. `/patterns/paste` is a hidden `Tabs` screen, so
+ * it stays mounted after the first visit: these are the revisit scenarios the
+ * isolated screen suite cannot see (it mounts once, with focus mocked). The
+ * product call (plan §3.4, P5): a successful save leaves the screen empty for
+ * the next visit; an abandoned, unsaved draft survives leaving and returning
+ * within the session.
+ */
+describe('paste a pattern (issue #93)', () => {
+  async function openPasteFromNewPattern(result: { getPathname(): string }) {
+    await fireEvent.press(await screen.findByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'New pattern' }),
+    );
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Paste a pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/paste');
+    });
+    await screen.findByRole('header', { name: 'Paste a pattern' });
+  }
+
+  it('New pattern → Paste a pattern → review → save lands on the new pattern in the viewer', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns/new' });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Paste a pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/paste');
+    });
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pasted pattern text'),
+      F4,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await screen.findByRole('header', { name: 'Section 2 of 4: Eyes (make 2)' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+
+    const database = await createAppDatabase();
+    const saved = database.repositories.patterns.listPatterns()[0];
+    expect(saved?.title).toBe('Little Frog');
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${saved?.id}`);
+    });
+    expect(
+      await screen.findByLabelText('Step 1 of 9, current step: Rnd 1: 6 sc in MR (6)'),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('0 of 9 steps done')).toBeOnTheScreen();
+    expect(
+      database.repositories.patterns
+        .getPatternWithSteps(saved?.id ?? '')
+        ?.sections.map((section) => section.title),
+    ).toStrictEqual(['Head', 'Eyes (make 2)', 'Legs (Make 4)', 'Assembly']);
+  });
+
+  it('after a save, the next visit is an empty paste with no review (reset on save)', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns/paste' });
+    await result;
+
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pasted pattern text'),
+      F2,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Save pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Simple Granny Square Coaster' });
+
+    await openPasteFromNewPattern(result);
+
+    expect(screen.getByLabelText('Pasted pattern text').props.value).toBe('');
+    expect(screen.queryByRole('button', { name: 'Save pattern' })).not.toBeOnTheScreen();
+    expect(screen.queryByText('Found 4 steps.')).not.toBeOnTheScreen();
+  });
+
+  it('a second paste in the same session reviews and saves too (verify S1)', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns/paste' });
+    await result;
+
+    await fireEvent.changeText(await screen.findByLabelText('Pasted pattern text'), F2);
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save pattern' }));
+    await screen.findByRole('header', { name: 'Simple Granny Square Coaster' });
+
+    await openPasteFromNewPattern(result);
+    await fireEvent.changeText(screen.getByLabelText('Pasted pattern text'), F4);
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save pattern' }));
+
+    const database = await createAppDatabase();
+    const saved = database.repositories.patterns
+      .listPatterns()
+      .find((pattern) => pattern.title === 'Little Frog');
+    expect(saved).toBeDefined();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${saved?.id}`);
+    });
+  });
+
+  it('keeps an abandoned, edited draft across a tab switch', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns/paste' });
+    await result;
+
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pasted pattern text'),
+      F4,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit step 2' }),
+    );
+    await fireEvent.changeText(screen.getByLabelText('Edit step 2'), 'Rnd 2: inc x6 (12)');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save step 2' }));
+    await screen.findByLabelText('Step 2 of 9: Rnd 2: inc x6 (12)');
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Stitches' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+
+    await openPasteFromNewPattern(result);
+
+    expect(
+      screen.getByLabelText('Step 2 of 9: Rnd 2: inc x6 (12)'),
+    ).toBeOnTheScreen();
+    const database = await createAppDatabase();
+    expect(
+      database.repositories.patterns.listPatterns().map((pattern) => pattern.title),
+    ).not.toContain('Little Frog');
+  });
+
+  it('Back to new pattern lands on the New pattern form, writing nothing', async () => {
+    const database = await createAppDatabase();
+    const before = database.repositories.patterns.listPatterns().length;
+    const result = renderRouter(routes, { initialUrl: '/patterns/new' });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Paste a pattern' }),
+    );
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pasted pattern text'),
+      F4,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Review pattern' }));
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Back to new pattern' }),
+    );
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/new');
+    });
+    expect(
+      await screen.findByRole('header', { name: 'New pattern' }),
+    ).toBeOnTheScreen();
+    expect(database.repositories.patterns.listPatterns()).toHaveLength(before);
   });
 });
