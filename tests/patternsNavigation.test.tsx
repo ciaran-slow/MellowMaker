@@ -343,6 +343,61 @@ describe('patterns navigation', () => {
     scrollToIndex.mockRestore();
   });
 
+  // The build skill's leave-by-tab-bar rule: the viewer stays mounted across
+  // a tab-bar leave, so its headings must follow the record it now shows —
+  // another record on the same route, then the first one again.
+  it('shows the headings for the record it shows after leaving by the tab bar (issue #86)', async () => {
+    const database = await createAppDatabase();
+    const sectioned = database.repositories.patterns.createPatternWithSections({
+      title: 'Little Frog',
+      sections: [
+        { title: 'Head', steps: ['Rnd 1'] },
+        { title: 'Body', steps: ['Rnd 2'] },
+      ],
+    });
+    const plain = database.repositories.patterns.createPattern({
+      title: 'Sky Scarf',
+      steps: ['Chain 20', 'Turn'],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${sectioned.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 2, current step: Rnd 1');
+    expect(
+      within(screen.getByTestId('pattern-steps')).getByRole('header', {
+        name: 'Section 2 of 2: Body',
+      }),
+    ).toBeOnTheScreen();
+
+    // Leave by the tab bar, open another record on the same route.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${plain.pattern.id}`);
+    });
+    await screen.findByLabelText('Step 1 of 2, current step: Chain 20');
+    expect(
+      within(screen.getByTestId('pattern-steps')).queryAllByRole('header', {
+        name: /^Section /,
+      }),
+    ).toHaveLength(0);
+
+    // And back to the first record: its headings again.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Little Frog'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${sectioned.pattern.id}`);
+    });
+    await screen.findByLabelText('Step 1 of 2, current step: Rnd 1');
+    expect(
+      within(screen.getByTestId('pattern-steps')).getByRole('header', {
+        name: 'Section 1 of 2: Head',
+      }),
+    ).toBeOnTheScreen();
+  });
+
   it('drops the viewer\'s headings when the editor ungroups back to one section (issue #86)', async () => {
     const database = await createAppDatabase();
     const created = database.repositories.patterns.createPatternWithSections({
