@@ -184,6 +184,13 @@ reports about itself? Do the generators draw inputs without each cue the rules
 key on? A "no" to any of these is a finding even when every test is green — #93's
 were all green over the shape the owner's first real paste had.
 
+For visual or subjective output, check the plan's §6.3 items. Has the owner seen
+the mechanism run on the current device surface? Is there one owner-judged
+instance before anything scales? A recommendation to scale that rests on numbers
+alone is a finding. For every "checked by" claim in a doc the PR adds, mutate the
+**consumer** of the pinned value as well as the value itself (#80: the constants
+were pinned and the renderer was not).
+
 Use a narrowly targeted temporary mutation or scratch test when it materially
 reduces uncertainty about high-risk coverage. Restore it immediately and
 confirm the worktree matches the PR head before reporting. Never leave review
@@ -360,6 +367,11 @@ Once the verdict is posted — and, if it was **ready to merge**, once the PR is
 merged — stop and tell the user to run the `retro` skill in a fresh context on
 this issue. Do not run the retro in the verify context; it must review the
 whole cycle from the outside.
+
+Tell the user that the merge itself — this PR alone, or an integration PR that
+carries it — runs the merge gate in `docs/runbooks/stage-independence.md` §3
+first: `node scripts/check-stage-provenance.js <issue>:<pr> …` over every
+carried pair, with its output in the merge PR body.
 
 Name the inputs the retro should pull for this issue: the issue number, its
 plan comment, the PR and its diff, this verify review, and any build/verify

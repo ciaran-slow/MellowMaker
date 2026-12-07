@@ -297,6 +297,19 @@ build or entry writes:
   steps it was asked about; `[info]` steps not reported individually are listed
   as not reported, and do not hold a criterion open. Name the build that was
   checked (commit, and whether it was this PR alone or an integration build).
+- **A combined script carries each issue's pre-registered gate as written.**
+  Keep its threshold and its verdict wording, and ask for that verdict as a
+  question of its own. #80's plan asked the owner to explain each of five
+  diagrams from the picture alone, and to answer `CLEAR — proceed.` or
+  `NOT CLEAR.` with the defect named per step. The six-part batch script reduced
+  this to "the Single crochet diagrams", the answer was "All six passed on both
+  phones", and three gate steps and the verdict form went unrecorded.
+- **An acceptance criterion about assistive technology, a platform or a system
+  setting needs a device step.** "Hidden from assistive technology on both
+  platforms" needs a VoiceOver and a TalkBack step. If there is none, the plan
+  lists it as a run-or-defer question for the owner. #80's script had no
+  screen-reader step. AC4's device half then sat under the Android deferral, and
+  nothing covered it once that deferral was withdrawn.
 
 ### Clearing an entry
 
