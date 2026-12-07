@@ -172,5 +172,15 @@ describe('guide import: a static route that commits (issue #91, fix loop 1)', ()
     expect(database.repositories.guides.findGuideByVideoId(FIRST)?.guide.title).toBe(
       'Already here',
     );
+
+    // Still kept after a visit elsewhere: the failed create did not count as a
+    // commit.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Stitches' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    await navigate(result, '/guides/import');
+    await settle();
+    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('My edit');
   });
 });
