@@ -557,9 +557,70 @@ describe('New pattern starts empty after a create', () => {
       await screen.findByLabelText('Pattern title'),
       'Half done',
     );
+    await fireEvent.changeText(
+      screen.getByLabelText('New step instruction'),
+      'typed, not added',
+    );
     await pressTab(result, 'Stitches', '/dictionary');
     await navigate(result, '/patterns/new');
 
     expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('Half done');
+    expect(screen.getByLabelText('New step instruction')).toHaveDisplayValue(
+      'typed, not added',
+    );
+  });
+
+  it('T-N3: a typed, un-added step is not carried into the next New pattern after a create (fix loop 1)', async () => {
+    // The verify review's reproduction of PR #102 at `2800ccd`: the step field
+    // is a child with its own state, which a hand-written reset of the form's
+    // own fields missed, and the next Create saved it into another pattern.
+    const database = await createAppDatabase();
+    const result = renderRouter(routes, { initialUrl: '/patterns/new' });
+    await result;
+
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pattern title'),
+      'Fresh One',
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText('New step instruction'),
+      'Chain 4',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Add step' }));
+    await fireEvent.changeText(
+      screen.getByLabelText('New step instruction'),
+      'typed, not added',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Create pattern' }));
+    await screen.findByRole('header', { name: 'Fresh One' });
+
+    await navigate(result, '/patterns/new');
+    await screen.findByRole('header', { name: 'New pattern' });
+
+    expect(screen.getByLabelText('New step instruction')).toHaveDisplayValue('');
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('');
+
+    await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Second One');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add step' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Create pattern' }));
+    await screen.findByRole('header', { name: 'Second One' });
+
+    const second = database.repositories.patterns
+      .listPatterns({ limit: 50, offset: 0 })
+      .find((each) => each.title === 'Second One');
+    expect(second).toBeDefined();
+    expect(
+      database.repositories.patterns
+        .getPatternWithSteps(second?.id ?? '')
+        ?.steps.map((step) => step.instruction),
+    ).toStrictEqual([]);
+    const first = database.repositories.patterns
+      .listPatterns({ limit: 50, offset: 0 })
+      .find((each) => each.title === 'Fresh One');
+    expect(
+      database.repositories.patterns
+        .getPatternWithSteps(first?.id ?? '')
+        ?.steps.map((step) => step.instruction),
+    ).toStrictEqual(['Chain 4']);
   });
 });

@@ -49,6 +49,9 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
   const editor = usePatternEditor(patternId);
   const { refresh } = editor;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // How many patterns this New pattern screen has created: the create form's
+  // identity (see its `key` below).
+  const [createCount, setCreateCount] = useState(0);
 
   // Re-read on focus, so a pattern deleted while this hidden editor stayed
   // mounted reads as missing rather than as an editable form (issue #91). It
@@ -103,11 +106,18 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
 
         {state.status === 'create' ? (
           <CreatePatternForm
+            // `/patterns/new` has no record id, so its identity is the create:
+            // each successful create remounts the form, resetting every draft
+            // it holds, its children's included (issue #91, fix loop 1). A
+            // draft that was never created keeps its key and survives a visit
+            // elsewhere.
+            key={createCount}
             onPaste={() => {
               router.push('/patterns/paste');
             }}
             onCreate={editor.createDraftPattern}
             onCreated={(id) => {
+              setCreateCount((count) => count + 1);
               router.replace({
                 pathname: '/patterns/[patternId]',
                 params: { patternId: id },
@@ -252,13 +262,8 @@ function CreatePatternForm({
 
     const id = onCreate(input);
     if (id !== undefined) {
-      // Reset before the navigation, as paste-a-pattern does on save
-      // (architecture §9.4): this route has no record id, so nothing else would
-      // clear it, and the next New pattern must not offer a duplicate (#91).
-      // An abandoned, uncreated draft still survives leaving and returning.
-      setTitle('');
-      setNotes('');
-      setSteps([]);
+      // The caller remounts this form on a successful create, so the next New
+      // pattern starts empty (issue #91); a failed create keeps the draft.
       onCreated(id);
     }
   }
