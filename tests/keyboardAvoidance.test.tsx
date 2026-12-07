@@ -461,6 +461,21 @@ describe('a growing multiline field reports its text delta (issue #81 AC2)', () 
     expect(reportFieldGrowth.mock.calls).toStrictEqual([[24]]);
   });
 
+  it('stays silent when a measurement repeats the same height', async () => {
+    // Must not break: a re-layout that does not change the text (a re-render, a
+    // font-metric pass) must not scroll by zero or by anything. Closes the #81
+    // re-verify's coverage gap 1, which `<=` -> `<` left green.
+    const reportFieldGrowth = jest.fn();
+    await renderField(reportFieldGrowth);
+
+    await fireEvent(screen.getByTestId('step-field'), 'focus');
+    await grow(48);
+    await grow(72);
+    await grow(72);
+
+    expect(reportFieldGrowth.mock.calls).toStrictEqual([[24]]);
+  });
+
   it('reports the first wrap, from line one to line two (D-1)', async () => {
     // Serves: a maker typing a new step whose field the keyboard reveal pinned
     // with the caret on line one, flush to the keyboard's top. The wrap to line
@@ -956,6 +971,34 @@ describe('Add step keeps the focused field where it was (issue #81 D-2)', () => 
 
       expect(scrollTo.mock.calls).toStrictEqual([[{ y: 432, animated: false }]]);
     });
+
+    it('stops tracking a field once it blurs, so a later hold follows nothing', async () => {
+      // Must not break: the maker dismisses the keyboard, then taps "Add step";
+      // nothing is focused, so the add must not pull the view. Closes the #81
+      // re-verify's coverage gap 3 (a blur that dropped the hold but kept the
+      // field was green).
+      reporter().fieldFocused(field);
+      reporter().fieldBlurred(field);
+      reporter().holdFocusedField();
+      top += 132;
+      await contentGrows();
+
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('drops a pending hold when another field takes focus', async () => {
+      // Must not break: focus moves to another field before the old field's
+      // blur arrives; the hold taken for the old field must not follow a later
+      // change above the new one. Closes the #81 re-verify's coverage gap 4.
+      const other = { measureTop: field.measureTop };
+      reporter().fieldFocused(field);
+      reporter().holdFocusedField();
+      reporter().fieldFocused(other);
+      top += 84;
+      await contentGrows();
+
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
   });
 
   /**
@@ -1044,6 +1087,48 @@ describe('Add step keeps the focused field where it was (issue #81 D-2)', () => 
       await fireEvent(editor, 'contentSizeChange', 390, 1600);
 
       expect(scrollTo.mock.calls).toStrictEqual([[{ y: 150, animated: false }]]);
+    });
+
+    /**
+     * The hold is taken on the success path only. A rejected submit adds no
+     * row, so a hold it armed would follow the next unrelated change above the
+     * field — "Edit step 1" opening, say — and yank the view. Each case moves
+     * the field after the rejection, which the empty-submit step above cannot
+     * (it leaves `top` unchanged, so a hold and no hold look alike). Closes the
+     * #81 re-verify's coverage gap 2: moving `holdFocusedField()` above the
+     * validation in either submit turns that surface's case red.
+     */
+    it('takes no hold on a rejected pattern Add step', async () => {
+      await renderRouter('src/app', { initialUrl: '/patterns/new' });
+      const editor = await routerScreen.findByLabelText('Pattern editor screen');
+      await fireEvent(routerScreen.getByLabelText('New step instruction'), 'focus');
+
+      await fireEvent.press(routerScreen.getByLabelText('Add step'));
+      top += 84;
+      await fireEvent(editor, 'contentSizeChange', 390, 1200);
+
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('takes no hold on a rejected guide Add step', async () => {
+      const database = await createAppDatabase();
+      const guideId = database.repositories.guides.saveImportedGuide({
+        guide: {
+          videoId: 'dQw4w9WgXcQ',
+          sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          title: 'Amigurumi Basics',
+        },
+        steps: [{ instruction: 'Make a magic ring', origin: 'user' }],
+      }).guide.id;
+      await renderRouter('src/app', { initialUrl: `/guides/${guideId}/edit` });
+      const editor = await routerScreen.findByLabelText('Guide editor screen');
+      await fireEvent(await routerScreen.findByLabelText('New step note'), 'focus');
+
+      await fireEvent.press(routerScreen.getByLabelText('Add step'));
+      top += 84;
+      await fireEvent(editor, 'contentSizeChange', 390, 1600);
+
+      expect(scrollTo).not.toHaveBeenCalled();
     });
   });
 });
