@@ -229,4 +229,47 @@ describe('focus read budget: editors and record-to-record arrivals (issue #91)',
 
     await expectOneBoundedRead('patterns.getPatternWithSteps');
   });
+
+  async function seedSecondGuide(): Promise<string> {
+    const database = await createAppDatabase();
+
+    return database.repositories.guides.saveImportedGuide({
+      guide: {
+        videoId: 'M7lc1UVf-VE',
+        sourceUrl: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+        title: 'Granny Square Basics',
+      },
+      steps: [{ instruction: 'Chain 4', origin: 'user' }],
+    }).guide.id;
+  }
+
+  it('reads B once when the guide working view arrives at B after A (fix loop 1)', async () => {
+    const first = await seedGuide();
+    const second = await seedSecondGuide();
+    const result = renderRouter(routes, { initialUrl: `/guides/${first}` });
+    await result;
+    await screen.findByRole('header', { name: 'Amigurumi Basics' });
+
+    await leaveAndArrive(result, 'Guides', '/guides', `/guides/${second}`);
+    await screen.findByRole('header', { name: 'Granny Square Basics' });
+
+    await expectOneBoundedRead('guides.getGuideWithSteps');
+  });
+
+  it('reads B once when the guide editor arrives at B after A (fix loop 1)', async () => {
+    const first = await seedGuide();
+    const second = await seedSecondGuide();
+    const result = renderRouter(routes, { initialUrl: `/guides/${first}/edit` });
+    await result;
+    await screen.findByRole('header', { name: 'Edit guide' });
+
+    await leaveAndArrive(result, 'Guides', '/guides', `/guides/${second}/edit`);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Guide title')).toHaveDisplayValue(
+        'Granny Square Basics',
+      );
+    });
+
+    await expectOneBoundedRead('guides.getGuideWithSteps');
+  });
 });

@@ -396,6 +396,44 @@ describe('guide editor: shows the guide it was opened for', () => {
     ).toStrictEqual(['GB1']);
   });
 
+  it('T-G3: a step add, a step delete and a return to the same guide keep a typed, unsaved title and notes (fix loop 1)', async () => {
+    const seeded = await seed();
+    const result = renderRouter(routes, {
+      initialUrl: `/guides/${seeded.guideAlpha}/edit`,
+    });
+    await result;
+    await expectTitleField('Guide title', 'Guide Alpha');
+
+    await fireEvent.changeText(screen.getByLabelText('Guide title'), 'Alpha typed');
+    await fireEvent.changeText(screen.getByLabelText('Guide notes'), 'typed notes');
+
+    // A step mutation re-reads the guide.
+    await fireEvent.changeText(screen.getByLabelText('New step instruction'), 'GA2');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add step' }));
+    await waitFor(() => {
+      expect(
+        seeded.database.repositories.guides.getGuideWithSteps(seeded.guideAlpha)
+          ?.steps,
+      ).toHaveLength(2);
+    });
+    await settle();
+    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('Alpha typed');
+    expect(screen.getByLabelText('Guide notes')).toHaveDisplayValue('typed notes');
+
+    // Leaving by the tab bar and returning re-reads it on focus.
+    await pressTab(result, 'Guides', '/guides');
+    await navigate(result, `/guides/${seeded.guideAlpha}/edit`);
+    await settle();
+    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('Alpha typed');
+    expect(screen.getByLabelText('Guide notes')).toHaveDisplayValue('typed notes');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Save details' }));
+    expect(
+      seeded.database.repositories.guides.getGuideWithSteps(seeded.guideAlpha)
+        ?.guide,
+    ).toMatchObject({ title: 'Alpha typed', notes: 'typed notes' });
+  });
+
   it('T-G4: a paste review staged on A is still offered when the maker returns to A (owner Q1 = a)', async () => {
     const seeded = await seed();
     const result = renderRouter(routes, {
@@ -518,6 +556,37 @@ describe('working views: a counter rename draft stays with its record', () => {
 
     expect(screen.getByLabelText('Counter name')).toHaveDisplayValue('Alpha rows');
     expect(counterLabel(seeded, 'pattern', seeded.alpha)).toBe('Rows');
+  });
+
+  it('T-V6: guide working view — a rename draft is kept on returning to A by the tab bar, and gone after B (fix loop 1)', async () => {
+    const seeded = await seed();
+    const result = renderRouter(routes, {
+      initialUrl: `/guides/${seeded.guideAlpha}`,
+    });
+    await result;
+    await screen.findByRole('header', { name: 'Guide Alpha' });
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Rename counter' }));
+    await fireEvent.changeText(screen.getByLabelText('Counter name'), 'Alpha rows');
+
+    await pressTab(result, 'Guides', '/guides');
+    await navigate(result, `/guides/${seeded.guideAlpha}`);
+    await settle();
+    expect(screen.getByLabelText('Counter name')).toHaveDisplayValue('Alpha rows');
+
+    await pressTab(result, 'Guides', '/guides');
+    await navigate(result, `/guides/${seeded.guideBravo}`);
+    await screen.findByRole('header', { name: 'Guide Bravo' });
+    await settle();
+    expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
+
+    await pressTab(result, 'Guides', '/guides');
+    await navigate(result, `/guides/${seeded.guideAlpha}`);
+    await screen.findByRole('header', { name: 'Guide Alpha' });
+    await settle();
+    expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
+    expect(counterLabel(seeded, 'guide', seeded.guideAlpha)).toBe('Rows');
+    expect(counterLabel(seeded, 'guide', seeded.guideBravo)).toBe('Rows');
   });
 });
 
