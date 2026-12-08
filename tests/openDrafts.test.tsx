@@ -21,8 +21,16 @@ import {
  * latest-render read the wiring relies on.
  */
 
-let registry: OpenDraftRegistry | undefined;
-let formRenders = 0;
+const state: { registry: OpenDraftRegistry | undefined; formRenders: number } = {
+  registry: undefined,
+  formRenders: 0,
+};
+
+/** Called during the form's render: counts renders and captures its registry. */
+function onFormRender(drafts: OpenDraftRegistry) {
+  state.formRenders += 1;
+  state.registry = drafts;
+}
 
 function Row({ target }: { target: string }) {
   const [open, setOpen] = useState(false);
@@ -63,9 +71,8 @@ function Row({ target }: { target: string }) {
 }
 
 function Form({ rows }: { rows: readonly string[] }) {
-  formRenders += 1;
   const drafts = useOpenDraftRegistry();
-  registry = drafts;
+  onFormRender(drafts);
 
   return (
     <OpenDraftContext.Provider value={drafts.registrar}>
@@ -77,13 +84,13 @@ function Form({ rows }: { rows: readonly string[] }) {
 }
 
 function open(): readonly OpenDraft[] {
-  return registry?.openDrafts() ?? [];
+  return state.registry?.openDrafts() ?? [];
 }
 
 describe('open-drafts registry (issue #98)', () => {
   beforeEach(() => {
-    registry = undefined;
-    formRenders = 0;
+    state.registry = undefined;
+    state.formRenders = 0;
   });
 
   it('registers a field only while it is open', async () => {
@@ -111,7 +118,7 @@ describe('open-drafts registry (issue #98)', () => {
   it('leaves nothing registered after the form unmounts', async () => {
     const view = await render(<Form rows={['a']} />);
     await fireEvent.press(screen.getByRole('button', { name: 'Open a' }));
-    const held = registry;
+    const held = state.registry;
     expect(held?.openDrafts()).toHaveLength(1);
 
     await view.unmount();
@@ -145,13 +152,13 @@ describe('open-drafts registry (issue #98)', () => {
 
   it('opening and closing a field never re-renders the form', async () => {
     await render(<Form rows={['a', 'b']} />);
-    const before = formRenders;
+    const before = state.formRenders;
 
     await fireEvent.press(screen.getByRole('button', { name: 'Open a' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Open b' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Close a' }));
 
-    expect(formRenders).toBe(before);
+    expect(state.formRenders).toBe(before);
   });
 
   it('checks every open field, not stopping at the first refusal, and returns reading order', async () => {
@@ -166,7 +173,7 @@ describe('open-drafts registry (issue #98)', () => {
     await act(async () => {
       labels = refusedLabels(
         checkOpenDrafts(
-          registry as OpenDraftRegistry,
+          state.registry as OpenDraftRegistry,
           ['a', 'b', 'c'].map((target) => openDraftKey('step', target)),
         ),
       );
