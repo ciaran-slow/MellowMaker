@@ -174,21 +174,27 @@ describe('back-control convention: no navigator back in src/', () => {
  * missed a query, a hash, a path without its leading `/`, `pathname` after
  * another key, `?.replace(`, `['replace'](` and `replace<Href>(`).
  *
+ * Each file is parsed as its extension says (`.ts` as TS, `.tsx` as TSX;
+ * `tests/support/parseSource.ts`), and a file with any syntax error is
+ * reported by name rather than walked (fix loop 2: parsing a `.ts` file as
+ * TSX hid every call after a generic arrow function or `<T>value`).
+ *
  * It reports a **call expression** whose callee is a router's `replace`:
  *
  * - `<receiver>.replace(…)`, `<receiver>?.replace(…)`, `<receiver>.replace?.(…)`
  *   or `<receiver>['replace'](…)`, with or without type arguments, where the
- *   receiver (after parentheses, `!` and `as`) is **router-like**: the
- *   identifier `router` (expo-router's imperative export, and every screen's
- *   `const router = useRouter()`), a call `useRouter()`, or a local identifier
- *   initialised with `useRouter()`;
+ *   receiver (after parentheses, `!`, `as`, `satisfies` and `<T>`) is
+ *   **router-like**: the identifier `router` (expo-router's imperative export,
+ *   and every screen's `const router = useRouter()`), a call `useRouter()`
+ *   (its callee parenthesised or not), or a local identifier initialised with
+ *   one;
  * - a bare `replace(…)` (or any local name) bound by destructuring `replace`
  *   from a router-like value (`const { replace } = useRouter()`), or by
  *   `const r = router.replace`.
  *
  * and whose first argument is a library root: a string or no-substitution
- * template literal, or an object literal's `pathname` property (any key order)
- * holding one, that equals `patterns`, `guides` or `dictionary` after removing
+ * template literal, or an object literal's `pathname` property (any key order;
+ * a plain, quoted or computed-literal key) holding one, that equals `patterns`, `guides` or `dictionary` after removing
  * any `?query` or `#hash`, one optional leading `/`, an optional `(tabs)/`
  * group and trailing `/`s.
  *
@@ -196,9 +202,11 @@ describe('back-control convention: no navigator back in src/', () => {
  * not the defect #95 measured, but `navigate` lands there identically and the
  * ban then does not depend on the tab order staying as it is.
  *
- * Not caught: any other receiver name (a router passed in as `nav`), a path
- * built at run time (a variable, a template with substitutions, a shorthand
- * `{ pathname }`), `<Redirect>`, `<Link replace>`, and a navigation `dispatch`.
+ * Not caught: any other receiver name (a router passed in as `nav`, or
+ * `props.router`), `router.replace.call(…)` / `.bind(…)`, a path built at run
+ * time or chosen by an expression (a variable, a template with substitutions,
+ * a shorthand `{ pathname }`, a ternary of literals), `<Redirect>`,
+ * `<Link replace>`, and a navigation `dispatch`.
  * The "right after a delete" cases in `tests/systemBackNavigation.test.tsx`
  * pin the two existing landings by behaviour.
  */
