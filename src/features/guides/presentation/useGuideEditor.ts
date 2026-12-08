@@ -260,7 +260,9 @@ export function useGuideEditor(guideId: string): GuideEditor {
 
   const remove = useCallback(() => {
     guides.deleteGuide(guideId);
-    router.replace('/guides');
+    // A delete lands on a library root with `navigate`: `REPLACE` there
+    // collapses the tab history, so the next system back would exit (architecture §10, #95).
+    router.navigate('/guides');
   }, [guides, guideId, router]);
 
   const retry = useCallback(() => {
