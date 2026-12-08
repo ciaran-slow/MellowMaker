@@ -917,17 +917,26 @@ describe('a library root has no back control, so the navigator still answers', (
     expect(exitApp).not.toHaveBeenCalled();
   });
 
-  it('records the open case: right after a delete lands on Patterns, system back exits', async () => {
-    // Pre-existing and NOT changed by issue #73: the delete's post-commit
-    // `router.replace('/patterns')` collapses the `firstRoute` tab history to
-    // one entry, so the navigator has nothing to go back to. Pinned so a fix
-    // (or a regression elsewhere) is a visible change, not a silent one.
+  it('right after a delete lands on Patterns, system back goes to Stitches, then exits (issue #95)', async () => {
+    // Owner decision on #95: after a delete, system back on the library is the
+    // same as any other visit. The delete lands with `router.navigate`, because
+    // `REPLACE` onto a library root collapses the `'firstRoute'` tab history
+    // and the next press would exit (architecture §10). Entered through the
+    // viewer, so both hidden routes (viewer and editor) stay mounted on the
+    // deleted id while back is pressed: neither may be reached again.
     const { patternId } = await seedPattern('Sky Scarf');
-    const result = renderRouter(routes, {
-      initialUrl: `/patterns/${patternId}/edit`,
-    });
+    const result = renderRouter(routes, { initialUrl: '/dictionary' });
     await result;
 
+    await fireEvent.press(await screen.findByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await screen.findByRole('header', { name: 'Sky Scarf' });
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${patternId}/edit`);
+    });
     await fireEvent.press(
       await screen.findByRole('button', { name: 'Delete pattern' }),
     );
@@ -937,21 +946,60 @@ describe('a library root has no back control, so the navigator still answers', (
     await waitFor(() => {
       expect(result.getPathname()).toBe('/patterns');
     });
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Sky Scarf')).not.toBeOnTheScreen();
+    });
+    listenerResults = [];
 
+    // Press 1: Stitches, answered by expo-router's container alone.
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    expect(exitApp).not.toHaveBeenCalled();
+    expect(listenerResults).toStrictEqual([true]);
+    expect(
+      screen.queryByRole('header', { name: 'Sky Scarf' }),
+    ).not.toBeOnTheScreen();
+    expect(
+      screen.queryByText('This pattern is no longer here'),
+    ).not.toBeOnTheScreen();
+
+    // A later visit does not re-enter the deleted pattern either.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    expect(exitApp).not.toHaveBeenCalled();
+
+    // Press 3, on Stitches: the app exits.
     await pressSystemBack();
 
     expect(exitApp).toHaveBeenCalledTimes(1);
-    expect(result.getPathname()).toBe('/patterns');
+    expect(result.getPathname()).toBe('/dictionary');
   });
 
-  it('records the open case for guides: right after a delete lands on Guides, system back exits', async () => {
-    // Same cause, other surface: `useGuideEditor`'s `router.replace('/guides')`.
+  it('right after a delete lands on Guides, system back goes to Stitches, then exits (issue #95)', async () => {
+    // Same decision, other surface: `useGuideEditor`'s delete landing.
     const { guideId } = await seedGuide();
-    const result = renderRouter(routes, {
-      initialUrl: `/guides/${guideId}/edit`,
-    });
+    const result = renderRouter(routes, { initialUrl: '/dictionary' });
     await result;
 
+    await fireEvent.press(await screen.findByRole('tab', { name: 'Guides' }));
+    // The row's label is longer than the title ("…. By Yarn Co").
+    await fireEvent.press(await screen.findByLabelText(/Amigurumi Basics/));
+    await screen.findByRole('header', { name: 'Amigurumi Basics' });
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit guide' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/guides/${guideId}/edit`);
+    });
     await fireEvent.press(
       await screen.findByRole('button', { name: 'Delete guide' }),
     );
@@ -961,10 +1009,43 @@ describe('a library root has no back control, so the navigator still answers', (
     await waitFor(() => {
       expect(result.getPathname()).toBe('/guides');
     });
+    await waitFor(() => {
+      expect(
+        screen.queryByLabelText(/Amigurumi Basics/),
+      ).not.toBeOnTheScreen();
+    });
+    listenerResults = [];
 
+    // Press 1: Stitches, answered by expo-router's container alone.
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    expect(exitApp).not.toHaveBeenCalled();
+    expect(listenerResults).toStrictEqual([true]);
+    expect(
+      screen.queryByRole('header', { name: 'Amigurumi Basics' }),
+    ).not.toBeOnTheScreen();
+    expect(
+      screen.queryByText('This guide is no longer here'),
+    ).not.toBeOnTheScreen();
+
+    // A later visit does not re-enter the deleted guide either.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    expect(exitApp).not.toHaveBeenCalled();
+
+    // Press 3, on Stitches: the app exits.
     await pressSystemBack();
 
     expect(exitApp).toHaveBeenCalledTimes(1);
-    expect(result.getPathname()).toBe('/guides');
+    expect(result.getPathname()).toBe('/dictionary');
   });
 });
