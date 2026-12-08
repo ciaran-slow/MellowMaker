@@ -165,6 +165,16 @@ measurement the environment **could** have taken (§1 — measure it), and it is
 a way to retire a criterion. Retiring one is an owner decision in its own right,
 posted on the issue with its reason, as #46's threshold (3) was.
 
+**Nor does a provisional criterion close a defect whose symptom only a device
+shows** (#79 retro). When the issue reports something the owner saw on a phone
+(text sitting high, a screen that freezes), "the symptom is gone" is met only by
+the owner's device result on a build containing the fix. If that half merges
+provisional or pending, the PR carries `Refs #<n>`, not `Closes #<n>`, and the
+issue stays open until the result is posted. #48 merged with `Closes #42` and
+AC1 provisional; the issue closed on the merge click, the retro called the cycle
+clean, and the owner's first check three days later failed — the plan's own
+fallback suspect (R2, the line height) became #79.
+
 ### Recording an owner device result: ask about every device-only half at once
 
 When the owner reports a device result, the session recording it does three
@@ -185,6 +195,22 @@ things **in the same exchange, before posting**:
   (the plan skill §4 rule on non-goals). #73's Android deferral was granted
   without "the back gesture from a pattern still lands on Stitches" in view, and
   was withdrawn mid-PR once the owner heard it.
+- [ ] **For a schema change, ask whether each phone held data from before the
+  update**, and record yes or no per phone with the owner's before/after notes.
+  A "no" means the upgrade step was not exercised. Ask in the same exchange
+  whether to exercise it (from an older build) or rest it on the fixture test.
+  #82's pass came back with an empty iPhone and an unknown Android phone.
+- [ ] **When a scenario names a device condition, ask for that value per
+  phone.** A device condition is an OS version, a device model or a text size. A
+  pass that does not give the value does not clear that scenario. Record the
+  scenario as still open and name the missing value. #81's D-3 needs Android 15+
+  (edge-to-edge enforced). Its R-1 needs an iPad, or the largest iPhone at a
+  small text size. The result recorded neither, so the Android pass is still
+  unproven for Android 15+.
+- [ ] **A step whose answer decides whether a follow-up is filed, if not
+  reported, is asked again in the same exchange.** If the owner does not run it,
+  propose the follow-up as an issue. The edge tap went unreported in #42's pass
+  and again in #79's (`079-issue-79.md` §2).
 
 **Any owner decision that withdraws or grants a deferral, or changes a
 criterion, while a PR is open updates the records that quote it in the same
@@ -297,6 +323,39 @@ build or entry writes:
   steps it was asked about; `[info]` steps not reported individually are listed
   as not reported, and do not hold a criterion open. Name the build that was
   checked (commit, and whether it was this PR alone or an integration build).
+- **A combined script carries each issue's pre-registered gate as written.**
+  Keep its threshold and its verdict wording, and ask for that verdict as a
+  question of its own. #80's plan asked the owner to explain each of five
+  diagrams from the picture alone, and to answer `CLEAR — proceed.` or
+  `NOT CLEAR.` with the defect named per step. The six-part batch script reduced
+  this to "the Single crochet diagrams", the answer was "All six passed on both
+  phones", and three gate steps and the verdict form went unrecorded.
+- **An acceptance criterion about assistive technology, a platform or a system
+  setting needs a device step.** "Hidden from assistive technology on both
+  platforms" needs a VoiceOver and a TalkBack step. If there is none, the plan
+  lists it as a run-or-defer question for the owner. #80's script had no
+  screen-reader step. AC4's device half then sat under the Android deferral, and
+  nothing covered it once that deferral was withdrawn.
+- **A combined-build pass is evidence for that combination at that commit**
+  (#82 retro; batch 2, #103). It covers a constituent PR only while that PR's
+  head is unchanged since the check. If a PR changes afterwards, name the steps
+  the change touches and re-run them. It also covers the merge only if the PRs
+  merge together or the merged tree contains the whole combination.
+- **Before publishing it, read each constituent PR's verify review for findings
+  that name another PR in the build.** Each one becomes a script step or a filed
+  issue before the merge. #90's review named #84's `holdFocusedField()`, did
+  neither, and the gap shipped as #105.
+- **A schema version only moves forward on a phone.** Once a build carrying
+  migration N has reached a phone, any build without it shows the
+  `unsupported-schema-version` failure screen there until the app is deleted,
+  with its data. So #90's build forced every later device check onto builds that
+  contained it. Before `eas update`, compare `LATEST_SCHEMA_VERSION` in the tree
+  you are publishing (`grep 'LATEST_SCHEMA_VERSION =' src/data/sqlite/migrations.ts`)
+  with `origin/main`'s and with the last build published to that channel. Never
+  publish a lower one.
+- **The upgrade step needs a phone with older data.** See the plan skill's §4.2:
+  which phone holds data from the previous version is settled before the build is
+  installed, not discovered in the result.
 
 ### Clearing an entry
 

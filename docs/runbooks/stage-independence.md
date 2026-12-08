@@ -89,6 +89,40 @@ its independence statement. The `retro` stage runs it over the closed cycle and
 treats any failure as a finding to route into a skill or doc — never into
 memory.
 
+**The merge gate.** Whoever merges a PR — and every PR an integration PR carries
+— runs the script over each issue/PR pair first, in one command, and pastes its
+output into the merge PR body:
+
+```sh
+node scripts/check-stage-provenance.js 73:88 79:83 80:87 81:84 82:90
+```
+
+A non-zero exit means do not merge. A carried PR that never went through the
+per-issue workflow (#85, the EAS config the owner asked for directly) is listed
+by name in the merge body with the owner's request linked, not covered by "every
+PR has its own records". #103's body said that of six PRs; #87's verify had been
+held and was noticed missing only by chance, and #85 had no records at all. The
+build's "expected missing verify block" is true when the build writes it and
+stops being an excuse once anyone is about to merge.
+
+The merge body also lists every constituent verify finding that names another
+PR in the merge, each with its issue or the script step that covered it (#82
+retro). #90's review named #84's `holdFocusedField()` for "whichever merges
+second"; #103 merged both, listed the gap only as a "known follow-up", and it
+became #105.
+
+The merge body also links, for every carried PR whose
+`closingIssuesReferences` names an issue reporting a symptom seen on a device,
+the owner's device result showing it gone on a build containing that PR. With no
+result, change the keyword to `Refs #<n>` before merging
+(`smoke-verification.md` §2.1; #79 retro — #48 closed #42 unobserved).
+
+**An owner gate does not hold verify.** Verify reviews the code as soon as the
+build stops; it cannot discharge the owner's gate and does not wait for it.
+#80's plan said so (§7.5 step 2), but verify was held nine days for the owner's
+art verdict and ran on the day of the batch merge, so its fourteen surviving
+mutations went to a follow-up (#104) instead of into the PR.
+
 **An artifact that predates this rule is context, not a defect.** The provenance
 block was introduced by PR #47; a plan comment, PR body, or review posted before
 that merged carries no block and never could have. The script cannot tell that

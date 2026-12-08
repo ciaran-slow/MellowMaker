@@ -136,6 +136,13 @@ the unmeasured half. If any is missing, the criterion is **unmet** and the verdi
 is not ready to merge. Write the phrase the same way every time so the state stays
 searchable rather than being re-improvised per review.
 
+**Check what the PR closes.** Run `gh pr view <pr> --json closingIssuesReferences`.
+If it closes an issue that reports a symptom seen on a device, and the criterion
+that the symptom is gone has no owner device result on the issue, that is a
+finding: the verdict is not ready to merge until the keyword is `Refs #<n>` or the
+result is posted (`smoke-verification.md` §2.1; #48 closed #42 unobserved, and the
+first device check failed).
+
 When a review derives a **platform-specific failure scenario it cannot run**
 (the #43 Android `removeClippedSubviews`/WebView case is the template: read off
 a framework default, plausible, never observed), do not prescribe a prop change
@@ -183,6 +190,21 @@ samples the plan wrote? Does the lossless/property oracle read anything the pars
 reports about itself? Do the generators draw inputs without each cue the rules
 key on? A "no" to any of these is a finding even when every test is green — #93's
 were all green over the shape the owner's first real paste had.
+
+For visual or subjective output, check the plan's §6.3 items. Has the owner seen
+the mechanism run on the current device surface? Is there one owner-judged
+instance before anything scales? A recommendation to scale that rests on numbers
+alone is a finding. For every "checked by" claim in a doc the PR adds, mutate the
+**consumer** of the pinned value as well as the value itself (#80: the constants
+were pinned and the renderer was not).
+
+For a mechanism driven by an event, find the plan §4.3 action → event table, or
+the PR body's table for a fix. A missing table is a finding. Then derive one
+action the table leaves out, or one "no event" row where the maker's outcome is
+wrong. #81's D-1, D-2 and R-1 were all actions with no event behind them.
+
+For a call that sites must opt into (build §6), check for the walk guard that
+finds sites by behaviour. Per-site tests alone are a finding (#105).
 
 Use a narrowly targeted temporary mutation or scratch test when it materially
 reduces uncertainty about high-risk coverage. Restore it immediately and
@@ -314,6 +336,14 @@ to log the ledger from the review worktree. The issue-closing retro carries the
 row to `main` (or confirms it was fixed in-cycle). A blocker is fixed in the PR
 and is not a coverage-gap follow-up.
 
+**A finding that needs another open PR has no owner unless you name one.** "For
+whichever of #84 / #90 merges second" (#90's review, finding 3) was owned by
+nobody, because both merged together in an integration branch. It shipped and
+became #105. Put such a finding under "For the follow-up issue" with a proposed
+title, and say in the review's **Next** section that it must be filed, or become
+a step in the combined build's device script, before either PR merges
+(`docs/runbooks/smoke-verification.md` §3, "Tag every device-script step").
+
 Include:
 
 - acceptance-criterion evidence;
@@ -360,6 +390,11 @@ Once the verdict is posted — and, if it was **ready to merge**, once the PR is
 merged — stop and tell the user to run the `retro` skill in a fresh context on
 this issue. Do not run the retro in the verify context; it must review the
 whole cycle from the outside.
+
+Tell the user that the merge itself — this PR alone, or an integration PR that
+carries it — runs the merge gate in `docs/runbooks/stage-independence.md` §3
+first: `node scripts/check-stage-provenance.js <issue>:<pr> …` over every
+carried pair, with its output in the merge PR body.
 
 Name the inputs the retro should pull for this issue: the issue number, its
 plan comment, the PR and its diff, this verify review, and any build/verify

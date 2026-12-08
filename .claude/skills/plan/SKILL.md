@@ -241,6 +241,13 @@ Two rules keep this honest:
   impossible rather than merely arithmetically unlikely, at any text size on any
   device — and it would have been the right change even if the 897 had been 850.
   State that property explicitly when a fix has it.
+- **The number diagnoses; only the device says the defect is fixed** (#79
+  retro). Make the owner's check that the reported symptom is gone an `[AC]`
+  step that gates merge, as #79's issue did. If the owner defers it, the PR
+  says `Refs #<n>` and the issue stays open (`smoke-verification.md` §2.1). #42's
+  plan pinned its fix in Jest, deferred the look to the owner, and named the
+  real cause as its fallback risk R2. It closed on merge, and the first device
+  check failed.
 
 The secondary hypothesis is still owed an answer. #43's §1 said why the WebView
 gesture capture is **real but no longer a bug** after the restructure, and why
@@ -298,6 +305,41 @@ including values that must stay **accepted**, so the plan shows the predicate is
 not a reject-all. If a probe cannot be run at all, say so and mark the claim
 unverified — the same honesty §4.1 demands of an un-reproduced diagnosis.
 
+#82 (migration 4) kept every rule above and adds four:
+
+- **Re-run a framing's probe; never inherit its rows.** #82's plan re-ran the
+  framing comment's probe and three rows diverged: an `ADD COLUMN` refusal that
+  held only with foreign keys on, a rebuild that dropped the only index on
+  `pattern_step.pattern_id`, and a `RESTRICT` delete that depends on cascade order.
+- **Indexes and delete order are probe rows** (architecture §7 rule 11): the
+  `index_list` of each rebuilt table before and after, `EXPLAIN QUERY PLAN` for
+  each child-key lookup, and, when a key is `RESTRICT`/`NO ACTION`, the parent
+  delete re-run after a rebuild of the restricting table.
+  `tests/migrationConventions.test.ts` fails on a lost child-key index and on a
+  `DROP TABLE` without `foreignKeys: 'off'`; it cannot see cascade order.
+- **Name the phone that holds data from the previous version, before any build
+  carrying the migration is installed.** No migration (2, 3 or 4) has yet been
+  seen upgrading real data on a device (`044`, `067`, `082` under
+  `docs/runbooks/deferred-smokes/`); #82's iPhone data stayed in Expo Go when
+  Expo Go stopped opening the project, and nobody asked whether the Android phone
+  held older data. So the device script's first `[AC]` step names the phone, the
+  build and schema version it runs now, and what the owner writes down before
+  updating (pattern count; one pattern's completed steps, current step and
+  counter). If no phone holds such data, make it a numbered owner call on the
+  issue before the build (populate a phone on an older build first, or rest the
+  criterion on the populated-fixture test), not a gap found in the result.
+- **State the one-way cost.** Once a phone runs the new schema, every build
+  without this migration shows "We couldn't open your saved making data" there
+  (`unsupported-schema-version`, architecture §7 rule 3) until the app is deleted,
+  with its data. Say in §7 that device checks of other open PRs on that phone go
+  first or run on a combined build that includes this migration
+  (`docs/runbooks/smoke-verification.md` §3, "Tag every device-script step").
+
+Run probes in a worktree, never the primary checkout, named
+`tests/zz<n>PlanProbe*.test.ts`. #82's first plan run was killed mid-probe and
+left its scratch tests in the primary checkout. A resumed plan checks
+`git status` in the checkout the stopped run used before it writes "tree clean".
+
 ### 4.3 A mechanism that depends on one event seeing another's result
 
 #63 restored the pattern viewer's open-at-current-step with a `scrollToIndex`
@@ -337,6 +379,19 @@ Four rules make that cheap next time:
   untouched, because it rests on `VirtualizedList`'s own branch and on no ordering
   at all. That separation is what made a wrong ordering a degradation instead of a
   defect, and it is worth stating deliberately rather than discovering afterwards.
+- **List every maker action that moves what the mechanism follows, and the event
+  each one produces. An action that produces no event is a scenario.** Write it
+  as a table: action → event → if none fires, what the maker sees. Include
+  actions this plan newly makes reachable. #81's plan cited the right emitter and
+  even wrote that a field at its 48pt floor "produces no layout change at all, so
+  … no event fires — consistent either way". It never paired that with its own
+  finding that iOS pins a multiline caret flush to the keyboard, so the first wrap
+  went under the keyboard (verify D-1). It said the reveal runs only on a keyboard
+  frame change, but did not list *Add step*. Its own `keyboardShouldPersistTaps:
+  'handled'` made that tap reachable with the keyboard up (D-2). The fix then
+  followed *Add step* from `onContentSizeChange`. That event never fires while a
+  `flexGrow: 1` content container is shorter than the viewport (re-verify R-1). A
+  "no event" row that leaves the field hidden is a defect, not a footnote.
 
 ## 5. Write a buildable one-PR plan
 
@@ -359,6 +414,24 @@ Plans must name exact paths and observable behavior without dictating
 incidental implementation details. Keep the issue to one reviewable PR; if
 the acceptance criteria cannot fit, propose an explicit issue split instead
 of silently dropping scope.
+
+**A proposed split hands the follow-up issue what the first PR leaves it.** In
+the follow-up's body, list (a) every state the first PR makes reachable that the
+follow-up must handle, and (b) each decision carried forward, with the premise
+it rests on. #82's editor allowed an empty section anywhere, including first.
+#86's plan then said "the first step is row 0", which is false when the first
+section is empty, and verify blocked on it. "No heading for one section" was
+decided when a lone section was always "Steps". After #93's paste created lone
+named sections, #86 had to ask the owner again. The follow-up plan re-checks each
+premise before it relies on the decision.
+
+**Read a mechanism an open sibling branch adds from that branch's head, not
+from its description.** #82's plan said every new field would get #81's keyboard
+behaviour "with nothing per-field". But #81's branch made Add step's submit call
+`holdFocusedField()` before inserting a row above the focused field. Add section
+does the same thing and shipped without the call (#105). For each overlapping
+open branch, run `git diff origin/main...origin/<branch> -- <files this plan
+edits>` and list every call it adds that the plan's new code copies.
 
 ### 5.1 Any new screen on a persisted-data route: the mounted-tab checklist
 
@@ -591,6 +664,17 @@ occupy ("every string literal in the file"), or enumerate the carriers
 explicitly, and name a falsifier fixture **per carrier** rather than one for the
 attribute form.
 
+**A contract pinned at its definition is not pinned at its consumer.** #80's
+plan compared the language document's constants table with the exported
+constants, and walked the art data against them, but named no case that the
+*renderer* uses them: a hard-coded `viewBox`, the hook painted at the fabric
+width, fabric and hook colours swapped, or a container with no `aspectRatio`
+all left every suite green (verify's C1–C5, P1), while the document said
+"Checked by Jest". When a plan pins a constant or a documented rule, name the
+case at the **code that consumes it** — the one that goes red if the consumer
+writes a literal or another role's value instead — or write the claim as
+"checked as data, not as rendered".
+
 ### 6.1 Pre-registering a spike's go/no-go thresholds
 
 A spike exists to produce numbers, and pre-registering its thresholds before any
@@ -678,6 +762,34 @@ plan must carry all four of these:
 - [ ] **What the maker can correct in the review is not a blocker.** Say which
   misreadings the review screen shows and the maker can fix, so verify can route
   them to a follow-up instead of a fix loop (verify skill §6).
+
+### 6.3 Visual or subjective output: the owner sees one before anything scales
+
+#46 ran a whole plan → build → verify → retro cycle on a stitch animation. Its
+four thresholds were frame rate, bundle size, authoring time and no regression;
+none was "the owner has seen one on the phone and likes it". The retro posted a
+provisional GO for authoring eleven more stitches. The owner then opened the app:
+the stroke never animated (Reanimated's animated props did not reach the native
+SVG path, and both libraries were mocked in Jest), and the art was below the bar.
+#80 replaced it with a prototype gate because the issue body asked for one. For
+any issue whose output is judged by looking at it — art, diagrams, motion,
+illustration, a new visual style:
+
+- [ ] **Threshold zero: the mechanism visibly runs on the owner's current device
+  surface** (`docs/runbooks/smoke-verification.md` §1). It comes before any
+  other threshold is measured. A mechanism that only Jest has seen run is
+  unproven, however green the suite.
+- [ ] **One instance first, judged by the owner on the device, then scale.**
+  The plan authors one (one stitch, one screen) and stops. The owner's
+  judgement is an acceptance criterion with its own steps, threshold and
+  verdict wording (§6.1's owner-run measurement), and a test keeps the build
+  from making a second one before the verdict (#80's
+  `Object.keys(STITCH_DIAGRAMS)` pin).
+- [ ] **No recommendation to scale — provisional or not — rests on numbers
+  alone.** Size and speed can rule a design out. Only the owner's verdict can
+  rule it in.
+- [ ] **Each step of the owner gate is its own `[AC]` step**, so that a batch
+  "all good" does not stand in for it (`smoke-verification.md` §3).
 
 ## 7. Post and confirm
 
