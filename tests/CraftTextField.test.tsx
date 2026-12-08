@@ -113,6 +113,9 @@ describe('CraftTextField layout contract (issue #42)', () => {
     ).toBeUndefined();
     expect(input.props.className).not.toMatch(/\bleading-/);
     expect(input.props.className).toMatch(/\btext-ink\b/);
+    // The input must fill the row beside the icon and the clear control; no
+    // other assertion sees `flex-1` go (PR #83 verify probe V2, 9/9 green).
+    expect(input.props.className).toMatch(/\bflex-1\b/);
   });
 
   it('carries no line height on the single-line input (issue #79)', async () => {
@@ -179,6 +182,7 @@ describe('CraftTextField layout contract (issue #42)', () => {
     ).toBeUndefined();
     expect(surface?.props.className).toMatch(/\bitems-start\b/);
     expect(surface).toHaveStyle({ minHeight: 48 });
+    expect(input.props.className).toMatch(/\bflex-1\b/);
 
     // Issue #79's negative branch, and the half that would otherwise ship
     // silently: nothing else in the repository asserts a multiline field's

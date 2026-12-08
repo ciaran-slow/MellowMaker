@@ -111,6 +111,12 @@ retro). #90's review named #84's `holdFocusedField()` for "whichever merges
 second"; #103 merged both, listed the gap only as a "known follow-up", and it
 became #105.
 
+The merge body also links, for every carried PR whose
+`closingIssuesReferences` names an issue reporting a symptom seen on a device,
+the owner's device result showing it gone on a build containing that PR. With no
+result, change the keyword to `Refs #<n>` before merging
+(`smoke-verification.md` §2.1; #79 retro — #48 closed #42 unobserved).
+
 **An owner gate does not hold verify.** Verify reviews the code as soon as the
 build stops; it cannot discharge the owner's gate and does not wait for it.
 #80's plan said so (§7.5 step 2), but verify was held nine days for the owner's

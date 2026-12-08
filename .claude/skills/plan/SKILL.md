@@ -241,6 +241,13 @@ Two rules keep this honest:
   impossible rather than merely arithmetically unlikely, at any text size on any
   device — and it would have been the right change even if the 897 had been 850.
   State that property explicitly when a fix has it.
+- **The number diagnoses; only the device says the defect is fixed** (#79
+  retro). Make the owner's check that the reported symptom is gone an `[AC]`
+  step that gates merge, as #79's issue did. If the owner defers it, the PR
+  says `Refs #<n>` and the issue stays open (`smoke-verification.md` §2.1). #42's
+  plan pinned its fix in Jest, deferred the look to the owner, and named the
+  real cause as its fallback risk R2. It closed on merge, and the first device
+  check failed.
 
 The secondary hypothesis is still owed an answer. #43's §1 said why the WebView
 gesture capture is **real but no longer a bug** after the restructure, and why
