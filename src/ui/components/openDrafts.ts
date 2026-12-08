@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 /**
  * What an open field holds that only its own confirm would otherwise write:
@@ -110,6 +117,33 @@ export function useOpenDraftRegistry(): OpenDraftRegistry {
   });
 
   return registry;
+}
+
+/**
+ * For a main Save: returns `begin()`, which is `true` for the first activation
+ * and `false` for any further activation delivered before the form has
+ * re-rendered — a fast double tap reaches the same rendered handler twice, and
+ * the second would check, write and close everything again (PR #122 verify,
+ * V-D). It re-arms after the next commit, so a Save tapped after the first has
+ * settled runs normally. A caller must therefore cause a render on every path
+ * after `begin()` returns `true`; each main Save does, by bumping its blocked
+ * line's attempt counter.
+ */
+export function useSaveOnce(): () => boolean {
+  const busy = useRef(false);
+
+  useEffect(() => {
+    busy.current = false;
+  });
+
+  return useCallback(() => {
+    if (busy.current) {
+      return false;
+    }
+    busy.current = true;
+
+    return true;
+  }, []);
 }
 
 /** The key a form's reading order uses for one field. */

@@ -36,6 +36,7 @@ import {
   refusedLabels,
   useOpenDraft,
   useOpenDraftRegistry,
+  useSaveOnce,
 } from '@/ui/components/openDrafts';
 import { Screen } from '@/ui/components/Screen';
 import { useBackToParent } from '@/ui/navigation/useBackToParent';
@@ -193,11 +194,17 @@ function PasteReview({ draft, onSave, paste }: PasteReviewProps) {
   const [blocked, setBlocked] = useState<string | undefined>(undefined);
   // Bumped once per Save tap, so a repeated block is spoken again (#66).
   const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // `usePatternPaste`'s `committedRef` already stops a second write; this also
+  // stops a second check of the open fields before the first has re-rendered.
+  const beginSave = useSaveOnce();
 
   // Save pattern also commits every open rename and step edit, or stops on it
   // (#98). Nothing is applied to the draft here: `save` applies the checked
   // values to a copy and writes once.
   function save() {
+    if (!beginSave()) {
+      return;
+    }
     setBlockedAttempt((n) => n + 1);
     const checked = checkOpenDrafts(
       drafts,

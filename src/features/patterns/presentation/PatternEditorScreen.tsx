@@ -42,6 +42,7 @@ import {
   refusedLabels,
   useOpenDraft,
   useOpenDraftRegistry,
+  useSaveOnce,
   type CheckedDraft,
 } from '@/ui/components/openDrafts';
 import { Screen } from '@/ui/components/Screen';
@@ -228,6 +229,9 @@ function CreatePatternForm({
   const [blocked, setBlocked] = useState<string | undefined>(undefined);
   // Bumped once per Create tap, so a repeated block is spoken again (#66).
   const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // A second activation before the first has re-rendered creates nothing
+  // (PR #122 verify V-D; narrows #72 to taps a render apart).
+  const beginSave = useSaveOnce();
 
   const titleResult = validatePatternTitle(title);
 
@@ -259,7 +263,11 @@ function CreatePatternForm({
       return;
     }
 
-    // Every open step edit, then the "New step instruction" field (#98).
+    if (!beginSave()) {
+      return;
+    }
+    // Every open step edit, then the "New step instruction" field (#98). The
+    // bump also re-renders on every path, which re-arms `beginSave`.
     setBlockedAttempt((n) => n + 1);
     const checked = checkOpenDrafts(drafts, [
       ...steps.map((step) => openDraftKey('step', step.key)),
@@ -436,6 +444,9 @@ function EditPatternForm({
   const [blocked, setBlocked] = useState<string | undefined>(undefined);
   // Bumped once per Save details tap, so a repeated block is spoken again (#66).
   const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // A second activation before the first has re-rendered writes, adds and
+  // closes nothing again (PR #122 verify V-D).
+  const beginSave = useSaveOnce();
 
   const titleResult = validatePatternTitle(title);
 
@@ -444,7 +455,11 @@ function EditPatternForm({
       return;
     }
 
-    // Save details also commits every open field, or stops on it (#98).
+    if (!beginSave()) {
+      return;
+    }
+    // Save details also commits every open field, or stops on it (#98). The
+    // bump also re-renders on every path, which re-arms `beginSave`.
     setBlockedAttempt((n) => n + 1);
     const checked = checkOpenDrafts(drafts, editorReadingOrder(sections, steps));
     const refused = refusedLabels(checked);
