@@ -21,13 +21,15 @@ import path from 'node:path';
  *
  * Owner decision 2026-11-29: Android system back lands where the on-screen
  * control does. Both are owned by one primitive, `useBackToParent`, so the
- * second block below fails any back-control screen that does not use it (its
- * system back would fall through to the navigator, i.e. Stitches) and any other
+ * "system back follows the on-screen control" block below fails any
+ * back-control screen that does not use it (its system back would fall
+ * through to the navigator, i.e. Stitches) and any other
  * `hardwareBackPress` listener in `src/` (a second system-back convention).
  *
  * Issue #95: a post-commit landing on a library root uses `router.navigate`,
  * never `router.replace`, which would collapse the tab history so the next
- * system back exits; the third block fails any such `replace` in `src/`.
+ * system back exits; the "post-commit landings" block fails any such `replace`
+ * in `src/`.
  */
 
 const repoRoot = path.resolve(__dirname, '..');

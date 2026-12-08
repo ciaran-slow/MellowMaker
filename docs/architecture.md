@@ -1564,23 +1564,38 @@ and no listener, so the navigator still answers: Patterns or Guides → Stitches
 (`'firstRoute'`), Stitches → the app exits. `backBehavior="history"` was
 re-measured for this decision and stays rejected: after the on-screen control's
 `navigate` to the library, `GO_BACK` re-enters the pattern just left, and after
-a delete's `replace` it re-enters the deleted pattern's editor.
+a delete it re-enters the deleted pattern's editor.
 
-A **post-commit** landing — create, import, save-as-pattern, delete — keeps
-`router.replace(...)`; it is the one place the departed route is meant to be
-unreachable, and every back control (and system back) still lands right after
-it. `tests/backControlConvention.test.ts` walks `src/` and fails on four
+A **post-commit** landing on a **child screen** — create, paste, import (and its
+duplicate *Open guide*), save-as-pattern — keeps `router.replace(...)`. A
+**delete** lands on its **library root** with `router.navigate(...)` (#95):
+expo-router's `REPLACE` cuts the tab history using route indexes as history
+indexes, so a replace onto a root at route index 1 or 2 collapses the
+`'firstRoute'` history and the next system back exits the app. Under
+`'firstRoute'` neither action leaves the departed screen in history: every
+index change rebuilds it as `[Stitches, focused]`, so after a delete system
+back goes Patterns or Guides → Stitches → exit, and no back path reaches the
+deleted record's viewer or editor, which stay mounted, hidden, on the deleted
+id. The "post-commit landings" block of `tests/backControlConvention.test.ts`
+fails any `replace(` onto a library root in `src/` (quoted, template literal or
+an object href's `pathname:`, with or without `/(tabs)` and a trailing `/`;
+comments are skipped); a computed href, a `<Redirect>` or a `Link replace` gets
+past it. `tests/backControlConvention.test.ts` walks `src/` and fails on four
 carriers: `canGoBack`, `router.back(`, `.goBack(` and a destructured `back`
 (`const { back } = useRouter()`). It does not catch every spelling — an alias,
 optional chaining, a raw `GO_BACK` dispatch or a `'..'` href get past it — so a
-new back control also needs its own behavioural test. Its second block fails a
+new back control also needs its own behavioural test. Its "system back follows
+the on-screen control" block fails a
 back-control screen (hand-listed, or any `.tsx` holding a `"Back to …"` label)
 that does not call `useBackToParent`, and any `hardwareBackPress` listener
-outside the primitive and `CraftConfirmDialog`. **Open, pre-existing:** a
-post-commit `replace` to a library leaves a one-entry tab history, so system back
-right after a delete lands on Patterns or Guides exits the app instead of
-stepping to Stitches; measured in `tests/systemBackNavigation.test.tsx`,
-recorded in `docs/runbooks/deferred-smokes/073-issue-73.md`, and tracked as #95. Introducing nested
+outside the primitive and `CraftConfirmDialog`. **Resolved by #95** (owner
+decision: after a delete, system back is the same as any other visit): right
+after a delete lands on Patterns or Guides, system back steps to Stitches and
+the next press exits; pinned by the two "right after a delete lands on …"
+cases in `tests/systemBackNavigation.test.tsx` (entered through the viewer, so
+both hidden routes hold the deleted id) and the "post-commit landings" guard;
+the Android device
+check is in `docs/runbooks/deferred-smokes/095-issue-95.md`. Introducing nested
 per-tab stacks is the change that would retire both the guard and the
 primitive's listener.
 
