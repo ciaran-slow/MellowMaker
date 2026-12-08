@@ -288,7 +288,9 @@ describe('GuideEditorScreen', () => {
     );
 
     expect(deleteSpy).toHaveBeenCalledWith(guide.guide.id);
-    expect(mockReplace).toHaveBeenCalledWith('/guides');
+    // A delete lands on its library with navigate, not replace (#95).
+    expect(mockNavigate).toHaveBeenCalledWith('/guides');
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('keeps the guide when a deletion is cancelled', async () => {

@@ -78,7 +78,9 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
   function confirmDelete() {
     editor.deletePattern();
     setConfirmingDelete(false);
-    router.replace('/patterns');
+    // A delete lands on a library root with `navigate`: `REPLACE` there
+    // collapses the tab history, so the next system back would exit (architecture §10, #95).
+    router.navigate('/patterns');
   }
 
   const { state } = editor;

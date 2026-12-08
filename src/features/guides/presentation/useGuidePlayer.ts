@@ -36,8 +36,8 @@ export interface GuidePlayer {
   /**
    * Release the player on blur (NFR-10): mark inactive so the WebView unmounts,
    * null the seek target, and suppress any in-flight callback. Idempotent. This
-   * fires on losing focus even when the view is not unmounted (e.g. the flat
-   * bottom-tab `replace('/guides')` fallback keeps the working view mounted).
+   * fires on losing focus even when the view is not unmounted (hidden tab
+   * screens stay mounted, so leaving for the guide library keeps it mounted).
    */
   release(): void;
   /** Re-activate on focus: reset to `loading` and remount the player for a fresh load. */

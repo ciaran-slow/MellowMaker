@@ -219,7 +219,9 @@ describe('PatternEditorScreen', () => {
     expect(
       repositories.patterns.getPatternWithSteps(created.pattern.id),
     ).toBeUndefined();
-    expect(mockReplace).toHaveBeenCalledWith('/patterns');
+    // A delete lands on its library with navigate, not replace (#95).
+    expect(mockNavigate).toHaveBeenCalledWith('/patterns');
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('changes nothing when a deletion is cancelled', async () => {
