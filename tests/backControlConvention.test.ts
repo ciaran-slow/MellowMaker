@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import ts from 'typescript';
 
+import { parseSource, syntaxErrors } from './support/parseSource';
+
 /**
  * Issue #73: back-control convention guard (architecture §10).
  *
@@ -218,6 +220,7 @@ function unwrap(node: ts.Expression): ts.Expression {
     ts.isParenthesizedExpression(current) ||
     ts.isNonNullExpression(current) ||
     ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
     ts.isSatisfiesExpression(current)
   ) {
     current = current.expression;
@@ -252,8 +255,11 @@ function targetsLibraryRoot(argument: ts.Expression | undefined): boolean {
       return false;
     }
     const { name } = property;
-    const key =
-      ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
+    const key = ts.isComputedPropertyName(name)
+      ? literalText(name.expression)
+      : ts.isIdentifier(name) || ts.isStringLiteral(name)
+        ? name.text
+        : undefined;
     const value = literalText(property.initializer);
 
     return key === 'pathname' && value !== undefined && isLibraryRootPath(value);
@@ -263,11 +269,13 @@ function targetsLibraryRoot(argument: ts.Expression | undefined): boolean {
 function isUseRouterCall(node: ts.Expression): boolean {
   const inner = unwrap(node);
 
-  return (
-    ts.isCallExpression(inner) &&
-    ts.isIdentifier(inner.expression) &&
-    inner.expression.text === 'useRouter'
-  );
+  if (!ts.isCallExpression(inner)) {
+    return false;
+  }
+  // `(useRouter)()` too: the callee is unwrapped like any other expression.
+  const callee = unwrap(inner.expression);
+
+  return ts.isIdentifier(callee) && callee.text === 'useRouter';
 }
 
 /** `.replace`, `?.replace` or `['replace']`: the receiver, else undefined. */
@@ -286,15 +294,15 @@ function replaceReceiver(node: ts.Expression): ts.Expression | undefined {
   return undefined;
 }
 
-/** Every `.replace(…)` onto a library root, as `line: text`. */
+/**
+ * Every `.replace(…)` onto a library root, as `line: text`, preceded by every
+ * syntax error in the file (`parse error line: message`): a file the parser
+ * could not read is reported, never walked as if it were clean. The script
+ * kind follows the extension (`parseSource`), so pass the real file name.
+ */
 function libraryRootReplaces(source: string, fileName = 'fixture.tsx'): string[] {
-  const file = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  const file = parseSource(fileName, source);
+  const parseErrors = syntaxErrors(file).map((error) => `parse error ${error}`);
   const routerNames = new Set(['router']);
   const replaceNames = new Set<string>();
 
@@ -354,7 +362,7 @@ function libraryRootReplaces(source: string, fileName = 'fixture.tsx'): string[]
   };
   visit(file);
 
-  return found;
+  return [...parseErrors, ...found];
 }
 
 describe('post-commit landings: no router.replace onto a library root (issue #95)', () => {
@@ -389,6 +397,8 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
     ['quoted pathname key', "router.replace({ 'pathname': '/patterns' });"],
     ['(tabs) group', "router.replace('/(tabs)/patterns');"],
     ['trailing slash', "router.replace('/guides/');"],
+    ['two trailing slashes', "router.replace('/guides//');"],
+    ['computed pathname key', "router.replace({ ['pathname']: '/guides' });"],
     ['query', "router.replace('/patterns?x=1');"],
     ['hash', "router.replace('/patterns#top');"],
     ['no leading slash', "router.replace('patterns');"],
@@ -403,6 +413,11 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
     ['satisfies argument', "router.replace('/guides' satisfies Href);"],
     ['useRouter() receiver', "useRouter().replace('/guides');"],
     ['alias of useRouter()', "const nav = useRouter();\nnav.replace('/guides');"],
+    ['parenthesised useRouter callee', "(useRouter)().replace('/guides');"],
+    [
+      'alias of a parenthesised useRouter callee',
+      "const nav = (useRouter)();\nnav.replace('/guides');",
+    ],
     [
       'destructured replace',
       "const { replace } = useRouter();\nreplace('/patterns');",
@@ -441,6 +456,45 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
     ['another key holding a root', "router.replace({ href: '/patterns' });"],
   ])('allows %s', (_name, source) => {
     expect(libraryRootReplaces(source)).toStrictEqual([]);
+  });
+
+  // Fix loop 2: a `.ts` file parsed as TSX hid every call after a generic
+  // arrow function or an angle-bracket assertion. Each sample puts the landing
+  // after one, in a `.ts` file, and must report the landing and nothing else.
+  it.each([
+    [
+      'after a generic arrow function with a block body',
+      "const keep = <Value>(value: Value): Value => {\n  return value;\n};\nrouter.replace('/guides');",
+    ],
+    [
+      'after an angle-bracket assertion',
+      "const count = <number>value;\nrouter.replace('/guides');",
+    ],
+    ['with an angle-bracket assertion argument', "router.replace(<Href>'/guides');"],
+  ])('reports a known-bad landing in a .ts file: %s', (_name, source) => {
+    const hits = libraryRootReplaces(source, 'src/example/useExample.ts');
+
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatch(/router\.replace\(/);
+  });
+
+  it('still parses JSX in a .tsx file, and reports the landing after it', () => {
+    expect(
+      libraryRootReplaces(
+        "const view = <View><Text>Hi</Text></View>;\nrouter.replace('/guides');",
+        'src/example/ExampleScreen.tsx',
+      ),
+    ).toStrictEqual(["2: router.replace('/guides')"]);
+  });
+
+  it('reports a file it cannot parse instead of walking it as clean', () => {
+    const hits = libraryRootReplaces(
+      "function broken( {\n  router.navigate('/patterns');\n",
+      'src/example/broken.ts',
+    );
+
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((hit) => hit.startsWith('parse error '))).toBe(true);
   });
 });
 
