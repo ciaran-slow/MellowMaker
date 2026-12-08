@@ -15,6 +15,7 @@ import {
 import { CraftInlineError } from '@/ui/accessibility/CraftInlineError';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
+import { useOpenDraft } from '@/ui/components/openDrafts';
 import tokens from '@/ui/theme/tokens.json';
 
 export interface SectionEditorStep {
@@ -47,6 +48,8 @@ type PatternSectionEditorProps = {
     fieldLabel: string;
     buttonLabel: string;
     testID: string;
+    /** The section the add field's text joins when the main Save commits it (#98). */
+    draftTarget: string;
     onAdd(instruction: string): void;
   }): ReactNode;
 };
@@ -103,6 +106,33 @@ export function PatternSectionEditor({
     onRename(result.value);
     setRenaming(false);
   }
+
+  // An open rename is committed, or stops, by Save details (issue #98).
+  useOpenDraft(
+    renaming
+      ? {
+          kind: 'section',
+          target: section.id,
+          label: label('nameField'),
+          check() {
+            setAttempt((n) => n + 1);
+            const result = validateSectionTitle(draft);
+            if (!result.ok) {
+              setError(result.message);
+
+              return undefined;
+            }
+
+            setError(undefined);
+
+            return result.value;
+          },
+          close() {
+            setRenaming(false);
+          },
+        }
+      : undefined,
+  );
 
   return (
     <View className="gap-3 rounded-large bg-background">
@@ -222,6 +252,7 @@ export function PatternSectionEditor({
             onMoveUp={() => {
               onMoveStepUp(step.id);
             }}
+            stepKey={step.id}
             total={totalSteps}
           />
         ))
@@ -231,6 +262,7 @@ export function PatternSectionEditor({
         fieldLabel: label('stepField'),
         buttonLabel: label('addStep'),
         testID: label('stepFieldTestID'),
+        draftTarget: section.id,
         onAdd: onAddStep,
       })}
     </View>
