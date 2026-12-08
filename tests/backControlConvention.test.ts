@@ -355,10 +355,6 @@ function libraryRootReplaces(source: string, fileName = 'fixture.tsx'): string[]
   return found;
 }
 
-function replacesOntoLibraryRoot(source: string): boolean {
-  return libraryRootReplaces(source).length > 0;
-}
-
 describe('post-commit landings: no router.replace onto a library root (issue #95)', () => {
   // Under `'firstRoute'`, expo-router's `REPLACE` cuts the tab history using
   // route indexes as history indexes, so a replace onto a library root (route
