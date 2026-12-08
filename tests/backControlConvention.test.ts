@@ -245,6 +245,19 @@ function literalText(node: ts.Expression): string | undefined {
     : undefined;
 }
 
+/**
+ * A property name as text, in every literal form: `name`, `'name'` and
+ * `['name']`. Both key sites (an object literal's `pathname`, a destructured
+ * `replace`) read names through this one function (fix loop 3).
+ */
+function propertyNameText(name: ts.PropertyName): string | undefined {
+  if (ts.isComputedPropertyName(name)) {
+    return literalText(name.expression);
+  }
+
+  return ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
+}
+
 function targetsLibraryRoot(argument: ts.Expression | undefined): boolean {
   if (argument === undefined) {
     return false;
@@ -262,12 +275,7 @@ function targetsLibraryRoot(argument: ts.Expression | undefined): boolean {
     if (!ts.isPropertyAssignment(property)) {
       return false;
     }
-    const { name } = property;
-    const key = ts.isComputedPropertyName(name)
-      ? literalText(name.expression)
-      : ts.isIdentifier(name) || ts.isStringLiteral(name)
-        ? name.text
-        : undefined;
+    const key = propertyNameText(property.name);
     const value = literalText(property.initializer);
 
     return key === 'pathname' && value !== undefined && isLibraryRootPath(value);
@@ -338,12 +346,13 @@ function libraryRootReplaces(source: string, fileName = 'fixture.tsx'): string[]
       }
       if (ts.isObjectBindingPattern(name) && isRouterLike(initializer)) {
         for (const element of name.elements) {
-          const property = element.propertyName ?? element.name;
-          if (
-            (ts.isIdentifier(property) || ts.isStringLiteral(property)) &&
-            property.text === 'replace' &&
-            ts.isIdentifier(element.name)
-          ) {
+          const key =
+            element.propertyName === undefined
+              ? ts.isIdentifier(element.name)
+                ? element.name.text
+                : undefined
+              : propertyNameText(element.propertyName);
+          if (key === 'replace' && ts.isIdentifier(element.name)) {
             replaceNames.add(element.name.text);
           }
         }
@@ -407,6 +416,16 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
     ['trailing slash', "router.replace('/guides/');"],
     ['two trailing slashes', "router.replace('/guides//');"],
     ['computed pathname key', "router.replace({ ['pathname']: '/guides' });"],
+    [
+      'destructured through a computed key',
+      "const { ['replace']: land } = useRouter();\nland('/guides');",
+    ],
+    [
+      'destructured through a quoted key',
+      "const { 'replace': land } = useRouter();\nland('/guides');",
+    ],
+    ['element access by template literal', 'router[`replace`](\'/patterns\');'],
+    ['computed template pathname key', "router.replace({ [`pathname`]: '/guides' });"],
     ['query', "router.replace('/patterns?x=1');"],
     ['hash', "router.replace('/patterns#top');"],
     ['no leading slash', "router.replace('patterns');"],
