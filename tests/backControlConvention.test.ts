@@ -229,6 +229,9 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
         "// the flat bottom-tab `replace('/guides')` fallback\n/* replace('/patterns') */",
       ),
     ).toBe(false);
+    expect(
+      replacesOntoLibraryRoot("router.navigate('/guides'); // not replace('/guides')"),
+    ).toBe(false);
   });
 
   it('a URL is not read as a comment that hides the call after it', () => {
