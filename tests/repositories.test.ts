@@ -1494,6 +1494,277 @@ describe('SQLite repositories', () => {
     });
   });
 
+  describe('savePatternEdits (issue #98)', () => {
+    /** Head [A, B] and Body [C]; returns every id the cases need. */
+    function headAndBody() {
+      const patterns = database.repositories.patterns;
+      const created = patterns.createPattern({ title: 'Hedgehog', notes: 'Grey', steps: ['A', 'B'] });
+      const head = created.sections[0]?.id ?? '';
+      patterns.renameSection(head, 'Head');
+      const body = patterns.addSection(created.pattern.id, 'Body');
+      const c = patterns.addStepToSection(body.id, 'C');
+
+      return {
+        id: created.pattern.id,
+        head,
+        body: body.id,
+        a: created.steps[0]?.id ?? '',
+        b: created.steps[1]?.id ?? '',
+        c: c.id,
+      };
+    }
+
+    function snapshot(id: string) {
+      const read = database.repositories.patterns.getPatternWithSteps(id);
+
+      return read === undefined
+        ? undefined
+        : {
+            pattern: read.pattern,
+            sections: read.sections,
+            steps: read.steps,
+          };
+    }
+
+    function tableCounts(): [number, number, number] {
+      const count = (table: string) =>
+        database.connection.first<{ readonly total: number }>(
+          `SELECT COUNT(*) AS total FROM ${table}`,
+        )?.total ?? -1;
+
+      return [count('pattern'), count('pattern_section'), count('pattern_step')];
+    }
+
+    const NONE = { sectionTitles: [], stepInstructions: [], addSteps: [], addSections: [] };
+
+    it('(i) writes section titles, step instructions, added steps and sections, then the details, in one instant', () => {
+      const ids = headAndBody();
+      const saved = database.repositories.patterns.savePatternEdits({
+        id: ids.id,
+        title: 'Hedgehog 2',
+        notes: 'Brown',
+        sectionTitles: [{ sectionId: ids.body, title: 'Belly' }],
+        stepInstructions: [
+          { stepId: ids.a, instruction: 'A2' },
+          { stepId: ids.c, instruction: 'C2' },
+        ],
+        addSteps: [
+          { sectionId: ids.head, instruction: 'A3' },
+          { sectionId: ids.head, instruction: 'A4' },
+        ],
+        addSections: ['Tail', 'Ears'],
+      });
+      const read = database.repositories.patterns.getPatternWithSteps(ids.id);
+      const titleOf = new Map(read?.sections.map((section) => [section.id, section.title]));
+
+      expect(saved).toStrictEqual(read?.pattern);
+      expect(saved.title).toBe('Hedgehog 2');
+      expect(saved.notes).toBe('Brown');
+      expect(read?.sections.map((section) => [section.position, section.title])).toStrictEqual([
+        [0, 'Head'],
+        [1, 'Belly'],
+        [2, 'Tail'],
+        [3, 'Ears'],
+      ]);
+      // Added steps follow the section's existing steps, in list order.
+      expect(
+        read?.steps.map((step) => [titleOf.get(step.sectionId), step.position, step.instruction]),
+      ).toStrictEqual([
+        ['Head', 0, 'A2'],
+        ['Head', 1, 'B'],
+        ['Head', 2, 'A3'],
+        ['Head', 3, 'A4'],
+        ['Belly', 0, 'C2'],
+      ]);
+      const touched = [
+        saved.updatedAt,
+        ...(read?.sections ?? [])
+          .filter((section) => section.title !== 'Head')
+          .map((section) => section.updatedAt),
+        ...(read?.steps ?? [])
+          .filter((step) => step.instruction !== 'B')
+          .map((step) => step.updatedAt),
+      ];
+      expect(new Set(touched).size).toBe(1);
+    });
+
+    it('(ii) atomicity: an empty instruction in the middle of the batch rolls back every part', () => {
+      const ids = headAndBody();
+      const before = snapshot(ids.id);
+      const counts = tableCounts();
+
+      const failure = captureFailure(() =>
+        database.repositories.patterns.savePatternEdits({
+          id: ids.id,
+          title: 'New',
+          sectionTitles: [{ sectionId: ids.head, title: 'Body' }],
+          stepInstructions: [
+            { stepId: ids.a, instruction: 'Chain 9' },
+            { stepId: ids.b, instruction: '' },
+          ],
+          addSteps: [{ sectionId: ids.body, instruction: 'D' }],
+          addSections: ['Tail'],
+        }),
+      );
+
+      expect(failure).toBeInstanceOf(DatabaseError);
+      expect((failure as DatabaseError).code).toBe('empty-step-instruction');
+      // A sequential write would have left the rename and 'Chain 9' committed.
+      expect(snapshot(ids.id)).toStrictEqual(before);
+      expect(tableCounts()).toStrictEqual(counts);
+    });
+
+    it('(ii) atomicity: a failure in the last statement (the details) rolls back the edits and adds before it', () => {
+      const ids = headAndBody();
+      const before = snapshot(ids.id);
+      const counts = tableCounts();
+      const failing = createRepositories({
+        connection: failingAt(database.connection, 'UPDATE pattern SET title', 1),
+        now: database.now,
+        newId: database.newId,
+      });
+
+      expect(() =>
+        failing.patterns.savePatternEdits({
+          id: ids.id,
+          title: 'New',
+          sectionTitles: [{ sectionId: ids.head, title: 'Body' }],
+          stepInstructions: [{ stepId: ids.a, instruction: 'Chain 9' }],
+          addSteps: [{ sectionId: ids.body, instruction: 'D' }],
+          addSections: ['Tail'],
+        }),
+      ).toThrow('simulated write failure');
+      expect(snapshot(ids.id)).toStrictEqual(before);
+      expect(tableCounts()).toStrictEqual(counts);
+    });
+
+    it('(iii) a step of another pattern throws and writes nothing', () => {
+      const ids = headAndBody();
+      const other = database.repositories.patterns.createPattern({ title: 'Other', steps: ['Z'] });
+      const before = snapshot(ids.id);
+      const otherBefore = snapshot(other.pattern.id);
+
+      expect(() =>
+        database.repositories.patterns.savePatternEdits({
+          ...NONE,
+          id: ids.id,
+          title: 'New',
+          sectionTitles: [{ sectionId: ids.head, title: 'Body' }],
+          stepInstructions: [{ stepId: other.steps[0]?.id ?? '', instruction: 'Z2' }],
+        }),
+      ).toThrow('savePatternEdits was given a step that is not part of this pattern.');
+      expect(snapshot(ids.id)).toStrictEqual(before);
+      expect(snapshot(other.pattern.id)).toStrictEqual(otherBefore);
+    });
+
+    it('(iii) a section of another pattern, for a rename or an added step, throws and writes nothing', () => {
+      const ids = headAndBody();
+      const other = database.repositories.patterns.createPattern({ title: 'Other', steps: ['Z'] });
+      const otherSection = other.sections[0]?.id ?? '';
+      const before = snapshot(ids.id);
+      const otherBefore = snapshot(other.pattern.id);
+
+      for (const edits of [
+        { sectionTitles: [{ sectionId: otherSection, title: 'Stolen' }] },
+        { addSteps: [{ sectionId: otherSection, instruction: 'Stolen' }] },
+      ]) {
+        expect(() =>
+          database.repositories.patterns.savePatternEdits({
+            ...NONE,
+            id: ids.id,
+            title: 'New',
+            stepInstructions: [{ stepId: ids.a, instruction: 'A2' }],
+            ...edits,
+          }),
+        ).toThrow('savePatternEdits was given a section that is not part of this pattern.');
+      }
+      expect(snapshot(ids.id)).toStrictEqual(before);
+      expect(snapshot(other.pattern.id)).toStrictEqual(otherBefore);
+    });
+
+    it('(iii) a stale (deleted) step or section id throws, where editStep and renameSection are no-ops', () => {
+      const ids = headAndBody();
+      database.repositories.patterns.deleteStep(ids.c);
+      const before = snapshot(ids.id);
+
+      expect(() =>
+        database.repositories.patterns.savePatternEdits({
+          ...NONE,
+          id: ids.id,
+          title: 'New',
+          stepInstructions: [{ stepId: ids.c, instruction: 'C2' }],
+        }),
+      ).toThrow('savePatternEdits was given a step that is not part of this pattern.');
+      expect(() =>
+        database.repositories.patterns.savePatternEdits({
+          ...NONE,
+          id: ids.id,
+          title: 'New',
+          sectionTitles: [{ sectionId: 'no-such-section', title: 'X' }],
+        }),
+      ).toThrow('savePatternEdits was given a section that is not part of this pattern.');
+      expect(snapshot(ids.id)).toStrictEqual(before);
+    });
+
+    it('throws for a pattern id that no row carries, writing nothing', () => {
+      const counts = tableCounts();
+
+      expect(() =>
+        database.repositories.patterns.savePatternEdits({
+          ...NONE,
+          id: 'no-such-pattern',
+          title: 'Ghost',
+          addSections: ['Ghost section'],
+        }),
+      ).toThrow('No pattern carries the id passed to savePatternEdits.');
+      expect(tableCounts()).toStrictEqual(counts);
+    });
+
+    it('(iv) with every list empty, writes exactly what updatePattern writes: title, notes and updated_at only', () => {
+      const viaEdits = headAndBody();
+      const viaUpdate = headAndBody();
+      const editsBefore = snapshot(viaEdits.id);
+      const updateBefore = snapshot(viaUpdate.id);
+
+      const saved = database.repositories.patterns.savePatternEdits({
+        ...NONE,
+        id: viaEdits.id,
+        title: 'Renamed',
+      });
+      const updated = database.repositories.patterns.updatePattern({
+        id: viaUpdate.id,
+        title: 'Renamed',
+      });
+
+      // No section or step row changed at all, updated_at included.
+      expect(snapshot(viaEdits.id)?.sections).toStrictEqual(editsBefore?.sections);
+      expect(snapshot(viaEdits.id)?.steps).toStrictEqual(editsBefore?.steps);
+      expect(snapshot(viaUpdate.id)?.steps).toStrictEqual(updateBefore?.steps);
+      // The same pattern-row change as updatePattern: notes cleared, touched.
+      expect(saved.title).toBe('Renamed');
+      expect(saved.notes).toBeUndefined();
+      expect(updated.notes).toBeUndefined();
+      expect(saved.updatedAt).toBeGreaterThan(editsBefore?.pattern.updatedAt ?? Infinity);
+      expect({ ...saved, id: '', createdAt: 0, updatedAt: 0 }).toStrictEqual({
+        ...updated,
+        id: '',
+        createdAt: 0,
+        updatedAt: 0,
+      });
+    });
+
+    it('leaves the existing single-write methods as they were: a stale id is still a no-op for editStep and renameSection', () => {
+      const ids = headAndBody();
+      database.repositories.patterns.deleteStep(ids.c);
+      const before = snapshot(ids.id);
+
+      database.repositories.patterns.editStep(ids.c, 'C2');
+      database.repositories.patterns.renameSection('no-such-section', 'X');
+
+      expect(snapshot(ids.id)).toStrictEqual(before);
+    });
+  });
+
   describe('progress', () => {
     it('records completion and the active position, and reopens them', () => {
       const created = database.repositories.patterns.createPattern({

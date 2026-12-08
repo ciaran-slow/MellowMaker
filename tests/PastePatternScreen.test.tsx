@@ -370,6 +370,20 @@ Let me know if you'd like a version with antennae! Happy crocheting! 🐝`,
       await fireEvent.press(screen.getByRole('button', { name: 'Save section 2 name' }));
 
       expect(screen.getByRole('alert')).toHaveTextContent('Give this section a name.');
+      // Issue #98: Save pattern no longer saves past the open, blank rename —
+      // before #98 it saved the old name and dropped the field silently.
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+
+      expect(create).toHaveBeenCalledTimes(0);
+      expect(
+        screen.getAllByRole('alert').map((node) => node.props.children),
+      ).toStrictEqual([
+        'Give this section a name.',
+        "Can't save yet. Fix or cancel: Section 2 name.",
+      ]);
+
+      // Cancelling the rename lets Save pattern write the name it had.
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel renaming section 2' }));
       await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
 
       expect(create).toHaveBeenCalledTimes(1);
@@ -473,6 +487,93 @@ Let me know if you'd like a version with antennae! Happy crocheting! 🐝`,
       const sections = create.mock.calls[0]?.[0].sections as { title: string; steps: string[] }[];
       expect(sections[0]?.steps).toHaveLength(8);
       expect(sections[1]?.steps[0]).toBe('Rnd 9: dec around (6). Fasten off and close the hole.');
+    });
+  });
+
+  describe('open fields at Save pattern (issue #98)', () => {
+    const STEP_1 = 'Ch 4, join with sl st to form a ring.';
+
+    async function editStep1(text: string) {
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit step 1' }));
+      await fireEvent.changeText(screen.getByLabelText('Edit step 1'), text);
+    }
+
+    it('a failed write keeps the draft unchanged and the open field open with its text; Try again writes the typed text', async () => {
+      create.mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+      const before = patternCount();
+      await renderScreen();
+      await pasteAndReview(F2);
+      await editStep1('Ch 5, join.');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(SAVE_FAILED);
+      expect(patternCount()).toBe(before);
+      // The row still shows the draft's old text, with the typed edit open below it.
+      expect(screen.getByLabelText(`Step 1 of 4: ${STEP_1}`)).toBeOnTheScreen();
+      expect(screen.getByLabelText('Edit step 1').props.value).toBe('Ch 5, join.');
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+      expect(create.mock.calls[0]?.[0].sections[0].steps[0]).toBe('Ch 5, join.');
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(create.mock.calls[1]?.[0].sections[0].steps[0]).toBe('Ch 5, join.');
+      expect(patternCount()).toBe(before + 1);
+    });
+
+    it('Cancel after a failed save undoes the edit: the draft was never changed', async () => {
+      create.mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+      await renderScreen();
+      await pasteAndReview(F2);
+      await editStep1('Ch 5, join.');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel editing step 1' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(create.mock.calls[1]?.[0].sections[0].steps[0]).toBe(STEP_1);
+    });
+
+    it('writes once, with the open edit, when Save is pressed twice before a re-render', async () => {
+      await renderScreen();
+      await pasteAndReview(F2);
+      await editStep1('Ch 5, join.');
+      const save = screen.getByRole('button', { name: 'Save pattern' });
+
+      await act(async () => {
+        save.props.onClick({ nativeEvent: {} });
+        save.props.onClick({ nativeEvent: {} });
+      });
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0]?.[0].sections[0].steps[0]).toBe('Ch 5, join.');
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('nothing is written before Save: an open edit then Discard writes nothing', async () => {
+      const before = patternCount();
+      await renderScreen();
+      await pasteAndReview(F2);
+      await editStep1('Ch 5, join.');
+      await fireEvent.press(screen.getByRole('button', { name: 'Discard' }));
+
+      expect(create).toHaveBeenCalledTimes(0);
+      expect(patternCount()).toBe(before);
+    });
+
+    it('a field rule refusing Save (blank title) leaves the open edit open and the draft unchanged', async () => {
+      await renderScreen();
+      await pasteAndReview(F2);
+      await editStep1('Ch 5, join.');
+      await fireEvent.changeText(screen.getByLabelText('Pattern title'), ' ');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+
+      expect(create).toHaveBeenCalledTimes(0);
+      expect(screen.getByLabelText('Edit step 1').props.value).toBe('Ch 5, join.');
+      expect(screen.getByLabelText(`Step 1 of 4: ${STEP_1}`)).toBeOnTheScreen();
     });
   });
 
