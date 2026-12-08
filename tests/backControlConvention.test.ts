@@ -399,6 +399,8 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
     ['type arguments', "router.replace<Href>('/patterns');"],
     ['non-null receiver', "router!.replace('/patterns');"],
     ['cast argument', "router.replace('/patterns' as Href);"],
+    ['parenthesised receiver', "(router).replace('/patterns');"],
+    ['satisfies argument', "router.replace('/guides' satisfies Href);"],
     ['useRouter() receiver', "useRouter().replace('/guides');"],
     ['alias of useRouter()', "const nav = useRouter();\nnav.replace('/guides');"],
     [
