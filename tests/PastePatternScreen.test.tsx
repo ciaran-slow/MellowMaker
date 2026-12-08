@@ -553,6 +553,30 @@ Let me know if you'd like a version with antennae! Happy crocheting! 🐝`,
       expect(mockReplace).toHaveBeenCalledTimes(1);
     });
 
+    it('Android: a blocked Save pattern advances the step row, the rename and the blocked line identities on a repeat', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await renderScreen();
+      await pasteAndReview(F1);
+      await fireEvent.press(screen.getByRole('button', { name: 'Rename section 1' }));
+      await fireEvent.changeText(screen.getByLabelText('Section 1 name'), '');
+      await editStep1(' ');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+      const first = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+      await fireEvent.press(screen.getByRole('button', { name: 'Save pattern' }));
+      const second = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+
+      expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+        'Give this section a name.',
+        'Write what this step does before adding it.',
+        "Can't save yet. Fix or cancel: Section 1 name, Edit step 1.",
+      ]);
+      expect(first).toHaveLength(3);
+      second.forEach((id, index) => {
+        expect(id).not.toBe(first[index]);
+      });
+      expect(create).toHaveBeenCalledTimes(0);
+    });
+
     it('nothing is written before Save: an open edit then Discard writes nothing', async () => {
       const before = patternCount();
       await renderScreen();

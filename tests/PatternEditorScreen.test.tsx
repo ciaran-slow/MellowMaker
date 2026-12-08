@@ -999,6 +999,49 @@ describe('PatternEditorScreen: the main Save and open fields (issue #98)', () =>
     expect(second[1]).not.toBe(first[1]);
   });
 
+  it('Android: a blocked Save details advances an open blank rename\'s alert identity too', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const created = repositories.patterns.createPattern({ title: 'Sky Scarf', steps: ['Chain 20'] });
+    await render(tree(repositories, created.pattern.id));
+    await screen.findByRole('header', { name: 'Edit pattern' });
+
+    await press('Rename section');
+    await fireEvent.changeText(screen.getByLabelText('Section name'), ' ');
+    await press('Save details');
+    const first = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+    await press('Save details');
+    const second = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+
+    expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+      "Can't save yet. Fix or cancel: Section name.",
+      'Give this section a name.',
+    ]);
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('Android: a blocked Create pattern advances the row and the blocked line identities on a repeat', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(tree(repositories));
+    await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Meadow Wrap');
+    await fireEvent.changeText(screen.getByLabelText('New step instruction'), 'Alpha');
+    await press('Add step');
+
+    await editStep(1, '');
+    await press('Create pattern');
+    const first = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+    await press('Create pattern');
+    const second = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+
+    expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+      STEP_BLANK,
+      "Can't save yet. Fix or cancel: Edit step 1.",
+    ]);
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   it('K1: on the New pattern form an open edit follows its step through a move, and the row\'s own Save writes that step', async () => {
     await render(tree(repositories));
     await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Meadow Wrap');

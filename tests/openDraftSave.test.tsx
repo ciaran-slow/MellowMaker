@@ -400,6 +400,25 @@ describe('New pattern: Create pattern commits open fields (issue #98)', () => {
     expect((await created('Meadow Wrap'))?.steps).toStrictEqual(['Beta edited', 'Alpha']);
   });
 
+  it('R9 after create: back on New pattern, no field is left open and the add field is empty', async () => {
+    const result = await openNew();
+    await type('Pattern title', 'Meadow Wrap');
+    await addStep('Chain 10');
+    await editStep(1, 'Chain 12');
+    await type('New step instruction', 'Turn');
+    await press('Create pattern');
+    await screen.findByRole('header', { name: 'Meadow Wrap' });
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New pattern' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/new');
+    });
+
+    expect(screen.queryByRole('button', { name: 'Save step 1' })).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('New step instruction').props.value).toBe('');
+  });
+
   it('R9 revisit: an open edit survives a tab-bar leave and return, and Create pattern commits it', async () => {
     const result = await openNew();
     await type('Pattern title', 'Meadow Wrap');
