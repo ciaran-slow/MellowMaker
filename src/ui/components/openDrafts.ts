@@ -44,8 +44,8 @@ export interface OpenDraftRegistrar {
  *
  * The default is a **no-op**, so a row rendered outside a form that owns a
  * registry (an isolated component test) behaves exactly as before. A sibling of
- * `FieldGrowthContext`: architecture §11 sanctions a narrow context for
- * ephemeral cross-component coordination.
+ * the keyboard-growth context in `screenLayout.ts`: architecture §11 sanctions
+ * a narrow context for ephemeral cross-component coordination.
  */
 export const OpenDraftContext = createContext<OpenDraftRegistrar>({
   register: () => () => {},
