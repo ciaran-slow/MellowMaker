@@ -2,20 +2,32 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
+
+import { parseSource, syntaxErrors } from './support/parseSource';
 
 /**
  * Issue #98 §6.4: a text field cannot be added without someone deciding what a
  * screen's main Save does with text left in it.
  *
  * The walk finds every field **by what it is** — a `<CraftTextField` or
- * `<TextInput` opening tag, including tags that span lines and spellings such as
- * `<Animated.TextInput` — under the whole of `src/`, defaulting every file to
- * included. Each one must appear in the closed manifest below with a reason.
- * A field marked `registered` must sit in a component that calls
- * `useOpenDraft(`, the call a field has to make so the main Save commits it or
- * stops on it. The plan scoped the walk to `src/features/patterns`; it walks all
- * of `src/` so the guide editor's fields (#119) and any new screen's fields are
- * classified too, rather than escaping.
+ * `<TextInput` opening tag, including tags that span lines, spellings such as
+ * `<Animated.TextInput`, and a local alias of either (`const Field =
+ * CraftTextField`, `import { TextInput as Field }`) — under the whole of
+ * `src/`, defaulting every file to included. Each one must appear in the closed
+ * manifest below with a reason. A field marked `registered` must sit in a
+ * top-level component whose syntax tree **calls** `useOpenDraft` (a comment
+ * naming it does not count), the call a field has to make so the main Save
+ * commits it or stops on it. The plan scoped the walk to
+ * `src/features/patterns`; it walks all of `src/` so the guide editor's fields
+ * (#119) and any new screen's fields are classified too, rather than escaping.
+ *
+ * **What it does not see (PR #122 verify; `docs/runbooks/test-debt.md`):** a
+ * field rendered through a wrapper component — a new form rendering the
+ * existing `<NotesField>`, `<AddStepField>` or `<PatternStepEditorRow>` — is
+ * classified once, where the wrapper renders its tag, not at each new use. A
+ * new form that reuses a wrapper therefore needs its own router case; this
+ * guard cannot ask for one.
  *
  * The router cases in `openDraftSave.test.tsx` are what prove a `registered`
  * field actually works; this guard makes a human classify every new one.
@@ -181,14 +193,37 @@ function componentsOf(source: string): { name: string; start: number; text: stri
 
 interface FoundField {
   readonly key: string;
-  /** The enclosing component's source text. */
-  readonly component: string;
+  /** The enclosing top-level component's name. */
+  readonly owner: string;
+}
+
+const FIELD_NAMES = '(?:CraftTextField|TextInput)';
+
+/** The field primitives' names in this source, with any local alias of them. */
+function fieldTagNames(source: string): string[] {
+  const names = [`(?:\\w+\\.)?${FIELD_NAMES}`];
+  const aliases = [
+    // import { TextInput as Field } from 'react-native'
+    new RegExp(`\\b${FIELD_NAMES}\\s+as\\s+(\\w+)`, 'g'),
+    // const Field = CraftTextField; const Field = Animated.createAnimatedComponent(TextInput)
+    new RegExp(
+      `\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:[\\w.]+\\(\\s*)?(?:\\w+\\.)?${FIELD_NAMES}\\b`,
+      'g',
+    ),
+  ];
+  for (const alias of aliases) {
+    for (const match of source.matchAll(alias)) {
+      names.push(match[1] as string);
+    }
+  }
+
+  return names;
 }
 
 /** Every text field in one source, keyed `file :: component :: label`. */
 function findFields(file: string, source: string): FoundField[] {
   const components = componentsOf(source);
-  const tags = /(?<![\w])<(?:\w+\.)?(?:CraftTextField|TextInput)\b/g;
+  const tags = new RegExp(`(?<![\\w.])<(?:${fieldTagNames(source).join('|')})\\b`, 'g');
 
   return [...source.matchAll(tags)].map((match) => {
     const tag = tagBody(source, match.index + match[0].length);
@@ -196,9 +231,43 @@ function findFields(file: string, source: string): FoundField[] {
 
     return {
       key: `${file} :: ${owner?.name ?? '(module)'} :: ${labelOf(tag)}`,
-      component: owner?.text ?? source,
+      owner: owner?.name ?? '(module)',
     };
   });
+}
+
+/**
+ * The top-level components whose syntax tree calls `useOpenDraft(…)`. Read
+ * from the parsed tree, so a comment or a string naming the hook does not
+ * count (PR #122 verify).
+ */
+function registeringComponents(file: string, source: string): Set<string> {
+  const tree = parseSource(file, source);
+  const errors = syntaxErrors(tree);
+  if (errors.length > 0) {
+    throw new Error(`${file} did not parse: ${errors.join('; ')}`);
+  }
+  const names = new Set<string>();
+  const visit = (node: ts.Node, owner: string | undefined) => {
+    const current =
+      ts.isFunctionDeclaration(node) && node.name !== undefined && ts.isSourceFile(node.parent)
+        ? node.name.text
+        : owner;
+    if (
+      current !== undefined &&
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'useOpenDraft'
+    ) {
+      names.add(current);
+    }
+    ts.forEachChild(node, (child) => {
+      visit(child, current);
+    });
+  };
+  visit(tree, undefined);
+
+  return names;
 }
 
 /** What the guard reports for a set of sources: empty when the tree conforms. */
@@ -206,17 +275,19 @@ function violations(
   sources: readonly { file: string; source: string }[],
   manifest: Readonly<Record<string, Classification>>,
 ): string[] {
-  const found = sources.flatMap(({ file, source }) => findFields(file, source));
   const problems: string[] = [];
   const seen = new Set<string>();
 
-  for (const field of found) {
-    seen.add(field.key);
-    const classification = manifest[field.key];
-    if (classification === undefined) {
-      problems.push(`unclassified field: ${field.key}`);
-    } else if (classification === 'registered' && !field.component.includes('useOpenDraft(')) {
-      problems.push(`registered but its component never calls useOpenDraft(: ${field.key}`);
+  for (const { file, source } of sources) {
+    const registering = registeringComponents(file, source);
+    for (const field of findFields(file, source)) {
+      seen.add(field.key);
+      const classification = manifest[field.key];
+      if (classification === undefined) {
+        problems.push(`unclassified field: ${field.key}`);
+      } else if (classification === 'registered' && !registering.has(field.owner)) {
+        problems.push(`registered but its component never calls useOpenDraft(: ${field.key}`);
+      }
     }
   }
   for (const key of Object.keys(manifest)) {
@@ -245,11 +316,8 @@ describe('every text field is classified for the main Save (issue #98)', () => {
   });
 
   it('every component that calls useOpenDraft( renders a field the manifest marks registered', () => {
-    // The hook's own module defines it; it is not a call site.
     const registering = sources.flatMap(({ file, source }) =>
-      file === 'src/ui/components/openDrafts.ts' ? [] : componentsOf(source)
-        .filter((component) => component.text.includes('useOpenDraft('))
-        .map((component) => `${file} :: ${component.name}`),
+      [...registeringComponents(file, source)].map((name) => `${file} :: ${name}`),
     );
     const registeredOwners = Object.entries(MANIFEST)
       .filter(([, classification]) => classification === 'registered')
@@ -301,6 +369,34 @@ function Forgets() {
         }),
       ).toStrictEqual([
         `registered but its component never calls useOpenDraft(: ${file} :: Forgets :: "Two"`,
+      ]);
+    });
+
+    it('reports an unlisted field rendered through a local alias (const or import-as)', () => {
+      const source = `import { TextInput as HookInput } from 'react-native';
+const Field = CraftTextField;
+const Animated2 = Animated.createAnimatedComponent(TextInput);
+
+export function AliasForm() {
+  return <><Field accessibilityLabel="Yarn weight" /><HookInput accessibilityLabel="Hook size" /><Animated2 accessibilityLabel="Gauge" /></>;
+}`;
+      expect(violations([{ file, source }], {})).toStrictEqual([
+        `unclassified field: ${file} :: AliasForm :: "Yarn weight"`,
+        `unclassified field: ${file} :: AliasForm :: "Hook size"`,
+        `unclassified field: ${file} :: AliasForm :: "Gauge"`,
+      ]);
+    });
+
+    it('does not accept a comment or a string naming useOpenDraft( as the call', () => {
+      const source = `function Commented() {
+  // useOpenDraft(draft) — registers while open
+  const note = 'useOpenDraft(';
+  return <CraftTextField accessibilityLabel="One" />;
+}`;
+      expect(
+        violations([{ file, source }], { [`${file} :: Commented :: "One"`]: 'registered' }),
+      ).toStrictEqual([
+        `registered but its component never calls useOpenDraft(: ${file} :: Commented :: "One"`,
       ]);
     });
 

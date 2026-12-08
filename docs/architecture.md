@@ -2004,8 +2004,16 @@ replaces the issue #46 animation spike):
   `tests/openDrafts.test.tsx` and the R6, R7 and R5b router cases in
   `tests/openDraftSave.test.tsx`). The registry is a set outside React state,
   so opening a field does not re-render the form (`tests/openDrafts.test.tsx`).
-  `tests/openDraftConvention.test.ts` walks `src/` and makes every text field
-  carry a classification; the guide editor's fields are still `deferred-119`.
+  `tests/openDraftConvention.test.ts` walks `src/` and makes every
+  `<CraftTextField>` and `<TextInput>` tag, including a tag of a local alias of
+  either, carry a classification, and checks from the syntax tree that a
+  `registered` field's component calls `useOpenDraft`. A field reached through a
+  wrapper component (a new form rendering `<NotesField>`, `<AddStepField>` or
+  `<PatternStepEditorRow>`) is classified only where the wrapper renders its
+  tag, so a new use of a wrapper needs its own router case
+  (`docs/runbooks/test-debt.md`). The guide editor's fields are still
+  `deferred-119`. A main Save activated twice before its form re-renders runs
+  once (`useSaveOnce`; the V-D cases in `tests/openDraftSave.test.tsx`).
 - Navigation away from a screen must not cancel an already acknowledged durable change.
 - **Working-view command convention (issue #6).** Durable working-view commands
   — step completion and active position now, the counter (#7) and later features
