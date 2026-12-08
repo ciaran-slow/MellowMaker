@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import ts from 'typescript';
+
 /**
  * Issue #73: back-control convention guard (architecture §10).
  *
@@ -164,24 +166,197 @@ describe('back-control convention: no navigator back in src/', () => {
 });
 
 /**
- * A `replace(` whose target is a library root (Patterns, Guides, Stitches), in
- * a quoted string, a template literal, or an object href's `pathname:`, with
- * or without the `/(tabs)` group and a trailing `/`. The closing quote is the
- * anchor that lets a child landing (`'/patterns/new'`,
- * `'/patterns/[patternId]'`) through.
+ * Issue #95 guard, on the TypeScript AST (fix loop 1: the first, regex version
+ * missed a query, a hash, a path without its leading `/`, `pathname` after
+ * another key, `?.replace(`, `['replace'](` and `replace<Href>(`).
+ *
+ * It reports a **call expression** whose callee is a router's `replace`:
+ *
+ * - `<receiver>.replace(…)`, `<receiver>?.replace(…)`, `<receiver>.replace?.(…)`
+ *   or `<receiver>['replace'](…)`, with or without type arguments, where the
+ *   receiver (after parentheses, `!` and `as`) is **router-like**: the
+ *   identifier `router` (expo-router's imperative export, and every screen's
+ *   `const router = useRouter()`), a call `useRouter()`, or a local identifier
+ *   initialised with `useRouter()`;
+ * - a bare `replace(…)` (or any local name) bound by destructuring `replace`
+ *   from a router-like value (`const { replace } = useRouter()`), or by
+ *   `const r = router.replace`.
+ *
+ * and whose first argument is a library root: a string or no-substitution
+ * template literal, or an object literal's `pathname` property (any key order)
+ * holding one, that equals `patterns`, `guides` or `dictionary` after removing
+ * any `?query` or `#hash`, one optional leading `/`, an optional `(tabs)/`
+ * group and trailing `/`s.
+ *
+ * `/dictionary` stays banned. Stitches is route 0, so a replace onto it is
+ * not the defect #95 measured, but `navigate` lands there identically and the
+ * ban then does not depend on the tab order staying as it is.
+ *
+ * Not caught: any other receiver name (a router passed in as `nav`), a path
+ * built at run time (a variable, a template with substitutions, a shorthand
+ * `{ pathname }`), `<Redirect>`, `<Link replace>`, and a navigation `dispatch`.
+ * The "right after a delete" cases in `tests/systemBackNavigation.test.tsx`
+ * pin the two existing landings by behaviour.
  */
-const LIBRARY_ROOT_REPLACE =
-  /\breplace\s*\(\s*(?:\{[^}]*?\bpathname\s*:\s*)?(['"`])(?:\/\(tabs\))?\/(?:patterns|guides|dictionary)\/?\1/;
+const LIBRARY_ROOTS = new Set(['patterns', 'guides', 'dictionary']);
 
-/** Comments are prose, not calls (`useGuidePlayer` names the old landing). */
-function withoutComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+function isLibraryRootPath(raw: string): boolean {
+  const route = raw
+    .replace(/[?#].*$/s, '')
+    .replace(/^\//, '')
+    .replace(/^\(tabs\)\//, '')
+    .replace(/\/+$/, '');
+
+  return LIBRARY_ROOTS.has(route);
+}
+
+function unwrap(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  ) {
+    current = current.expression;
+  }
+
+  return current;
+}
+
+function literalText(node: ts.Expression): string | undefined {
+  const inner = unwrap(node);
+
+  return ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)
+    ? inner.text
+    : undefined;
+}
+
+function targetsLibraryRoot(argument: ts.Expression | undefined): boolean {
+  if (argument === undefined) {
+    return false;
+  }
+  const inner = unwrap(argument);
+  const text = literalText(inner);
+  if (text !== undefined) {
+    return isLibraryRootPath(text);
+  }
+  if (!ts.isObjectLiteralExpression(inner)) {
+    return false;
+  }
+
+  return inner.properties.some((property) => {
+    if (!ts.isPropertyAssignment(property)) {
+      return false;
+    }
+    const { name } = property;
+    const key =
+      ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : undefined;
+    const value = literalText(property.initializer);
+
+    return key === 'pathname' && value !== undefined && isLibraryRootPath(value);
+  });
+}
+
+function isUseRouterCall(node: ts.Expression): boolean {
+  const inner = unwrap(node);
+
+  return (
+    ts.isCallExpression(inner) &&
+    ts.isIdentifier(inner.expression) &&
+    inner.expression.text === 'useRouter'
+  );
+}
+
+/** `.replace`, `?.replace` or `['replace']`: the receiver, else undefined. */
+function replaceReceiver(node: ts.Expression): ts.Expression | undefined {
+  const inner = unwrap(node);
+  if (ts.isPropertyAccessExpression(inner) && inner.name.text === 'replace') {
+    return inner.expression;
+  }
+  if (
+    ts.isElementAccessExpression(inner) &&
+    literalText(inner.argumentExpression) === 'replace'
+  ) {
+    return inner.expression;
+  }
+
+  return undefined;
+}
+
+/** Every `.replace(…)` onto a library root, as `line: text`. */
+function libraryRootReplaces(source: string, fileName = 'fixture.tsx'): string[] {
+  const file = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const routerNames = new Set(['router']);
+  const replaceNames = new Set<string>();
+
+  const isRouterLike = (node: ts.Expression): boolean => {
+    const inner = unwrap(node);
+
+    return (
+      isUseRouterCall(inner) ||
+      (ts.isIdentifier(inner) && routerNames.has(inner.text))
+    );
+  };
+
+  // Bindings first, so a use before its declaration in the text still counts.
+  const collect = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
+      const { name, initializer } = node;
+      if (ts.isIdentifier(name) && isUseRouterCall(initializer)) {
+        routerNames.add(name.text);
+      }
+      if (ts.isIdentifier(name)) {
+        const receiver = replaceReceiver(initializer);
+        if (receiver !== undefined && isRouterLike(receiver)) {
+          replaceNames.add(name.text);
+        }
+      }
+      if (ts.isObjectBindingPattern(name) && isRouterLike(initializer)) {
+        for (const element of name.elements) {
+          const property = element.propertyName ?? element.name;
+          if (
+            (ts.isIdentifier(property) || ts.isStringLiteral(property)) &&
+            property.text === 'replace' &&
+            ts.isIdentifier(element.name)
+          ) {
+            replaceNames.add(element.name.text);
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(file);
+
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      const receiver = replaceReceiver(callee);
+      const isRouterReplace =
+        (receiver !== undefined && isRouterLike(receiver)) ||
+        (ts.isIdentifier(callee) && replaceNames.has(callee.text));
+      if (isRouterReplace && targetsLibraryRoot(node.arguments[0])) {
+        const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
+        found.push(`${line + 1}: ${node.getText(file).replace(/\s+/g, ' ')}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+
+  return found;
 }
 
 function replacesOntoLibraryRoot(source: string): boolean {
-  return LIBRARY_ROOT_REPLACE.test(withoutComments(source));
+  return libraryRootReplaces(source).length > 0;
 }
 
 describe('post-commit landings: no router.replace onto a library root (issue #95)', () => {
@@ -189,57 +364,83 @@ describe('post-commit landings: no router.replace onto a library root (issue #95
   // route indexes as history indexes, so a replace onto a library root (route
   // index 1 or 2) leaves no entry to go back to and the next Android system
   // back exits the app. A landing on a library root uses `router.navigate`
-  // (architecture §10). Not caught: a computed href, a `<Redirect>` or a
-  // `Link replace`; the "right after a delete" cases in
-  // `tests/systemBackNavigation.test.tsx` are the behavioural pin.
+  // (architecture §10). What the matcher covers, and what gets past it, is in
+  // `libraryRootReplaces`'s comment above; each sample below names one branch.
   it('finds no replace onto a library root in production source', () => {
-    const offenders = sourceFiles
-      .filter((file) => replacesOntoLibraryRoot(readFileSync(file, 'utf8')))
-      .map((file) => path.relative(repoRoot, file).split(path.sep).join('/'));
+    const offenders = sourceFiles.flatMap((file) =>
+      libraryRootReplaces(readFileSync(file, 'utf8'), file).map(
+        (hit) =>
+          `${path.relative(repoRoot, file).split(path.sep).join('/')}:${hit}`,
+      ),
+    );
 
     expect(offenders).toStrictEqual([]);
   });
 
-  it('non-tautology: the matcher trips on each carrier', () => {
-    expect(replacesOntoLibraryRoot("router.replace('/patterns');")).toBe(true);
-    expect(replacesOntoLibraryRoot('router.replace("/guides");')).toBe(true);
-    expect(replacesOntoLibraryRoot('router.replace(`/dictionary`);')).toBe(true);
-    expect(
-      replacesOntoLibraryRoot("router.replace({ pathname: '/guides' });"),
-    ).toBe(true);
-    expect(replacesOntoLibraryRoot("router.replace('/(tabs)/patterns');")).toBe(
-      true,
-    );
-    expect(replacesOntoLibraryRoot("router.replace('/guides/');")).toBe(true);
-    expect(
-      replacesOntoLibraryRoot("const { replace } = useRouter();\nreplace('/patterns');"),
-    ).toBe(true);
+  // Every spelling the PR #118 verify found green on the regex guard is here,
+  // with the ones it ran on the router (where the first system back exits).
+  it.each([
+    ['single-quoted string', "router.replace('/patterns');"],
+    ['double-quoted string', 'router.replace("/guides");'],
+    ['no-substitution template literal', 'router.replace(`/dictionary`);'],
+    ['object href pathname', "router.replace({ pathname: '/guides' });"],
+    [
+      'pathname after another key',
+      "router.replace({ params: { a: '1' }, pathname: '/patterns' });",
+    ],
+    ['quoted pathname key', "router.replace({ 'pathname': '/patterns' });"],
+    ['(tabs) group', "router.replace('/(tabs)/patterns');"],
+    ['trailing slash', "router.replace('/guides/');"],
+    ['query', "router.replace('/patterns?x=1');"],
+    ['hash', "router.replace('/patterns#top');"],
+    ['no leading slash', "router.replace('patterns');"],
+    ['(tabs) group, no leading slash', "router.replace('(tabs)/patterns');"],
+    ['optional call', "router.replace?.('/patterns');"],
+    ['optional receiver', "router?.replace('/patterns');"],
+    ['element access', "router['replace']('/patterns');"],
+    ['type arguments', "router.replace<Href>('/patterns');"],
+    ['non-null receiver', "router!.replace('/patterns');"],
+    ['cast argument', "router.replace('/patterns' as Href);"],
+    ['useRouter() receiver', "useRouter().replace('/guides');"],
+    ['alias of useRouter()', "const nav = useRouter();\nnav.replace('/guides');"],
+    [
+      'destructured replace',
+      "const { replace } = useRouter();\nreplace('/patterns');",
+    ],
+    [
+      'destructured and renamed',
+      "const { replace: land } = useRouter();\nland('/patterns');",
+    ],
+    ['destructured from router', "const { replace } = router;\nreplace('/guides');"],
+    ['replace taken off router', "const land = router.replace;\nland('/guides');"],
+    ['Prettier-wrapped call', "router.replace(\n  '/patterns',\n);"],
+    [
+      'after a string holding // and /*',
+      "const url = 'https://x.test/*'; router.replace('/guides');",
+    ],
+  ])('reports a known-bad landing: %s', (_name, source) => {
+    expect(libraryRootReplaces(source)).toHaveLength(1);
   });
 
-  it('allows a landing on a child route, a navigate to a root, and prose', () => {
-    expect(
-      replacesOntoLibraryRoot(
-        "router.replace({ pathname: '/patterns/[patternId]', params });",
-      ),
-    ).toBe(false);
-    expect(replacesOntoLibraryRoot("router.replace('/patterns/new');")).toBe(
-      false,
-    );
-    expect(replacesOntoLibraryRoot("router.navigate('/patterns');")).toBe(false);
-    expect(
-      replacesOntoLibraryRoot(
-        "// the flat bottom-tab `replace('/guides')` fallback\n/* replace('/patterns') */",
-      ),
-    ).toBe(false);
-    expect(
-      replacesOntoLibraryRoot("router.navigate('/guides'); // not replace('/guides')"),
-    ).toBe(false);
-  });
-
-  it('a URL is not read as a comment that hides the call after it', () => {
-    expect(
-      replacesOntoLibraryRoot("const url = 'https://example.com'; router.replace('/guides');"),
-    ).toBe(true);
+  it.each([
+    ['a child landing', "router.replace('/patterns/new');"],
+    [
+      'a child landing by pathname',
+      "router.replace({ pathname: '/patterns/[patternId]', params });",
+    ],
+    ['a deeper path that starts with a root', "router.replace('/guides/import?x=1');"],
+    ['a navigate to a root', "router.navigate('/patterns');"],
+    ['a string method', "title.replace('/patterns', '');"],
+    ['a string method on a literal', "'/patterns'.replace('/patterns', '');"],
+    ['a string that mentions the call', "const s = \"router.replace('/patterns')\";"],
+    [
+      'comments that mention the call',
+      "// the old `replace('/guides')` landing\n/* router.replace('/patterns') */",
+    ],
+    ['a pathname that is not a root', "router.replace({ pathname: '/patternsx' });"],
+    ['another key holding a root', "router.replace({ href: '/patterns' });"],
+  ])('allows %s', (_name, source) => {
+    expect(libraryRootReplaces(source)).toStrictEqual([]);
   });
 });
 
