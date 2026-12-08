@@ -60,9 +60,13 @@ import ts from 'typescript';
  *    `create…(`/`save…(`. A committing route must be classified `commit` and
  *    name two real-router cases that exist by title: the next visit after a
  *    commit starts fresh, and an abandoned draft survives a visit elsewhere.
- *    Limits: detection is by the write's name, one import level deep; the
- *    guard proves the two cases exist, not what they assert — the cases are the
- *    behavioural proof.
+ *    Limits: detection is by the write's name in text, one import level deep,
+ *    following `@/features/` imports only (so `createContext(` or a comment
+ *    naming `createPattern(` is flagged, and a write reached through `@/ui/` or
+ *    a relative import is not); the title check is a substring match, so a
+ *    commented-out, skipped or empty case satisfies it, and two routes may cite
+ *    the same titles. The guard proves the cases are named, not what they
+ *    assert — the cases are the behavioural proof (ledgered in test-debt).
  */
 
 const repoRoot = path.resolve(__dirname, '..');
