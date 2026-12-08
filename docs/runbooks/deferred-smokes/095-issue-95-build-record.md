@@ -14,6 +14,52 @@ Each section is as written at the end of its loop. `docs/architecture.md` §10
 and the guard's own comment in `tests/backControlConvention.test.ts` are the
 current contract.
 
+## Fix loop 3 (commit `a0a3f3a` …; third review https://github.com/ciaran-slow/MellowMaker/pull/118#pullrequestreview-6234094294)
+
+The third review confirmed B2 fixed and found one input inside the stated
+coverage that was still unreported.
+
+**B3:** `replace` destructured through a computed-literal key was missed:
+`const { ['replace']: land } = useRouter(); land('/guides');`. The destructuring
+site accepted only a plain or quoted key.
+
+**Fix:** a single `propertyNameText(name)` reads a property name in all three
+literal forms (`name`, `'name'`, `['name']` / `` [`name`] ``). Both key sites
+now use it:
+- an object literal's `pathname`;
+- a destructured `replace`.
+
+**Red, then green:** I added the sample *reports a known-bad landing:
+destructured through a computed key* before changing the matcher.
+- On `0bc49f7`, the guard suite ran 1 failed and 60 passed: that sample failed,
+  "Expected length: 1, Received length: 0".
+- After the fix (`a0a3f3a`), it passes. The suite is 64/64, with the samples
+  below added.
+
+**Sweep for the same asymmetry.** I checked every place the matcher accepts a
+property name:
+
+| site | identifier | string literal | computed literal | change |
+|---|---|---|---|---|
+| member access (`.replace` / `['replace']`) | yes | yes | yes, including a template literal, through `literalText` | none needed; added the sample `` router[`replace`]('/patterns') `` |
+| object-literal key (`pathname`) | yes | yes | yes, since fix loop 2 | moved onto `propertyNameText`; added a computed **template** key sample |
+| destructuring key (`replace`) | yes | yes | **no: B3** | fixed; added computed-key and quoted-key samples (the quoted form had no sample before) |
+
+No other site reads a property name. `useRouter` is matched as a callee
+identifier, not as a property.
+
+**Mutations.** I ran these after committing; each was restored, and the tree
+was clean after each.
+
+| mutation | red |
+|---|---|
+| remove `propertyNameText`'s computed branch | computed pathname key, computed template pathname key, destructured through a computed key |
+| put the destructuring site back to fix loop 2's reading (plain or quoted key only) | destructured through a computed key, alone |
+| remove `propertyNameText`'s quoted-key branch | quoted pathname key, destructured through a quoted key |
+
+**Wording:** the guard's comment and architecture §10 now say "plain, quoted
+or computed-literal key" for the destructured `replace` too.
+
 ## Fix loop 2 (commits `4f5dfc7` …; re-verify https://github.com/ciaran-slow/MellowMaker/pull/118#pullrequestreview-6234011014)
 
 The re-verify confirmed B1 fixed and found one new blocker.

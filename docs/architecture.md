@@ -1584,7 +1584,7 @@ rather than walking it, and fails a call whose callee is `replace` on a
 router-like receiver — `.replace`, `?.replace`, `.replace?.`, `['replace']`,
 with or without type arguments, on `router`, `useRouter()` (its callee
 parenthesised or not) or a local initialised with it, or a `replace`
-destructured from one — when its first argument is a string or
+destructured from one (plain, quoted or computed-literal key) — when its first argument is a string or
 no-substitution template literal, or an object literal's `pathname` in any key
 order (plain, quoted or computed-literal key), that is `patterns`, `guides` or
 `dictionary` once a `?query` or `#hash`, a leading `/`, a `(tabs)/` group and

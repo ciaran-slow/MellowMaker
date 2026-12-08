@@ -189,7 +189,8 @@ describe('back-control convention: no navigator back in src/', () => {
  *   (its callee parenthesised or not), or a local identifier initialised with
  *   one;
  * - a bare `replace(…)` (or any local name) bound by destructuring `replace`
- *   from a router-like value (`const { replace } = useRouter()`), or by
+ *   (plain, quoted or computed-literal key) from a router-like value
+ *   (`const { replace } = useRouter()`), or by
  *   `const r = router.replace`.
  *
  * and whose first argument is a library root: a string or no-substitution
