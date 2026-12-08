@@ -24,6 +24,10 @@ import path from 'node:path';
  * second block below fails any back-control screen that does not use it (its
  * system back would fall through to the navigator, i.e. Stitches) and any other
  * `hardwareBackPress` listener in `src/` (a second system-back convention).
+ *
+ * Issue #95: a post-commit landing on a library root uses `router.navigate`,
+ * never `router.replace`, which would collapse the tab history so the next
+ * system back exits; the third block fails any such `replace` in `src/`.
  */
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -154,6 +158,83 @@ describe('back-control convention: no navigator back in src/', () => {
         "function goBack() { router.navigate('/patterns'); }\nonPress={goBack}",
       ),
     ).toStrictEqual([]);
+  });
+});
+
+/**
+ * A `replace(` whose target is a library root (Patterns, Guides, Stitches), in
+ * a quoted string, a template literal, or an object href's `pathname:`, with
+ * or without the `/(tabs)` group and a trailing `/`. The closing quote is the
+ * anchor that lets a child landing (`'/patterns/new'`,
+ * `'/patterns/[patternId]'`) through.
+ */
+const LIBRARY_ROOT_REPLACE =
+  /\breplace\s*\(\s*(?:\{[^}]*?\bpathname\s*:\s*)?(['"`])(?:\/\(tabs\))?\/(?:patterns|guides|dictionary)\/?\1/;
+
+/** Comments are prose, not calls (`useGuidePlayer` names the old landing). */
+function withoutComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+function replacesOntoLibraryRoot(source: string): boolean {
+  return LIBRARY_ROOT_REPLACE.test(withoutComments(source));
+}
+
+describe('post-commit landings: no router.replace onto a library root (issue #95)', () => {
+  // Under `'firstRoute'`, expo-router's `REPLACE` cuts the tab history using
+  // route indexes as history indexes, so a replace onto a library root (route
+  // index 1 or 2) leaves no entry to go back to and the next Android system
+  // back exits the app. A landing on a library root uses `router.navigate`
+  // (architecture §10). Not caught: a computed href, a `<Redirect>` or a
+  // `Link replace`; the "right after a delete" cases in
+  // `tests/systemBackNavigation.test.tsx` are the behavioural pin.
+  it('finds no replace onto a library root in production source', () => {
+    const offenders = sourceFiles
+      .filter((file) => replacesOntoLibraryRoot(readFileSync(file, 'utf8')))
+      .map((file) => path.relative(repoRoot, file).split(path.sep).join('/'));
+
+    expect(offenders).toStrictEqual([]);
+  });
+
+  it('non-tautology: the matcher trips on each carrier', () => {
+    expect(replacesOntoLibraryRoot("router.replace('/patterns');")).toBe(true);
+    expect(replacesOntoLibraryRoot('router.replace("/guides");')).toBe(true);
+    expect(replacesOntoLibraryRoot('router.replace(`/dictionary`);')).toBe(true);
+    expect(
+      replacesOntoLibraryRoot("router.replace({ pathname: '/guides' });"),
+    ).toBe(true);
+    expect(replacesOntoLibraryRoot("router.replace('/(tabs)/patterns');")).toBe(
+      true,
+    );
+    expect(replacesOntoLibraryRoot("router.replace('/guides/');")).toBe(true);
+    expect(
+      replacesOntoLibraryRoot("const { replace } = useRouter();\nreplace('/patterns');"),
+    ).toBe(true);
+  });
+
+  it('allows a landing on a child route, a navigate to a root, and prose', () => {
+    expect(
+      replacesOntoLibraryRoot(
+        "router.replace({ pathname: '/patterns/[patternId]', params });",
+      ),
+    ).toBe(false);
+    expect(replacesOntoLibraryRoot("router.replace('/patterns/new');")).toBe(
+      false,
+    );
+    expect(replacesOntoLibraryRoot("router.navigate('/patterns');")).toBe(false);
+    expect(
+      replacesOntoLibraryRoot(
+        "// the flat bottom-tab `replace('/guides')` fallback\n/* replace('/patterns') */",
+      ),
+    ).toBe(false);
+  });
+
+  it('a URL is not read as a comment that hides the call after it', () => {
+    expect(
+      replacesOntoLibraryRoot("const url = 'https://example.com'; router.replace('/guides');"),
+    ).toBe(true);
   });
 });
 
