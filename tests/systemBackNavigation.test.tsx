@@ -1048,4 +1048,86 @@ describe('a library root has no back control, so the navigator still answers', (
     expect(exitApp).toHaveBeenCalledTimes(1);
     expect(result.getPathname()).toBe('/dictionary');
   });
+
+  it('a delete reached by deep link to the editor: system back goes to Stitches, then exits (issue #95)', async () => {
+    // The other entry: the library was never visited and the viewer never
+    // mounted, so only the editor's route holds the deleted id.
+    const { patternId } = await seedPattern('Sky Scarf');
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${patternId}/edit`,
+    });
+    await result;
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Delete pattern' }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Yes, delete pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    listenerResults = [];
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    expect(exitApp).not.toHaveBeenCalled();
+    expect(listenerResults).toStrictEqual([true]);
+
+    await pressSystemBack();
+
+    expect(exitApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second delete right after the first: system back still goes to Stitches, then exits (issue #95)', async () => {
+    // Two landings in a row on the same library: the second starts from the
+    // history the first left, and neither deleted pattern is reachable.
+    const { database } = await seedPattern('Sky Scarf');
+    database.repositories.patterns.createPattern({
+      title: 'Meadow Wrap',
+      steps: ['Chain 30'],
+    });
+    const result = renderRouter(routes, { initialUrl: '/dictionary' });
+    await result;
+    await fireEvent.press(await screen.findByRole('tab', { name: 'Patterns' }));
+
+    for (const title of ['Sky Scarf', 'Meadow Wrap']) {
+      await fireEvent.press(await screen.findByLabelText(title));
+      await screen.findByRole('header', { name: title });
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'Edit pattern' }),
+      );
+      await fireEvent.press(
+        await screen.findByRole('button', { name: 'Delete pattern' }),
+      );
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Yes, delete pattern' }),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe('/patterns');
+      });
+      await waitFor(() => {
+        expect(screen.queryByLabelText(title)).not.toBeOnTheScreen();
+      });
+    }
+    listenerResults = [];
+
+    await pressSystemBack();
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/dictionary');
+    });
+    expect(exitApp).not.toHaveBeenCalled();
+    expect(listenerResults).toStrictEqual([true]);
+    expect(
+      screen.queryByRole('header', { name: 'Meadow Wrap' }),
+    ).not.toBeOnTheScreen();
+
+    await pressSystemBack();
+
+    expect(exitApp).toHaveBeenCalledTimes(1);
+  });
 });
