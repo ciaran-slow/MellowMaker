@@ -30,8 +30,10 @@ import ts from 'typescript';
  *
  * Issue #95: a post-commit landing on a library root uses `router.navigate`,
  * never `router.replace`, which would collapse the tab history so the next
- * system back exits; the "post-commit landings" block fails any such `replace`
- * in `src/`.
+ * system back exits. The "post-commit landings" block parses each file and
+ * fails a `replace` call on a router-like receiver whose first argument is a
+ * literal library-root path (exact coverage, and what gets past it, at
+ * `libraryRootReplaces`; one sample per branch in that block).
  */
 
 const repoRoot = path.resolve(__dirname, '..');

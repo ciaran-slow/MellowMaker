@@ -1576,11 +1576,22 @@ indexes, so a replace onto a root at route index 1 or 2 collapses the
 index change rebuilds it as `[Stitches, focused]`, so after a delete system
 back goes Patterns or Guides → Stitches → exit, and no back path reaches the
 deleted record's viewer or editor, which stay mounted, hidden, on the deleted
-id. The "post-commit landings" block of `tests/backControlConvention.test.ts`
-fails any `replace(` onto a library root in `src/` (quoted, template literal or
-an object href's `pathname:`, with or without `/(tabs)` and a trailing `/`;
-comments are skipped); a computed href, a `<Redirect>` or a `Link replace` gets
-past it. `tests/backControlConvention.test.ts` walks `src/` and fails on four
+id (the "right after a delete" cases in `tests/systemBackNavigation.test.tsx`).
+The "post-commit landings" block of `tests/backControlConvention.test.ts`
+parses every file under `src/` with the TypeScript compiler and fails a call
+whose callee is `replace` on a router-like receiver — `.replace`, `?.replace`,
+`.replace?.`, `['replace']`, with or without type arguments, on `router`,
+`useRouter()` or a local initialised with `useRouter()`, or a `replace`
+destructured from one — when its first argument is a string or
+no-substitution template literal, or an object literal's `pathname` in any key
+order, that is `patterns`, `guides` or `dictionary` once a `?query` or `#hash`,
+a leading `/`, a `(tabs)/` group and trailing `/`s are removed; each branch
+has a known-bad sample there. `/dictionary` stays banned although a replace
+onto route 0 is not #95's defect, so the ban does not depend on tab order.
+What gets past it: a router under any other name, a path built at run time
+(a variable, a template with substitutions, a shorthand `{ pathname }`),
+`<Redirect>`, `<Link replace>` and a navigation `dispatch`.
+`tests/backControlConvention.test.ts` walks `src/` and fails on four
 carriers: `canGoBack`, `router.back(`, `.goBack(` and a destructured `back`
 (`const { back } = useRouter()`). It does not catch every spelling — an alias,
 optional chaining, a raw `GO_BACK` dispatch or a `'..'` href get past it — so a
