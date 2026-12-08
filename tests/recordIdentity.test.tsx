@@ -691,5 +691,41 @@ describe('New pattern starts empty after a create', () => {
         .getPatternWithSteps(first?.id ?? '')
         ?.steps.map((step) => step.instruction),
     ).toStrictEqual(['Chain 4']);
+
+    // The second create resets too, not only the first (a capped key would
+    // keep `Second One` here).
+    await navigate(result, '/patterns/new');
+    await screen.findByRole('header', { name: 'New pattern' });
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('');
+  });
+
+  it('T-N4: an abandoned New pattern draft survives a visit to Paste a pattern and back (correction round)', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns/new' });
+    await result;
+
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pattern title'),
+      'Half done',
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText('New step instruction'),
+      'typed, not added',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Paste a pattern' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/paste');
+    });
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Back to new pattern' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns/new');
+    });
+    await settle();
+
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('Half done');
+    expect(screen.getByLabelText('New step instruction')).toHaveDisplayValue(
+      'typed, not added',
+    );
   });
 });

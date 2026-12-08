@@ -109,6 +109,15 @@ describe('guide import: a static route that commits (issue #91, fix loop 1)', ()
     const guides = database.repositories.guides;
     expect(guides.findGuideByVideoId(FIRST)?.guide.title).toBe(`Video ${FIRST}`);
     expect(guides.findGuideByVideoId(SECOND)?.guide.title).toBe(`Video ${SECOND}`);
+
+    // The second create resets too, not only the first (a capped key would
+    // keep the second guide's review here).
+    await navigate(result, '/guides/import');
+    await settle();
+    expect(screen.getByLabelText('YouTube link')).toHaveDisplayValue('');
+    expect(
+      screen.queryByRole('button', { name: 'Create guide' }),
+    ).not.toBeOnTheScreen();
   });
 
   it('import: an abandoned link and an abandoned review survive a visit elsewhere', async () => {
