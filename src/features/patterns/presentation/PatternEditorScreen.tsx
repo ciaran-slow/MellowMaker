@@ -262,8 +262,10 @@ function CreatePatternForm({
 
     const id = onCreate(input);
     if (id !== undefined) {
-      // The caller remounts this form on a successful create, so the next New
-      // pattern starts empty (issue #91); a failed create keeps the draft.
+      // The caller remounts this form only after a successful create, so the
+      // next New pattern starts empty (issue #91). A failed create does not
+      // reach here: `createDraftPattern` sets the editor `failed`, which
+      // unmounts this form and loses the draft (tracked by #117).
       onCreated(id);
     }
   }

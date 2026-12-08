@@ -1495,8 +1495,11 @@ them unless they reset themselves. Their identity is the commit: `/patterns/new`
 keys its create form on a create count and `/guides/import` keys its import flow
 on an import count, each bumped by a successful create before the navigation,
 so the whole draft — children's state included (an un-added step, the link
-field) — starts fresh, while a draft that was never committed, and a create
-that throws, keep their key and survive a visit elsewhere. `/patterns/paste`
+field) — starts fresh, while a draft that was never committed keeps its key
+and survives a visit elsewhere. The key moves only after a successful create.
+A failed guide create keeps its review; a failed pattern create does not keep
+its draft, because `createDraftPattern` sets the editor `failed`, which unmounts
+the form (pre-existing; tracked by #117). `/patterns/paste`
 resets its own phase on save, before the navigation (§9.4), which unmounts
 every review child. A hand-written list of fields to clear is what missed the
 un-added step (#91's verify), so prefer the key. `tests/recordIdentityConvention.test.ts`
