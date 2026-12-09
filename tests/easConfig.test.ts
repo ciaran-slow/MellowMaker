@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { introspectAppConfig } from './support/introspectAppConfig';
+
 /**
  * The shareable-build contract (architecture §13). A tester installs the
  * `preview` build from a link and then receives JavaScript fixes over the air,
@@ -103,5 +105,143 @@ describe('over-the-air updates are scoped to the app version', () => {
   it('pins expo-updates inside the range this Expo SDK bundles', () => {
     expect(dependencies['expo-updates']).toBe('57.0.12');
     expect(bundledNativeModules['expo-updates']).toBe('~57.0.12');
+  });
+});
+
+/*
+ * Issue #111: the project link and the update-delivery contract, pinned at the
+ * native configuration a build would generate as well as at `app.json`. Raw
+ * JSON alone let `android.runtimeVersion: "1"` and `updates: { enabled: false,
+ * checkAutomatically: "NEVER" }` survive green (PR #85's post-merge review):
+ * the config plugins read those keys, the JSON checks above did not.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+type ProjectLink = {
+  owner?: unknown;
+  extra?: { eas?: { projectId?: unknown } };
+  updates?: Record<string, unknown>;
+};
+
+/** Why a project id and update URL do not point at one EAS project, if they do not. */
+function projectLinkProblems(projectId: unknown, updateUrl: unknown): string[] {
+  if (typeof projectId !== 'string' || !UUID.test(projectId)) {
+    return ['projectId is not a UUID'];
+  }
+  if (typeof updateUrl !== 'string') {
+    return ['updates.url is missing'];
+  }
+  const url = new URL(updateUrl);
+  const problems: string[] = [];
+  if (url.protocol !== 'https:') problems.push(`protocol ${url.protocol}`);
+  if (url.host !== 'u.expo.dev') problems.push(`host ${url.host}`);
+  if (url.pathname !== `/${projectId}`) problems.push(`path ${url.pathname}`);
+  if (url.search !== '' || url.hash !== '') problems.push('query or fragment');
+  return problems;
+}
+
+const link = expo as unknown as ProjectLink;
+
+describe('T1: the EAS project link is committed and consistent', () => {
+  it('names a project id, an owner and an update URL for that project', () => {
+    expect(link.extra?.eas?.projectId).toMatch(UUID);
+    expect(typeof link.owner).toBe('string');
+    expect(link.owner).not.toBe('');
+    expect(
+      projectLinkProblems(link.extra?.eas?.projectId, link.updates?.url),
+    ).toStrictEqual([]);
+  });
+
+  it('non-tautology: the check rejects a URL for another project, http, or a look-alike host', () => {
+    // Literal fixtures, not derived from the committed id.
+    const id = '00000000-0000-4000-8000-000000000000';
+    expect(
+      projectLinkProblems(id, 'https://u.expo.dev/00000000-0000-4000-8000-000000000000'),
+    ).toStrictEqual([]);
+    expect(
+      projectLinkProblems(id, 'https://u.expo.dev/11111111-1111-4111-8111-111111111111'),
+    ).toStrictEqual(['path /11111111-1111-4111-8111-111111111111']);
+    expect(
+      projectLinkProblems(id, 'http://u.expo.dev/00000000-0000-4000-8000-000000000000'),
+    ).toStrictEqual(['protocol http:']);
+    expect(
+      projectLinkProblems(
+        id,
+        'https://u.expo.dev.example.com/00000000-0000-4000-8000-000000000000',
+      ),
+    ).toStrictEqual(['host u.expo.dev.example.com']);
+    expect(
+      projectLinkProblems('mellowmaker', 'https://u.expo.dev/mellowmaker'),
+    ).toStrictEqual(['projectId is not a UUID']);
+  });
+});
+
+describe('T2: the runtime version is the app version on each platform', () => {
+  it('has no platform-key override of the version or runtime version in app.json', () => {
+    const platforms = expo as unknown as {
+      android: Record<string, unknown>;
+      ios: Record<string, unknown>;
+    };
+    expect(platforms.android.runtimeVersion).toBeUndefined();
+    expect(platforms.ios.runtimeVersion).toBeUndefined();
+    expect(platforms.android.version).toBeUndefined();
+    expect(platforms.ios.version).toBeUndefined();
+  });
+
+  it('generates the app version as the runtime version expo-updates reads on both platforms', async () => {
+    const native = await introspectAppConfig();
+    expect(
+      native.androidMetaData['expo.modules.updates.EXPO_RUNTIME_VERSION'],
+    ).toBe('@string/expo_runtime_version');
+    expect(native.androidStrings.expo_runtime_version).toBe(expo.version);
+    expect(native.expoPlist.EXUpdatesRuntimeVersion).toBe(expo.version);
+  });
+});
+
+describe('T3: updates are on, checked at every launch, and never block launch', () => {
+  it('generates the Android update configuration', async () => {
+    const { androidMetaData } = await introspectAppConfig();
+    expect(androidMetaData['expo.modules.updates.ENABLED']).toBe('true');
+    expect(
+      androidMetaData['expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH'],
+    ).toBe('ALWAYS');
+    // Launch never waits for the network, so an offline launch is unchanged.
+    expect(
+      androidMetaData['expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS'],
+    ).toBe('0');
+    expect(androidMetaData['expo.modules.updates.EXPO_UPDATE_URL']).toBe(
+      link.updates?.url,
+    );
+  });
+
+  it('generates the iOS update configuration', async () => {
+    const { expoPlist } = await introspectAppConfig();
+    expect(expoPlist.EXUpdatesEnabled).toBe(true);
+    expect(expoPlist.EXUpdatesCheckOnLaunch).toBe('ALWAYS');
+    expect(expoPlist.EXUpdatesLaunchWaitMs).toBe(0);
+    expect(expoPlist.EXUpdatesURL).toBe(link.updates?.url);
+  });
+});
+
+describe('T5: no build-time request headers are committed', () => {
+  // The locally built iPhone app follows `preview` through a local,
+  // never-committed `updates.requestHeaders` (docs/runbooks/smoke-verification.md
+  // §1). Committed, it would reach every build of `main`, and whether an EAS
+  // build's profile channel overrides it is not established (#111 plan §7 D2):
+  // a production build could follow `preview`. Jest cannot check that the local
+  // edit still works; the runbook says so.
+  it('has no updates.requestHeaders in app.json', () => {
+    expect(link.updates?.requestHeaders).toBeUndefined();
+  });
+
+  it('generates no request-header configuration on either platform', async () => {
+    const native = await introspectAppConfig();
+    expect(
+      native.androidMetaData[
+        'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY'
+      ],
+    ).toBeUndefined();
+    expect(native.expoPlist.EXUpdatesRequestHeaders).toBeUndefined();
   });
 });
