@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { FlatList } from 'react-native';
 
-import type { StepView } from '@/domain/patterns/patternProgress';
+import type { PatternViewerListItem } from '@/features/patterns/presentation/patternViewerListItems';
 
 /**
  * The restore is confined to the startup window: `onContentSizeChange` fires for
@@ -21,7 +21,7 @@ export interface PatternPositionRestore {
    * handing a raw ref object out to a render (`react-hooks/refs` rejects
    * reading one there, and the object would be dead weight in JSX besides).
    */
-  registerList(instance: FlatList<StepView> | null): void;
+  registerList(instance: FlatList<PatternViewerListItem> | null): void;
   /**
    * Wire to the step list's `onContentSizeChange`. It schedules the attempt one
    * task later rather than making it inline — see the pre-order note below.
@@ -83,15 +83,24 @@ export interface PatternPositionRestore {
  * cap is reached, or there is nothing to restore to, it settles. A completion tap
  * or a counter tap can therefore never yank a maker away from what they are
  * reading, and returning to a still-mounted viewer (from the editor) keeps the
- * native scroll position rather than re-snapping. A genuine reopen from the
- * library is a fresh mount, so it restores again — to wherever the maker now is.
+ * native scroll position rather than re-snapping. The viewer's route keys the
+ * screen on the pattern id (architecture §10, #91), so opening a *different*
+ * pattern is a fresh mount and restores to that pattern's current step. Opening
+ * the *same* pattern again from the library is not a mount — the hidden tab
+ * route stayed mounted — so it does not restore again; that half is #89.
  *
  * All state lives in refs, so the policy never causes a render of its own.
+ *
+ * `targetIndex` is a **list index**, not a step index: since issue #86 the list
+ * holds section headings as ordinary cells beside the steps, and the screen
+ * passes `restoreTargetIndex(items)` — the current step's row, or its section's
+ * heading when it is the first step of that section. A heading is measured by
+ * its own `onLayout` like any other cell, so nothing here distinguishes them.
  */
 export function usePatternPositionRestore(
-  currentStepIndex: number | undefined,
+  targetIndex: number | undefined,
 ): PatternPositionRestore {
-  const listRef = useRef<FlatList<StepView> | null>(null);
+  const listRef = useRef<FlatList<PatternViewerListItem> | null>(null);
   /** The restore is finished for this mount; nothing may scroll again. */
   const settledRef = useRef(false);
   const attemptsRef = useRef(0);
@@ -102,7 +111,7 @@ export function usePatternPositionRestore(
   );
 
   const registerList = useCallback(
-    (instance: FlatList<StepView> | null): void => {
+    (instance: FlatList<PatternViewerListItem> | null): void => {
       listRef.current = instance;
     },
     [],
@@ -123,7 +132,7 @@ export function usePatternPositionRestore(
     // (`findIndex` → -1, i.e. an empty or fully complete pattern), and a current
     // step that is already the first row, where scrolling to index 0 would snap
     // a maker who had flicked ahead back to the top.
-    if (currentStepIndex === undefined || currentStepIndex <= 0) {
+    if (targetIndex === undefined || targetIndex <= 0) {
       settledRef.current = true;
       return;
     }
@@ -137,7 +146,7 @@ export function usePatternPositionRestore(
     lastAttemptFailedRef.current = false;
     listRef.current?.scrollToIndex({
       animated: false,
-      index: currentStepIndex,
+      index: targetIndex,
       viewPosition: 0,
     });
     // `onScrollToIndexFailed` is invoked synchronously from inside
@@ -146,7 +155,7 @@ export function usePatternPositionRestore(
     if (!lastAttemptFailedRef.current) {
       settledRef.current = true;
     }
-  }, [currentStepIndex]);
+  }, [targetIndex]);
 
   const onContentSizeChange = useCallback((): void => {
     if (settledRef.current) {

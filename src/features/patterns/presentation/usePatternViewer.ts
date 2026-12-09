@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
+  PatternSection,
   PatternStep,
   PatternSummary,
 } from '@/data/contracts/patternRepository';
@@ -9,6 +10,7 @@ import {
   resolvePatternProgressView,
   type PatternProgressView,
 } from '@/domain/patterns/patternProgress';
+import { nowOnStepLabel } from '@/features/patterns/presentation/patternLabels';
 import { useRepositories } from '@/ui/database/useRepositories';
 
 export type PatternViewerState =
@@ -19,6 +21,14 @@ export type PatternViewerState =
   | {
       readonly status: 'ready';
       readonly pattern: PatternSummary;
+      /**
+       * In section order, and the very arrays the last read returned, so they
+       * keep their identity across commands; a focus re-read replaces them, so
+       * a section renamed or reordered in the editor shows on return (#86).
+       */
+      readonly sections: readonly PatternSection[];
+      /** In reading order; each carries its `sectionId`. */
+      readonly steps: readonly PatternStep[];
       readonly view: PatternProgressView;
       /** Spoken by the screen's polite live region after a command. */
       readonly announcement: string;
@@ -36,6 +46,7 @@ export interface PatternViewer {
 
 interface LoadedPattern {
   readonly pattern: PatternSummary;
+  readonly sections: readonly PatternSection[];
   readonly steps: readonly PatternStep[];
 }
 
@@ -76,7 +87,11 @@ export function usePatternViewer(patternId: string): PatternViewer {
           return;
         }
 
-        loadedRef.current = { pattern: loaded.pattern, steps: loaded.steps };
+        loadedRef.current = {
+          pattern: loaded.pattern,
+          sections: loaded.sections,
+          steps: loaded.steps,
+        };
         const view = resolvePatternProgressView(
           loaded.steps,
           progress.getProgress(patternId),
@@ -84,6 +99,8 @@ export function usePatternViewer(patternId: string): PatternViewer {
         setState({
           status: 'ready',
           pattern: loaded.pattern,
+          sections: loaded.sections,
+          steps: loaded.steps,
           view,
           announcement: '',
         });
@@ -103,7 +120,10 @@ export function usePatternViewer(patternId: string): PatternViewer {
   const runCommand = useCallback(
     (
       work: () => void,
-      buildAnnouncement: (view: PatternProgressView) => string,
+      buildAnnouncement: (
+        view: PatternProgressView,
+        loaded: LoadedPattern,
+      ) => string,
     ) => {
       const loaded = loadedRef.current;
       if (loaded === undefined) {
@@ -119,8 +139,10 @@ export function usePatternViewer(patternId: string): PatternViewer {
         setState({
           status: 'ready',
           pattern: loaded.pattern,
+          sections: loaded.sections,
+          steps: loaded.steps,
           view,
-          announcement: buildAnnouncement(view),
+          announcement: buildAnnouncement(view, loaded),
         });
       } catch {
         setState({ status: 'failed' });
@@ -153,7 +175,7 @@ export function usePatternViewer(patternId: string): PatternViewer {
           );
           progress.setActiveStep(patternId, next ?? null);
         }
-      }, (view) => completionAnnouncement(view, stepId));
+      }, (view, latest) => completionAnnouncement(view, latest, stepId));
     },
     [patternId, progress, runCommand],
   );
@@ -164,7 +186,8 @@ export function usePatternViewer(patternId: string): PatternViewer {
         () => {
           progress.setStepCompleted(stepId, false);
         },
-        (view) => stepActionAnnouncement(view, stepId, 'reopened'),
+        (view, loaded) =>
+          stepActionAnnouncement(view, loaded, stepId, 'reopened'),
       );
     },
     [progress, runCommand],
@@ -176,7 +199,8 @@ export function usePatternViewer(patternId: string): PatternViewer {
         () => {
           progress.setActiveStep(patternId, stepId);
         },
-        (view) => stepActionAnnouncement(view, stepId, 'selected'),
+        (view, loaded) =>
+          stepActionAnnouncement(view, loaded, stepId, 'selected'),
       );
     },
     [patternId, progress, runCommand],
@@ -202,8 +226,26 @@ function stepNumber(view: PatternProgressView, stepId: string): number {
   return index === -1 ? 0 : index + 1;
 }
 
+/**
+ * The title of the section a step is in, only when the pattern has two or more
+ * sections (issue #86) — the same count rule as the viewer's headings, so a
+ * one-section pattern speaks exactly what it always has.
+ */
+function sectionTitleOf(
+  loaded: LoadedPattern,
+  stepId: string,
+): string | undefined {
+  if (loaded.sections.length < 2) {
+    return undefined;
+  }
+  const sectionId = loaded.steps.find((step) => step.id === stepId)?.sectionId;
+
+  return loaded.sections.find((section) => section.id === sectionId)?.title;
+}
+
 function completionAnnouncement(
   view: PatternProgressView,
+  loaded: LoadedPattern,
   stepId: string,
 ): string {
   const completed = `Step ${stepNumber(view, stepId)} completed.`;
@@ -214,11 +256,15 @@ function completionAnnouncement(
     return completed;
   }
 
-  return `${completed} Now on step ${stepNumber(view, view.currentStepId)}.`;
+  return `${completed} ${nowOnStepLabel(
+    stepNumber(view, view.currentStepId),
+    sectionTitleOf(loaded, view.currentStepId),
+  )}`;
 }
 
 function stepActionAnnouncement(
   view: PatternProgressView,
+  loaded: LoadedPattern,
   stepId: string,
   action: 'reopened' | 'selected',
 ): string {
@@ -226,5 +272,5 @@ function stepActionAnnouncement(
 
   return action === 'reopened'
     ? `Step ${number} reopened.`
-    : `Now on step ${number}.`;
+    : nowOnStepLabel(number, sectionTitleOf(loaded, stepId));
 }

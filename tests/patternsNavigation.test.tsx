@@ -1,5 +1,6 @@
 import { within } from '@testing-library/react-native';
 import {
+  act,
   fireEvent,
   renderRouter,
   screen,
@@ -214,7 +215,8 @@ describe('patterns navigation', () => {
       expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
     });
 
-    // The viewer stays one flat list (headings are #86) in reading order.
+    // The viewer reads the steps in reading order, numbered across the
+    // pattern, with the sections' headings above them (issue #86).
     expect(
       await screen.findByLabelText('Step 1 of 3, current step: Turn'),
     ).toBeOnTheScreen();
@@ -222,6 +224,228 @@ describe('patterns navigation', () => {
     expect(
       screen.getByLabelText('Step 3 of 3, to do: Chain 20'),
     ).toBeOnTheScreen();
+    // Scoped to the viewer's list: the editor is still mounted and uses the
+    // same heading labels.
+    const viewerList = screen.getByTestId('pattern-steps');
+    expect(
+      within(viewerList).getByRole('header', { name: 'Section 1 of 2: Body' }),
+    ).toBeOnTheScreen();
+    expect(
+      within(viewerList).getByRole('header', { name: 'Section 2 of 2: Steps' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('shows a section renamed in the editor as the viewer\'s heading on return (issue #86)', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPatternWithSections({
+      title: 'Sky Scarf',
+      sections: [
+        { title: 'Head', steps: ['Chain 20'] },
+        { title: 'Legs (Make 4)', steps: ['Turn'] },
+      ],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 2, current step: Chain 20');
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 2 of 2: Legs (Make 4)' });
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Rename section 2' }),
+    );
+    await fireEvent.changeText(screen.getByLabelText('Section 2 name'), 'Legs');
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Save section 2 name' }),
+    );
+    await screen.findByRole('header', { name: 'Section 2 of 2: Legs' });
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('pattern-steps')).getByRole('header', {
+          name: 'Section 2 of 2: Legs',
+        }),
+      ).toBeOnTheScreen();
+    });
+    expect(
+      within(screen.getByTestId('pattern-steps')).queryByRole('header', {
+        name: 'Section 2 of 2: Legs (Make 4)',
+      }),
+    ).not.toBeOnTheScreen();
+  });
+
+  // Fix loop 1 (verify blocker 1), reached through the editor: deleting the
+  // only step of the first section leaves [H Head, H Legs, Step 1, Step 2]
+  // with step 1 current. The first step of the pattern must not scroll the
+  // viewer on its next content-size change; before the fix it asked for index
+  // 1 (Legs' heading), past the title and the counter.
+  it('does not scroll to the first step of a pattern after the editor empties its first section (issue #86)', async () => {
+    const { FlatList } = jest.requireActual<typeof import('react-native')>(
+      'react-native',
+    );
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPatternWithSections({
+      title: 'Sky Scarf',
+      sections: [
+        { title: 'Head', steps: ['Chain 20'] },
+        { title: 'Legs', steps: ['Turn', 'Edge'] },
+      ],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 3, current step: Chain 20');
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 2: Head' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete step 1' }));
+    await screen.findByLabelText('Step 1 of 2: Turn');
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+    expect(
+      await screen.findByLabelText('Step 1 of 2, current step: Turn'),
+    ).toBeOnTheScreen();
+    const list = screen.getByTestId('pattern-steps');
+    expect(
+      within(list).getByRole('header', { name: 'Section 1 of 2: Head' }),
+    ).toBeOnTheScreen();
+
+    // One content-size change delivered synchronously, then the deferred task
+    // (`renderRouter` installs Jest's fake timers, so the task is run, not
+    // awaited).
+    await act(() => {
+      list.props.onContentSizeChange(390, 3000);
+    });
+    await act(() => {
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    scrollToIndex.mockRestore();
+  });
+
+  // The build skill's leave-by-tab-bar rule: the viewer stays mounted across
+  // a tab-bar leave, so its headings must follow the record it now shows —
+  // another record on the same route, then the first one again.
+  it('shows the headings for the record it shows after leaving by the tab bar (issue #86)', async () => {
+    const database = await createAppDatabase();
+    const sectioned = database.repositories.patterns.createPatternWithSections({
+      title: 'Little Frog',
+      sections: [
+        { title: 'Head', steps: ['Rnd 1'] },
+        { title: 'Body', steps: ['Rnd 2'] },
+      ],
+    });
+    const plain = database.repositories.patterns.createPattern({
+      title: 'Sky Scarf',
+      steps: ['Chain 20', 'Turn'],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${sectioned.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 2, current step: Rnd 1');
+    expect(
+      within(screen.getByTestId('pattern-steps')).getByRole('header', {
+        name: 'Section 2 of 2: Body',
+      }),
+    ).toBeOnTheScreen();
+
+    // Leave by the tab bar, open another record on the same route.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${plain.pattern.id}`);
+    });
+    await screen.findByLabelText('Step 1 of 2, current step: Chain 20');
+    expect(
+      within(screen.getByTestId('pattern-steps')).queryAllByRole('header', {
+        name: /^Section /,
+      }),
+    ).toHaveLength(0);
+
+    // And back to the first record: its headings again.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Little Frog'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${sectioned.pattern.id}`);
+    });
+    await screen.findByLabelText('Step 1 of 2, current step: Rnd 1');
+    expect(
+      within(screen.getByTestId('pattern-steps')).getByRole('header', {
+        name: 'Section 1 of 2: Head',
+      }),
+    ).toBeOnTheScreen();
+  });
+
+  it('drops the viewer\'s headings when the editor ungroups back to one section (issue #86)', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPatternWithSections({
+      title: 'Sky Scarf',
+      sections: [
+        { title: 'Head', steps: ['Chain 20'] },
+        { title: 'Body', steps: ['Turn'] },
+      ],
+    });
+
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${created.pattern.id}`,
+    });
+    await result;
+    await screen.findByLabelText('Step 1 of 2, current step: Chain 20');
+    expect(
+      within(screen.getByTestId('pattern-steps')).getByRole('header', {
+        name: 'Section 2 of 2: Body',
+      }),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Edit pattern' }),
+    );
+    await screen.findByRole('header', { name: 'Section 2 of 2: Body' });
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Ungroup section 2' }),
+    );
+    await screen.findByRole('header', { name: 'Section 1 of 1: Head' });
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await fireEvent.press(await screen.findByLabelText('Sky Scarf'));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe(`/patterns/${created.pattern.id}`);
+    });
+
+    // One section again: no heading at all, and the same two steps.
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('pattern-steps')).queryAllByRole('header', {
+          name: /^Section /,
+        }),
+      ).toHaveLength(0);
+    });
+    expect(
+      screen.getByLabelText('Step 1 of 2, current step: Chain 20'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Step 2 of 2, to do: Turn')).toBeOnTheScreen();
   });
 
   it('resolves /patterns/new to create mode, not an editor for a pattern named new', async () => {
@@ -486,6 +710,18 @@ describe('paste a pattern (issue #93)', () => {
       await screen.findByLabelText('Step 1 of 9, current step: Rnd 1: 6 sc in MR (6)'),
     ).toBeOnTheScreen();
     expect(screen.getByText('0 of 9 steps done')).toBeOnTheScreen();
+    // Issue #86: the viewer shows the paste's sections as headings. Items 0-9
+    // are rendered on open: Head (0), 4 steps, Eyes (5), 3 steps, Legs (9).
+    const viewerList = screen.getByTestId('pattern-steps');
+    for (const heading of [
+      'Section 1 of 4: Head',
+      'Section 2 of 4: Eyes (make 2)',
+      'Section 3 of 4: Legs (Make 4)',
+    ]) {
+      expect(
+        within(viewerList).getByRole('header', { name: heading }),
+      ).toBeOnTheScreen();
+    }
     expect(
       database.repositories.patterns
         .getPatternWithSteps(saved?.id ?? '')

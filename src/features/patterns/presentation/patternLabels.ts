@@ -116,6 +116,27 @@ export function sectionHeadingLabel(
   return `Section ${index + 1} of ${count}: ${title}`;
 }
 
+/**
+ * The viewer's "Now on step m" clause (issue #86). With a section title — only
+ * passed when the pattern has two or more sections — it names the section the
+ * maker is now in ("Now on step 4, in Body."), with no second full stop after a
+ * title that already ends in `.`, `!`, `?` or `…`; without one it is the clause
+ * the viewer has always spoken, word for word.
+ */
+export function nowOnStepLabel(
+  stepNumber: number,
+  sectionTitle: string | undefined,
+): string {
+  if (sectionTitle === undefined) {
+    return `Now on step ${stepNumber}.`;
+  }
+  // A title that already ends a sentence ("Finish. Then rest?") is not given a
+  // second full stop.
+  const end = /[.!?…]$/.test(sectionTitle) ? '' : '.';
+
+  return `Now on step ${stepNumber}, in ${sectionTitle}${end}`;
+}
+
 /** States pattern progress in words for a live region, never colour alone. */
 export function progressSummaryLabel(completed: number, total: number): string {
   return `${completed} of ${total} steps done`;

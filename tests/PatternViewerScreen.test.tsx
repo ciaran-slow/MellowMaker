@@ -19,6 +19,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { Repositories } from '@/data/contracts/appDatabase';
 import type { PatternProgress } from '@/data/contracts/progressRepository';
+import { applyBundledPatternSeed } from '@/data/seed/patternSeed';
 import type { StepView } from '@/domain/patterns/patternProgress';
 import { PatternViewerScreen } from '@/features/patterns/presentation/PatternViewerScreen';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
@@ -610,6 +611,499 @@ describe('PatternViewerScreen', () => {
       await screen.findByRole('header', { name: 'Long Blanket' });
 
       assertCurrentIsStepTwenty();
+    });
+  });
+
+  // Issue #86 — section headings in the viewer. With two or more sections, each
+  // section's title is a heading ITEM in the same `FlatList` data as the steps
+  // (plan D1), so a heading is an ordinary cell, measured by its own `onLayout`.
+  // A pattern with one section — every fixture above — is exactly as before.
+  describe('section headings (issue #86)', () => {
+    const HEAD_BODY = {
+      title: 'Little Frog',
+      sections: [
+        { title: 'Head', steps: ['Row 1', 'Row 2', 'Row 3'] },
+        { title: 'Body', steps: ['Row 4', 'Row 5', 'Row 6'] },
+      ],
+    };
+
+    /** Head(3) + Body(3), with steps 1..`completeThrough` complete. */
+    const createHeadBody = (
+      completeThrough = 0,
+    ): { readonly id: string; readonly stepIds: readonly string[] } => {
+      const created = repositories.patterns.createPatternWithSections(HEAD_BODY);
+      const ids = created.steps.map((step) => step.id);
+      for (const stepId of ids.slice(0, completeThrough)) {
+        repositories.progress.setStepCompleted(stepId, true);
+      }
+
+      return { id: created.pattern.id, stepIds: ids };
+    };
+
+    const openFrog = async (
+      id: string,
+      mountKey: string,
+    ): Promise<ReturnType<typeof screen.getByTestId>> => {
+      await render(tree(repositories, id, mountKey));
+      await screen.findByRole('header', { name: 'Little Frog' });
+
+      return screen.getByTestId('pattern-steps');
+    };
+
+    type Items = readonly { readonly kind: string; readonly id?: string }[];
+
+    it('S1: shows each section title as a heading inside the step list', async () => {
+      const frog = createHeadBody();
+      const list = await openFrog(frog.id, 's1');
+
+      const head = within(list).getByRole('header', {
+        name: 'Section 1 of 2: Head',
+      });
+      const body = within(list).getByRole('header', {
+        name: 'Section 2 of 2: Body',
+      });
+      expect(head).toHaveTextContent('Head', { exact: true });
+      expect(body).toHaveTextContent('Body', { exact: true });
+      // The editor's heading carriers (NativeWind is unresolved under Jest, so
+      // the class list is the observable form).
+      expect(String(head.props.className).split(/\s+/)).toEqual(
+        expect.arrayContaining(['text-heading', 'text-ink']),
+      );
+
+      // Each heading sits directly above its own steps, in render order.
+      const order = (list.props.data as Items).map((item) =>
+        item.kind === 'section' ? 'H' : 's',
+      );
+      expect(order).toStrictEqual(['H', 's', 's', 's', 'H', 's', 's', 's']);
+    });
+
+    it('S2: a one-section pattern shows no heading and the same rows as before (AC2)', async () => {
+      // The default "Steps" section (`createPattern`, as every migrated, form,
+      // save-as-pattern and paste-to-steps pattern has) …
+      await render(tree(repositories, patternId, 's2-steps'));
+      await screen.findByRole('header', { name: 'Test Scarf' });
+      const assertFlat = (stepCount: number): void => {
+        const list = screen.getByTestId('pattern-steps');
+        expect(
+          within(list).queryAllByRole('header', { name: /^Section / }),
+        ).toHaveLength(0);
+        const data = list.props.data as Items;
+        expect(data).toHaveLength(stepCount);
+        expect(data.every((item) => item.kind === 'step')).toBe(true);
+      };
+      assertFlat(3);
+
+      // … and a pasted pattern whose only heading was a real name (Q1 = A).
+      const pasted = repositories.patterns.createPatternWithSections({
+        title: 'Pasted Hat',
+        sections: [
+          { title: 'Instructions', steps: ['Ch 4', 'Join', 'Fasten off'] },
+        ],
+      });
+      await screen.rerender(tree(repositories, pasted.pattern.id, 's2-paste'));
+      await screen.findByRole('header', { name: 'Pasted Hat' });
+      assertFlat(3);
+      expect(screen.queryByText('Instructions')).not.toBeOnTheScreen();
+    });
+
+    it('S2: every bundled starter pattern shows no heading', async () => {
+      applyBundledPatternSeed(repositories.patterns);
+      const starters = repositories.patterns
+        .listPatterns()
+        .filter((pattern) => pattern.origin === 'bundled');
+      expect(starters).toHaveLength(6);
+
+      for (const starter of starters) {
+        const loaded = repositories.patterns.getPatternWithSteps(starter.id);
+        await render(tree(repositories, starter.id, starter.id));
+        await screen.findByRole('header', { name: starter.title });
+
+        const list = screen.getByTestId('pattern-steps');
+        expect(
+          within(list).queryAllByRole('header', { name: /^Section / }),
+        ).toHaveLength(0);
+        const data = list.props.data as Items;
+        expect(data.map((item) => item.kind)).toStrictEqual(
+          loaded?.steps.map(() => 'step'),
+        );
+        expect(data.map((item) => item.id)).toStrictEqual(
+          loaded?.steps.map((step) => step.id),
+        );
+      }
+    });
+
+    it('S3: numbers steps across the whole pattern, not per section', async () => {
+      const frog = createHeadBody();
+      await openFrog(frog.id, 's3');
+
+      // The first step of Body is step 4 of 6; per-section numbering would read
+      // "Step 1 of 3".
+      expect(
+        screen.getByLabelText('Step 4 of 6, to do: Row 4'),
+      ).toBeOnTheScreen();
+      expect(screen.getByText('0 of 6 steps done')).toBeOnTheScreen();
+    });
+
+    it('S4: names the section in "Now on step" with two or more sections, and speaks it on iOS', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      const frog = createHeadBody(2);
+      await openFrog(frog.id, 's4');
+      announce.mockClear();
+
+      // Step 3 is the last step of Head.
+      await fireEvent.press(screen.getByLabelText('Mark step 3 complete'));
+
+      expect(
+        screen.getByText('Step 3 completed. Now on step 4, in Body.'),
+      ).toBeOnTheScreen();
+      expect(screen.getByText('3 of 6 steps done')).toBeOnTheScreen();
+      expect(repositories.progress.getProgress(frog.id).activeStepId).toBe(
+        frog.stepIds[3],
+      );
+      // A completion keeps the headings: the command re-uses the loaded
+      // sections rather than dropping them.
+      expect(
+        screen.getByRole('header', { name: 'Section 2 of 2: Body' }),
+      ).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByLabelText('Work on step 5'));
+      expect(screen.getByText('Now on step 5, in Body.')).toBeOnTheScreen();
+
+      // The first section is named too, and "reopened" is unchanged.
+      await fireEvent.press(screen.getByLabelText('Reopen step 2'));
+      expect(screen.getByText('Step 2 reopened.')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByLabelText('Work on step 2'));
+      expect(screen.getByText('Now on step 2, in Head.')).toBeOnTheScreen();
+
+      const spoken = announce.mock.calls.map(([text]) => text);
+      expect(spoken).toEqual(
+        expect.arrayContaining([
+          'Step 3 completed. Now on step 4, in Body.',
+          'Now on step 5, in Body.',
+          'Step 2 reopened.',
+          'Now on step 2, in Head.',
+        ]),
+      );
+    });
+
+    it("S8: keeps the heading of an empty section, with the editor's line under it", async () => {
+      const created = repositories.patterns.createPatternWithSections({
+        title: 'Little Frog',
+        sections: [
+          { title: 'Head', steps: ['Row 1'] },
+          { title: 'Eyes', steps: [] },
+          { title: 'Body', steps: ['Row 2'] },
+        ],
+      });
+      const list = await openFrog(created.pattern.id, 's8');
+
+      expect(
+        within(list).getByRole('header', { name: 'Section 2 of 3: Eyes' }),
+      ).toBeOnTheScreen();
+      expect(
+        within(list).getByRole('header', { name: 'Section 3 of 3: Body' }),
+      ).toBeOnTheScreen();
+      expect(
+        within(list).getByText('No steps in this section yet.'),
+      ).toBeOnTheScreen();
+    });
+
+    it('S9: a pattern whose sections are all empty shows the empty state, not bare headings', async () => {
+      const created = repositories.patterns.createPatternWithSections({
+        title: 'Little Frog',
+        sections: [
+          { title: 'Head', steps: [] },
+          { title: 'Body', steps: [] },
+        ],
+      });
+      const list = await openFrog(created.pattern.id, 's9');
+
+      expect(
+        within(list).getByRole('header', { name: 'No steps yet' }),
+      ).toBeOnTheScreen();
+      expect(
+        within(list).queryAllByRole('header', { name: /^Section / }),
+      ).toHaveLength(0);
+    });
+
+    it('S7: gives every row a distinct key', async () => {
+      const frog = createHeadBody();
+      const list = await openFrog(frog.id, 's7');
+
+      const data = list.props.data as Items;
+      const keyOf = list.props.keyExtractor as (
+        item: unknown,
+        index: number,
+      ) => string;
+      const keys = data.map((item, index) => keyOf(item, index));
+      expect(new Set(keys).size).toBe(8);
+      // A step keeps the key it had before headings existed: its id.
+      expect(keys[1]).toBe(frog.stepIds[0]);
+    });
+
+    it('S7b: keys each rendered heading by its section id, even when two titles match', async () => {
+      const created = repositories.patterns.createPatternWithSections({
+        title: 'Little Frog',
+        sections: [
+          { title: 'Arm', steps: ['Row 1'] },
+          { title: 'Arm', steps: ['Row 2'] },
+        ],
+      });
+      const list = await openFrog(created.pattern.id, 's7b');
+
+      const data = list.props.data as Items;
+      const keyOf = list.props.keyExtractor as (
+        item: unknown,
+        index: number,
+      ) => string;
+      const keys = data.map((item, index) => keyOf(item, index));
+      expect(keys).toStrictEqual([
+        `section:${created.sections[0]?.id}`,
+        created.steps[0]?.id,
+        `section:${created.sections[1]?.id}`,
+        created.steps[1]?.id,
+      ]);
+      expect(new Set(keys).size).toBe(4);
+    });
+
+    it('S4b: ends the announcement once when the section title ends in punctuation', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      const created = repositories.patterns.createPatternWithSections({
+        title: 'Little Frog',
+        sections: [
+          { title: 'Start', steps: ['Row 1'] },
+          { title: 'Finish. Then rest?', steps: ['Row 2'] },
+        ],
+      });
+      await openFrog(created.pattern.id, 's4b');
+      announce.mockClear();
+
+      await fireEvent.press(screen.getByLabelText('Mark step 1 complete'));
+
+      expect(
+        screen.getByText(
+          'Step 1 completed. Now on step 2, in Finish. Then rest?',
+        ),
+      ).toBeOnTheScreen();
+      expect(announce.mock.calls.map(([text]) => text)).toContain(
+        'Step 1 completed. Now on step 2, in Finish. Then rest?',
+      );
+    });
+
+    /**
+     * One content-size change, then the deferred task flushed. The change is
+     * delivered synchronously inside one `act` (plan §6.4): the async
+     * `fireEvent` form can let the deferred attempt run early, the #92 flake.
+     */
+    const fireContentSizeChangeOnce = async (
+      list: ReturnType<typeof screen.getByTestId>,
+    ): Promise<void> => {
+      await act(() => {
+        list.props.onContentSizeChange(390, 3000);
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    it("S5: asks the restore for the LIST index: a heading for a section's first step, the row otherwise", async () => {
+      const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+
+      // Current = step 4, the first step of Body: its heading is item 4.
+      const first = createHeadBody(3);
+      await fireContentSizeChangeOnce(await openFrog(first.id, 's5-heading'));
+      expect(scrollToIndex).toHaveBeenCalledTimes(1);
+      expect(scrollToIndex).toHaveBeenLastCalledWith({
+        animated: false,
+        index: 4,
+        viewPosition: 0,
+      });
+
+      // Current = step 5: the row itself, item 6 (its step index, 4, would be
+      // Body's heading).
+      const middle = createHeadBody(4);
+      await fireContentSizeChangeOnce(await openFrog(middle.id, 's5-row'));
+      expect(scrollToIndex).toHaveBeenCalledTimes(2);
+      expect(scrollToIndex).toHaveBeenLastCalledWith({
+        animated: false,
+        index: 6,
+        viewPosition: 0,
+      });
+
+      // Current = step 1: its heading is row 0, already in view, so no call.
+      const top = createHeadBody(0);
+      await fireContentSizeChangeOnce(await openFrog(top.id, 's5-top'));
+      expect(scrollToIndex).toHaveBeenCalledTimes(2);
+    });
+
+    describe('S6: lands on the right row with headings above it, in emitter order', () => {
+      const HEADER_HEIGHT = 200;
+      const HEADING_HEIGHT = 40;
+      const ROW_HEIGHT = 80;
+
+      /** `VirtualizedListCellRenderer`'s cells, found as the #63 block does. */
+      const findListCells = (): ReturnType<typeof screen.getByTestId>[] => {
+        const cells: ReturnType<typeof screen.getByTestId>[] = [];
+        const collect = (node: ReturnType<typeof screen.getByTestId>): void => {
+          if (
+            node.type === 'View' &&
+            typeof node.props.onLayout === 'function' &&
+            typeof node.props.onFocusCapture === 'function'
+          ) {
+            cells.push(node);
+          }
+          for (const child of node.children) {
+            if (typeof child !== 'string') {
+              collect(child);
+            }
+          }
+        };
+        collect(screen.getByTestId('pattern-steps'));
+
+        return cells;
+      };
+
+      /**
+       * One fill batch as ONE synchronous JS entry, in Fabric's order: the
+       * content container's `onLayout` (which is `onContentSizeChange`), the
+       * list's own `onLayout`, then every cell's `onLayout` in index order —
+       * headings included, each measured by its own layout — and only after
+       * all of that the deferred task. A commit's layout events reach JS in one
+       * `EventQueue::flushEvents` entry, so nothing can run between them; one
+       * `act` reproduces that and cannot race (plan §6.4, #92).
+       */
+      const fireWholeBatch = async (
+        list: ReturnType<typeof screen.getByTestId>,
+      ): Promise<number> => {
+        const cells = findListCells();
+        const data = list.props.data as Items;
+        await act(() => {
+          list.props.onContentSizeChange(390, 3000);
+          list.props.onLayout({
+            nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
+          });
+          let y = HEADER_HEIGHT;
+          for (const [index, cell] of cells.entries()) {
+            const height =
+              data[index]?.kind === 'section' ? HEADING_HEIGHT : ROW_HEIGHT;
+            cell.props.onLayout({
+              nativeEvent: { layout: { x: 0, y, width: 390, height } },
+            });
+            y += height;
+          }
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        return cells.length;
+      };
+
+      it('a current step below two headings lands at its own offset', async () => {
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        // Current = step 5 (item 6): header 200 + Head 40 + three rows 240 +
+        // Body 40 + one row 80. A step-index target (4) would be Body's
+        // heading, at 480.
+        const frog = createHeadBody(4);
+        const list = await openFrog(frog.id, 's6-row');
+
+        expect(await fireWholeBatch(list)).toBe(8);
+
+        expect(scrollToOffset).toHaveBeenCalledTimes(1);
+        expect(scrollToOffset).toHaveBeenCalledWith({
+          animated: false,
+          offset: 600,
+        });
+      });
+
+      it("the first step of a section lands on its section's heading", async () => {
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        // Current = step 4, Body's first: Body's heading (item 4) at
+        // 200 + 40 + 240.
+        const frog = createHeadBody(3);
+        const list = await openFrog(frog.id, 's6-heading');
+
+        expect(await fireWholeBatch(list)).toBe(8);
+
+        expect(scrollToOffset).toHaveBeenCalledTimes(1);
+        expect(scrollToOffset).toHaveBeenCalledWith({
+          animated: false,
+          offset: 480,
+        });
+      });
+
+      it('the first step of the pattern still does not scroll', async () => {
+        const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        const frog = createHeadBody(0);
+        const list = await openFrog(frog.id, 's6-top');
+
+        expect(await fireWholeBatch(list)).toBe(8);
+
+        expect(scrollToIndex).not.toHaveBeenCalled();
+        expect(scrollToOffset).not.toHaveBeenCalled();
+      });
+
+      // Fix loop 1 (verify blocker 1), the verify's exact input: a pattern not
+      // yet started whose first section is empty. The list is
+      // [H Notes, H Body, Row 1, Row 2, Row 3]; before the fix the target was
+      // Body's heading (1) and the list scrolled to 240, past the title, the
+      // summary and the counter.
+      it('the first step of a pattern whose first section is empty does not scroll', async () => {
+        const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        const created = repositories.patterns.createPatternWithSections({
+          title: 'Lead Empty',
+          sections: [
+            { title: 'Notes', steps: [] },
+            { title: 'Body', steps: ['Row 1', 'Row 2', 'Row 3'] },
+          ],
+        });
+        await render(tree(repositories, created.pattern.id, 's6-lead-empty'));
+        await screen.findByRole('header', { name: 'Lead Empty' });
+        const list = screen.getByTestId('pattern-steps');
+
+        expect(await fireWholeBatch(list)).toBe(5);
+
+        expect(scrollToIndex).not.toHaveBeenCalled();
+        expect(scrollToOffset).not.toHaveBeenCalled();
+      });
+
+      // Verify V6: the target follows the CURRENT step, not the first
+      // incomplete one. Step 5 is current with steps 1-4 still to do.
+      it('a current step chosen ahead of earlier to-do steps lands at its own offset', async () => {
+        const scrollToOffset = jest
+          .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        const frog = createHeadBody(0);
+        repositories.progress.setActiveStep(frog.id, frog.stepIds[4] ?? null);
+        const list = await openFrog(frog.id, 's6-chosen');
+        expect(
+          screen.getByLabelText('Step 1 of 6, to do: Row 1'),
+        ).toBeOnTheScreen();
+
+        expect(await fireWholeBatch(list)).toBe(8);
+
+        expect(scrollToOffset).toHaveBeenCalledTimes(1);
+        expect(scrollToOffset).toHaveBeenCalledWith({
+          animated: false,
+          offset: 600,
+        });
+      });
     });
   });
 

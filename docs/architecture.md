@@ -1392,10 +1392,33 @@ step in the final fill batch would have no later fire to be rescued by. Deferrin
 to a macrotask is enough because the whole commit's layout events are flushed to
 JS in a single entry (`EventQueue::flushEvents`) and JavaScript is
 single-threaded, so a task queued from the first of them cannot run until the last
-has returned. The restore is
+has returned. **Since issue #86 the restore's target is a list index, not a step
+index.** With two or more sections the viewer's section headings are ordinary
+items in the same `FlatList` data (`patternViewerListItems.ts`), not a
+`SectionList` and not sticky headers; a heading cell is measured by its own
+`onLayout`, relative to the content container, exactly like a step, so the
+header-aware rule above covers it with no change to `usePatternPositionRestore`.
+The screen passes `restoreTargetIndex(items)`: the current step's row, or its
+section's heading when it is the first step of that section, so a maker reopens
+seeing which part of the make they are in. When the current step is the first
+step of the whole pattern — no step row precedes it, however many headings do,
+empty sections included — the target is `0`, which the hook's `<= 0` guard reads
+as "already there", so a pattern not yet started never scrolls on open (#86's fix
+loop: a leading empty section had made it scroll past the chrome). Heading keys
+are prefixed (`section:<id>`) because `VirtualizedList` caches each cell's
+measured metrics by key and `getCellMetrics` rejects a cached frame whose
+recorded index differs from the asked-for one, so a heading sharing a key with a
+step would leave one of them with the average-length estimate instead of its own
+measured offset. A
+pattern with one section has no heading, so its items, indices and offsets are
+the steps' own. The restore is
 **once per mount**: a completion tap or a counter tap can never move the list out
 from under a maker mid-read, and returning to a still-mounted viewer from the
-editor keeps the native scroll position rather than re-snapping. The
+editor keeps the native scroll position rather than re-snapping. Since #91 the
+viewer's route keys the screen on the pattern id, so "once per mount" means once
+per record per visit sequence: a *different* pattern is a fresh mount and
+restores to its own current step, while the *same* pattern re-opened from the
+library is not a mount and does not restore again (tracked by #89). The
 `ListHeaderComponent` must be an element of a module-level component
 type, never an inline `() => (…)`, which is a new component type on every render
 and would remount the header — tearing down a WebView player mid-session. A list
@@ -1450,15 +1473,73 @@ reviews, and can act on, what the data looked like on their first visit. That
 mistake has now been made three times — #11 (the guide WebView kept alive after
 blur), #43 (`useFocusEffect` reload on the working view), #51 (the save-as-pattern
 review re-seeded on focus) — so treat "hidden tab screens stay mounted" as a
-property of this navigator, not a surprise.
+property of this navigator, not a surprise. Both editors joined the rule with
+#91 (`usePatternEditor.refresh`, `useGuideEditor.reload`): a record deleted
+while its editor sat hidden reads as missing on return, and the re-read never
+passes through `loading`, so a typed draft on the same record survives it.
+
+**A route with a dynamic segment renders its screen keyed on its param (#91).**
+Opening record B after record A is not a new screen here: `TabRouter`'s
+`NAVIGATE` branch (`expo-router/build/react-navigation/routers/TabRouter.js`)
+finds the existing route by name and rewrites its `params`, keeping `route.key`
+because no `getId` is configured. Without a key the screen re-renders with B's id
+and every `useState`/`useRef` below it survives — and the data hooks never pass
+through `loading` on an id change, so a `ready` subtree seeded from A stays
+mounted. That carried A's title and notes into B's editor (and Save details
+wrote them onto B), A's counter rename draft onto B's counter, A's staged guide
+paste onto B's guide, A's section status line and "New section name" draft, a
+confirmation dialog opened on A onto B after a params-only navigation (a
+`mellowmaker://` deep link; no blur, so cancel-on-blur cannot reach it), and a
+late metadata response for A into B's editor. So each of the six dynamic routes
+— `patterns/[patternId]`, `patterns/[patternId]/edit`, `guides/[guideId]`,
+`guides/[guideId]/edit`, `guides/[guideId]/save-as-pattern`,
+`dictionary/[stitchId]` — renders `<Screen key={param} …/>` in its route file,
+and another record is a fresh mount. The identity is the **route param string**,
+never the loaded row, its `updated_at` or a focus count, so a re-read of the
+*same* record (a step add/move/delete, the focus re-read, a metadata refresh)
+never remounts and never clears a draft. Focus-scoped work survives the remount:
+`useFocusEffect` runs on mount when the screen is already focused and cleans up
+on unmount, so after a params-only remount exactly one `useBackToParent`
+listener is live beside expo-router's container (two in all), and arriving at B
+costs exactly one read on the Jest router, where the load microtask is faked
+(`tests/focusReadBudget.test.tsx`); under a real scheduler a first arrival may
+read twice — bounded, not a loop, and the same shape the working views already
+had — which is not established either way. B starts at the top
+of its scroll surface; returning to the same record keeps its position.
+Owner decision (issue #91, Q1 = a): an unsaved edit is kept while the maker is
+away from the *same* record, is gone once another record was opened on that
+screen in between, and never appears on another record. The three
+routes with no param that commit a draft stay mounted too, and nothing resets
+them unless they reset themselves. Their identity is the commit: `/patterns/new`
+keys its create form on a create count and `/guides/import` keys its import flow
+on an import count, each bumped by a successful create before the navigation,
+so the whole draft — children's state included (an un-added step, the link
+field) — starts fresh, while a draft that was never committed keeps its key
+and survives a visit elsewhere. The key moves only after a successful create.
+A failed guide create keeps its review; a failed pattern create does not keep
+its draft, because `createDraftPattern` sets the editor `failed`, which unmounts
+the form (pre-existing; tracked by #117). `/patterns/paste`
+resets its own phase on save, before the navigation (§9.4), which unmounts
+every review child. A hand-written list of fields to clear is what missed the
+un-added step (#91's verify), so prefer the key. `tests/recordIdentityConvention.test.ts`
+walks `src/app/` and fails any dynamic route whose `@/`-imported elements are not
+keyed on every param of the path, any `_layout` inside a dynamic segment, any
+file outside `src/app/` that reads the route itself (`useLocalSearchParams` and
+kin), so a screen learns its record only through the keyed prop, and any
+static route that is unclassified or that commits a draft (its screen or a
+feature module that screen imports calls `create…(`/`save…(`) without naming a
+fresh-after-commit and an abandoned-draft router case. Rejected: `getId` /
+`dangerouslySingular` on `Tabs.Screen`, which buys the same remount by changing
+navigation state through an API marked unstable.
 
 The **dependency array of that focus callback is itself load-bearing**:
 `useFocusEffect` re-runs the callback whenever its identity changes while the
 screen is focused, so it must depend only on the stable `refresh`/`reload`, never
 on the per-render state or view model — a read produces new state, which would
 re-arm the effect, which reads again. `tests/focusReadBudget.test.tsx` pins one
-bounded read per focus for all five screens by counting repository calls on the
-real router; the isolated screen suites cannot, because they mock
+bounded read per focus for every such screen (both editors since #91, plus one
+read on arriving at another record) by counting repository calls on the real
+router; the isolated screen suites cannot, because they mock
 `useFocusEffect` as a capture and fire it themselves.
 
 A screen that holds a **resource** — a media/WebView player, a subscription, or
