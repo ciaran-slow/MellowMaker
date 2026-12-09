@@ -202,7 +202,7 @@ Seed updates must not overwrite maker-created data.
 
 - **NFR-11:** The app shall not commit or bundle private provider credentials, signing secrets, or developer-machine configuration.
 - **NFR-12:** Imported remote text shall never be executed as code or markup.
-- **NFR-13:** Maker-created pattern, note, progress, and guide content shall remain on device in PRD0 unless a later feature explicitly introduces sharing or synchronization.
+- **NFR-13:** Maker-created pattern, note, progress, and guide content shall remain on device in PRD0 unless a later feature explicitly introduces sharing or synchronization. Exception (owner decision, issue #111, 2026-12-08): an installed build's launch-time update check sends Expo's update service device and install data — the platform, the runtime version, a persistent per-install identifier, update ids and, on iOS after a crash during startup or within 10 seconds of the first screen, up to 1,024 characters of an error message. The app's own error messages carry no maker content (`tests/loggingHygiene.test.ts` T4); third-party libraries' messages are not established. `docs/architecture.md` §12 lists exactly what is sent and what is not established.
 
 ### Maintainability and quality
 
@@ -294,7 +294,9 @@ These decisions should be resolved in the issue that first implements them:
    `docs/architecture.md` §9.
 7. ~~Whether analytics or crash reporting is appropriate and what privacy
    disclosure it requires.~~ Resolved (issue #13): **no analytics, crash
-   reporting, or telemetry in PRD0** — nothing leaves the device (NFR-13).
+   reporting, or telemetry in PRD0** — no maker content leaves the device; the
+   launch-time update check is the stated exception (`docs/architecture.md` §12;
+   NFR-13).
    Enforced by `tests/analyticsAbsent.test.ts` (dependency/plugin denylist) and
    the #12 offline no-egress suite. Any future adoption requires a separate
    decision with its own privacy disclosure. See `docs/architecture.md` §12.

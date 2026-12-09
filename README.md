@@ -13,7 +13,17 @@ A bright, offline-first crochet companion for iOS and Android, built with React 
 
 ## Privacy by design
 
-The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. A pasted pattern is read on your phone, with no network and no AI model, and only the parts you keep are saved; the pasted text itself is not stored. None of your patterns, notes, progress or pasted text is sent off the device. An installed build does check Expo's update service at launch for a newer version of the app's own code; that request carries the app and platform version, never your content.
+The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. A pasted pattern is read on your phone, with no network and no AI model, and only the parts you keep are saved; the pasted text itself is not stored. None of your patterns, notes, progress or pasted text is sent off the device; `tests/offlineColdStart.test.tsx`, `tests/youtubeOembedGateway.test.ts` and `tests/loggingHygiene.test.ts` pin this for the app's own code.
+
+**The update check.** Each time an installed build starts (not Expo Go), it asks Expo's update service whether a newer version of the app's own code exists. The app does not wait for the answer (pinned by `tests/easConfig.test.ts`), and if the check fails or the phone is offline it runs the code already on the phone. That request sends:
+
+- the platform name (`android` or `ios`) and the app's runtime version (`1.0.0`);
+- the update channel the build listens on;
+- the ids of the installed, built-in and recently failed code bundles;
+- a random install id. It is created on the first check and kept on the phone until the app is uninstalled or its data is cleared, so Expo can recognise the same install across launches;
+- on iPhone only, if the app crashed while starting or within 10 seconds of its first screen, up to 1,024 characters of that error message, sent once. The app's own error messages contain no pattern text (pinned by `tests/loggingHygiene.test.ts`); messages raised inside third-party libraries have not been checked.
+
+Downloading an update fetches each file with the same install id and bundle ids. Like any connection, the requests show your IP address to the service. What Expo records and how long it keeps it is not established by this project, and neither is the exact form of the channel header, any headers Expo's service asks the app to send back, the User-Agent, or whether a phone backup carries the install id to a new phone. [Architecture §12](docs/architecture.md#12-error-handling-and-observability) lists every item with the library source file it was read from.
 
 ## Status
 
@@ -64,13 +74,19 @@ Friends and family can install an Android APK from a link, with no Play Store ac
 
 ```sh
 eas login
-eas init                                         # once: links this folder to an Expo project
-eas update:configure                             # once: writes the update URL into app.json
 eas build --profile preview --platform android   # prints an install link and QR code
 eas update --branch preview --message "What changed"
 ```
 
+`app.json` already links this repository to its Expo project, so there is no `eas init` step.
+
 An update reaches a phone on the second launch after it is published: the first launch downloads it, the next one runs it. An update can only change JavaScript and assets. Adding or upgrading a native module needs a new build, and `version` in `app.json` must be bumped first so older installs do not receive code they cannot run.
+
+### From a clean clone or a fork
+
+`npm start`, the tests, typecheck and lint need no Expo account and none of the settings below.
+
+`app.json` links to the maintainer's Expo project (`owner`, `extra.eas.projectId` and `updates.url`). So `eas build` and `eas update` work only for members of that Expo account; for anyone else, eas-cli checks the project id and owner against the Expo account and stops with an error (`eas-cli` `getProjectIdAsync.js`). To build your own copy, remove those three settings, then run `eas init` and `eas update:configure`. Run both: without `updates.url` the generated configuration switches over-the-air updates off (`@expo/config-plugins` `build/utils/Updates.js`, `getUpdatesEnabled`; measured on `main` before #111), and this project has not established that eas-cli warns about it.
 
 ## Docs
 
