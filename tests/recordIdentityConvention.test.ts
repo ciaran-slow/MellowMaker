@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import ts from 'typescript';
 
+import { parseSource, syntaxErrors } from './support/parseSource';
+
 /**
  * Issue #91: record-identity convention guard (architecture §10).
  *
@@ -148,13 +150,15 @@ function routeViolations(relative: string, source: string): string[] {
     ];
   }
 
-  const file = ts.createSourceFile(
-    relative,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  // Parsed as its own extension says, and refused when it does not parse: a
+  // `.ts` file read as TSX misreads a generic arrow function as JSX and hides
+  // everything after it from this walk (the #118 review of PR #102; the same
+  // defect class #95's fix loop 2 closed in `parseSource`).
+  const file = parseSource(relative, source);
+  const errors = syntaxErrors(file);
+  if (errors.length > 0) {
+    throw new Error(`${relative} did not parse: ${errors.join('; ')}`);
+  }
 
   const fromApp = new Set<string>();
   for (const statement of file.statements) {
@@ -344,6 +348,22 @@ describe('record-identity convention: a dynamic route keys its screen on its par
       expect(
         screenViolations('src/ui/example/useExample.ts', 'const route = useRoute();'),
       ).toHaveLength(1);
+    });
+
+    it('(h) a `.ts` file in a dynamic segment is parsed as TS: a generic arrow function is not misread as JSX', () => {
+      expect(() =>
+        routeViolations(
+          'src/app/(tabs)/patterns/[patternId]/pick.ts',
+          'export const pick = <Value>(value: Value): Value => value;\n' +
+            'export default function Route() { return null; }\n',
+        ),
+      ).not.toThrow();
+    });
+
+    it('(i) a route file that does not parse is refused, naming the file, rather than walked', () => {
+      expect(() =>
+        routeViolations(patternRoute, route('<PatternEditorScreen key={patternId} patternId={patternId}')),
+      ).toThrow(`${patternRoute} did not parse:`);
     });
 
     it('positives: a keyed screen, a static route, a template key and a Redirect pass', () => {
