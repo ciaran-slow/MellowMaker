@@ -6,7 +6,13 @@ import { ActivityIndicator, FlatList, Text, View } from 'react-native';
 import type { CounterOwner } from '@/data/contracts/counterRepository';
 import type { PatternProgressView } from '@/domain/patterns/patternProgress';
 import { progressSummaryLabel } from '@/features/patterns/presentation/patternLabels';
+import { PatternViewerSectionHeading } from '@/features/patterns/presentation/PatternViewerSectionHeading';
 import { PatternViewerStepRow } from '@/features/patterns/presentation/PatternViewerStepRow';
+import {
+  buildPatternViewerListItems,
+  patternViewerListKey,
+  restoreTargetIndex,
+} from '@/features/patterns/presentation/patternViewerListItems';
 import {
   useCounter,
   type CounterController,
@@ -85,18 +91,34 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
 
   const { state } = viewer;
 
-  // Exactly one step is ever `current` (`resolvePatternProgressView`), and there
-  // is none at all when the pattern is empty or fully complete — `findIndex`
-  // returns -1 there, which the hook's `<= 0` guard treats as "nothing to do".
-  const currentStepIndex =
-    state.status === 'ready'
-      ? state.view.steps.findIndex((step) => step.status === 'current')
-      : undefined;
+  // The list's rows: with two or more sections, each section's heading then its
+  // steps; otherwise the steps alone, exactly as before sections existed
+  // (issue #86). Headings are ordinary items in the same data.
+  const items = useMemo(
+    () =>
+      state.status === 'ready'
+        ? buildPatternViewerListItems(
+            state.sections,
+            state.steps,
+            state.view.steps,
+          )
+        : [],
+    [state],
+  );
+
+  // A LIST index, not a step index: the current step's row, or its section's
+  // heading when it is the first step of that section. Exactly one step is ever
+  // `current` (`resolvePatternProgressView`), and there is none at all when the
+  // pattern is empty or fully complete — that is -1, which the hook's `<= 0`
+  // guard treats as "nothing to do", as it does 0 (the first row is already in
+  // view).
+  const restoreIndex =
+    state.status === 'ready' ? restoreTargetIndex(items) : undefined;
   const {
     onContentSizeChange: onStepsContentSizeChange,
     onScrollToIndexFailed: onStepsScrollToIndexFailed,
     registerList: registerStepList,
-  } = usePatternPositionRestore(currentStepIndex);
+  } = usePatternPositionRestore(restoreIndex);
 
   // VoiceOver never reads a live region, so the failure titles are spoken
   // through the iOS announcement seam as well (A11Y-07); Android hears the
@@ -211,10 +233,14 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
             gap: tokens.spacing[3],
             paddingBottom: contentInsets.paddingBottom,
           }}
-          data={state.view.steps}
-          keyExtractor={(step) => step.id}
+          data={items}
+          keyExtractor={patternViewerListKey}
           /*
-            Opening at the maker's current step (issue #63). `onContentSizeChange`
+            Opening at the maker's current step (issue #63). The index it is
+            given is a LIST index (issue #86): section headings are ordinary
+            cells in this data, measured by their own `onLayout` like any step,
+            so the header-aware offset below covers them unchanged; the first
+            step of a section opens at its heading. `onContentSizeChange`
             is the single trigger: it fires once the content container — the
             header cell included — has been laid out, and re-fires on each fill
             batch, so the retry and the convergence are the same mechanism. It is
@@ -269,21 +295,30 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
               </CraftPressable>
             </View>
           }
-          renderItem={({ item }) => (
-            <PatternViewerStepRow
-              onComplete={() => {
-                viewer.completeStep(item.id);
-              }}
-              onReopen={() => {
-                viewer.reopenStep(item.id);
-              }}
-              onSelect={() => {
-                viewer.selectStep(item.id);
-              }}
-              step={item}
-              total={state.view.totalCount}
-            />
-          )}
+          renderItem={({ item }) =>
+            item.kind === 'section' ? (
+              <PatternViewerSectionHeading
+                count={item.count}
+                empty={item.empty}
+                index={item.index}
+                title={item.title}
+              />
+            ) : (
+              <PatternViewerStepRow
+                onComplete={() => {
+                  viewer.completeStep(item.id);
+                }}
+                onReopen={() => {
+                  viewer.reopenStep(item.id);
+                }}
+                onSelect={() => {
+                  viewer.selectStep(item.id);
+                }}
+                step={item}
+                total={state.view.totalCount}
+              />
+            )
+          }
           testID="pattern-steps"
         />
       ) : null}

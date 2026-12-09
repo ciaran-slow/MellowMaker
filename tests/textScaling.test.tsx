@@ -4,6 +4,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react-native';
 
 import { GuideViewerStepRow } from '@/features/guides/presentation/GuideViewerStepRow';
+import { PatternViewerSectionHeading } from '@/features/patterns/presentation/PatternViewerSectionHeading';
 import { PatternViewerStepRow } from '@/features/patterns/presentation/PatternViewerStepRow';
 
 /**
@@ -90,6 +91,26 @@ describe('text scaling policy (A11Y-05)', () => {
     const instruction = screen.getByText(LONG_INSTRUCTION);
     expect(instruction).toBeOnTheScreen();
     expect(instruction.props.numberOfLines).toBeUndefined();
+  });
+
+  it('renders a long pattern section heading in full (issue #86)', async () => {
+    const title =
+      'Body, worked in continuous rounds from the base upwards with the colour changes at the start of every fourth and eighth round';
+    expect(title.length).toBeGreaterThan(120);
+    await render(
+      <PatternViewerSectionHeading
+        count={3}
+        empty={false}
+        index={1}
+        title={title}
+      />,
+    );
+
+    const heading = screen.getByRole('header', {
+      name: `Section 2 of 3: ${title}`,
+    });
+    expect(heading).toHaveTextContent(title, { exact: true });
+    expect(heading.props.numberOfLines).toBeUndefined();
   });
 
   it('renders a long guide step instruction, transcript, and note in full', async () => {

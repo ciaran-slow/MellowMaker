@@ -1392,7 +1392,26 @@ step in the final fill batch would have no later fire to be rescued by. Deferrin
 to a macrotask is enough because the whole commit's layout events are flushed to
 JS in a single entry (`EventQueue::flushEvents`) and JavaScript is
 single-threaded, so a task queued from the first of them cannot run until the last
-has returned. The restore is
+has returned. **Since issue #86 the restore's target is a list index, not a step
+index.** With two or more sections the viewer's section headings are ordinary
+items in the same `FlatList` data (`patternViewerListItems.ts`), not a
+`SectionList` and not sticky headers; a heading cell is measured by its own
+`onLayout`, relative to the content container, exactly like a step, so the
+header-aware rule above covers it with no change to `usePatternPositionRestore`.
+The screen passes `restoreTargetIndex(items)`: the current step's row, or its
+section's heading when it is the first step of that section, so a maker reopens
+seeing which part of the make they are in. When the current step is the first
+step of the whole pattern — no step row precedes it, however many headings do,
+empty sections included — the target is `0`, which the hook's `<= 0` guard reads
+as "already there", so a pattern not yet started never scrolls on open (#86's fix
+loop: a leading empty section had made it scroll past the chrome). Heading keys
+are prefixed (`section:<id>`) because `VirtualizedList` caches each cell's
+measured metrics by key and `getCellMetrics` rejects a cached frame whose
+recorded index differs from the asked-for one, so a heading sharing a key with a
+step would leave one of them with the average-length estimate instead of its own
+measured offset. A
+pattern with one section has no heading, so its items, indices and offsets are
+the steps' own. The restore is
 **once per mount**: a completion tap or a counter tap can never move the list out
 from under a maker mid-read, and returning to a still-mounted viewer from the
 editor keeps the native scroll position rather than re-snapping. The
