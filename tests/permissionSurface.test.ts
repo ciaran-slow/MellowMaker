@@ -85,16 +85,11 @@ function libraryManifests(): LibraryManifest[] {
   ].sort();
 
   return names.flatMap((name) => {
-    let packageJson: string;
-    try {
-      packageJson = require.resolve(`${name}/package.json`, {
-        paths: [repoRoot, expoDir],
-      });
-    } catch {
-      // A package whose `exports` hides its package.json, or a type-only
-      // dependency; it carries no native manifest we could read here.
-      return [];
-    }
+    // Throws for a package it cannot resolve, so the walk can never shrink
+    // silently: a new dependency is covered until someone handles it here.
+    const packageJson = require.resolve(`${name}/package.json`, {
+      paths: [repoRoot, expoDir],
+    });
     const manifest = path.join(
       path.dirname(packageJson),
       'android',
