@@ -1671,7 +1671,9 @@ order (plain, quoted or computed-literal key), that is `patterns`, `guides` or
 `dictionary` once a `?query` or `#hash`, a leading `/`, a `(tabs)/` group and
 trailing `/`s are removed; each branch has a known-bad sample there.
 `/dictionary` stays banned although a replace onto route 0 is not #95's
-defect, so the ban does not depend on tab order. What gets past it: a router
+defect, so the ban does not depend on tab order. Any spelling not listed is
+not claimed; among those that get past it: `Expo.useRouter().replace(…)`,
+`(0, router.replace)(…)`, a spread `pathname`, a router
 under any other name (a router passed in as `nav`, `props.router`),
 `router.replace.call(…)` / `.bind(…)`, a path built at run time or chosen by an
 expression (a variable, a template with substitutions, a shorthand
