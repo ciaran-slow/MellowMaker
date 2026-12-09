@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -40,7 +41,19 @@ type GuideEditorScreenProps = {
 
 export function GuideEditorScreen({ guideId }: GuideEditorScreenProps) {
   const editor = useGuideEditor(guideId);
+  const { reload } = editor;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  // Re-read on focus, so a guide deleted while this hidden editor stayed
+  // mounted reads as missing rather than as an editable form (issue #91). It
+  // never passes through `loading`, so the form and its drafts stay mounted.
+  // Depends on the stable `reload`, never the per-render `editor`, so a focused
+  // screen reads once rather than looping (architecture §10).
+  useFocusEffect(
+    useCallback(() => {
+      reload();
+    }, [reload]),
+  );
 
   // The back control and Android system back both navigate to the route's
   // parent (architecture §10): the guide this editor belongs to, which is what
@@ -174,8 +187,10 @@ function EditGuideForm({
   steps,
   onRequestDelete,
 }: EditGuideFormProps) {
-  // Seeded once on entering edit mode; a step mutation re-reads the guide but
-  // must not clobber an in-progress title or notes edit.
+  // Seeded once per mount; the route keys this screen on the record id, so
+  // another record is a fresh mount, while a re-read of this one (a step
+  // mutation, a focus re-read, a metadata refresh) never re-seeds an
+  // in-progress edit (#91).
   const [title, setTitle] = useState(guide.title);
   const [notes, setNotes] = useState(guide.notes ?? '');
 

@@ -59,7 +59,13 @@ export interface GuideImport {
  * resolves to a `review` phase with blank editable fields, never a crash, so the
  * maker can always continue manually.
  */
-export function useGuideImport(): GuideImport {
+export function useGuideImport(
+  /**
+   * Called after a guide is saved, before the navigation to it, so the caller
+   * can start the next import fresh (issue #91). Not called when the save throws.
+   */
+  onCreated?: () => void,
+): GuideImport {
   const { guides } = useRepositories();
   const gateway = useGuideMetadataGateway();
   const router = useRouter();
@@ -183,13 +189,14 @@ export function useGuideImport(): GuideImport {
       };
 
       const saved = guides.saveImportedGuide({ guide, steps: [] });
+      onCreated?.();
 
       router.replace({
         pathname: '/guides/[guideId]',
         params: { guideId: saved.guide.id },
       });
     },
-    [phase, guides, router],
+    [phase, guides, router, onCreated],
   );
 
   const resetToInput = useCallback(() => {

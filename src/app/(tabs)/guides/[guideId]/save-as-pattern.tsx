@@ -5,5 +5,7 @@ import { SaveGuideAsPatternScreen } from '@/features/guides/presentation/SaveGui
 export default function SaveGuideAsPatternRoute() {
   const { guideId } = useLocalSearchParams<{ guideId: string }>();
 
-  return <SaveGuideAsPatternScreen guideId={guideId} />;
+  // Keyed on the record id: this hidden tab route stays mounted, so another
+  // record must be a fresh screen, never this one's drafts (architecture §10, #91).
+  return <SaveGuideAsPatternScreen key={guideId} guideId={guideId} />;
 }

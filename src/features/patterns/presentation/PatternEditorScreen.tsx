@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { type Href, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { type Href, useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -47,7 +47,22 @@ type PatternEditorScreenProps = {
 export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
   const router = useRouter();
   const editor = usePatternEditor(patternId);
+  const { refresh } = editor;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // How many patterns this New pattern screen has created: the create form's
+  // identity (see its `key` below).
+  const [createCount, setCreateCount] = useState(0);
+
+  // Re-read on focus, so a pattern deleted while this hidden editor stayed
+  // mounted reads as missing rather than as an editable form (issue #91). It
+  // never passes through `loading`, so the form and its drafts stay mounted.
+  // Depends on the stable `refresh`, never the per-render `editor`, so a
+  // focused screen reads once rather than looping (architecture §10).
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
 
   // The back control and Android system back both navigate to the route's
   // parent (architecture §10): the library for `/patterns/new`, the pattern's
@@ -93,11 +108,18 @@ export function PatternEditorScreen({ patternId }: PatternEditorScreenProps) {
 
         {state.status === 'create' ? (
           <CreatePatternForm
+            // `/patterns/new` has no record id, so its identity is the create:
+            // each successful create remounts the form, resetting every draft
+            // it holds, its children's included (issue #91, fix loop 1). A
+            // draft that was never created keeps its key and survives a visit
+            // elsewhere.
+            key={createCount}
             onPaste={() => {
               router.push('/patterns/paste');
             }}
             onCreate={editor.createDraftPattern}
             onCreated={(id) => {
+              setCreateCount((count) => count + 1);
               router.replace({
                 pathname: '/patterns/[patternId]',
                 params: { patternId: id },
@@ -242,6 +264,10 @@ function CreatePatternForm({
 
     const id = onCreate(input);
     if (id !== undefined) {
+      // The caller remounts this form only after a successful create, so the
+      // next New pattern starts empty (issue #91). A failed create does not
+      // reach here: `createDraftPattern` sets the editor `failed`, which
+      // unmounts this form and loses the draft (tracked by #117).
       onCreated(id);
     }
   }
@@ -343,8 +369,9 @@ function EditPatternForm({
   steps,
   onRequestDelete,
 }: EditPatternFormProps) {
-  // Seeded once on entering edit mode; a step mutation re-reads the pattern but
-  // must not clobber an in-progress title or notes edit.
+  // Seeded once per mount; the route keys this screen on the record id, so
+  // another record is a fresh mount, while a re-read of this one (a step
+  // mutation, a focus re-read) never re-seeds an in-progress edit (#91).
   const [title, setTitle] = useState(pattern.title);
   const [notes, setNotes] = useState(pattern.notes ?? '');
 

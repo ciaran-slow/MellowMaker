@@ -83,8 +83,11 @@ export interface PatternPositionRestore {
  * cap is reached, or there is nothing to restore to, it settles. A completion tap
  * or a counter tap can therefore never yank a maker away from what they are
  * reading, and returning to a still-mounted viewer (from the editor) keeps the
- * native scroll position rather than re-snapping. A genuine reopen from the
- * library is a fresh mount, so it restores again — to wherever the maker now is.
+ * native scroll position rather than re-snapping. The viewer's route keys the
+ * screen on the pattern id (architecture §10, #91), so opening a *different*
+ * pattern is a fresh mount and restores to that pattern's current step. Opening
+ * the *same* pattern again from the library is not a mount — the hidden tab
+ * route stayed mounted — so it does not restore again; that half is #89.
  *
  * All state lives in refs, so the policy never causes a render of its own.
  *
