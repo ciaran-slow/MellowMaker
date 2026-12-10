@@ -221,6 +221,12 @@ things **in the same exchange, before posting**:
   reported, is asked again in the same exchange.** If the owner does not run it,
   propose the follow-up as an issue. The edge tap went unreported in #42's pass
   and again in #79's (`079-issue-79.md` §2).
+- [ ] **Build the question from the tags, not from a summary.** Run
+  `node scripts/device-question.js docs/runbooks/deferred-smokes/<entry>.md …`
+  for every entry the build carries and send what it prints, so every `[AC]`
+  step is asked by number. The 2026-12-08 question paraphrased the batch's
+  scripts. It dropped #91's `[AC2]` step 2 and #86's `[AC1]` step 3, so "Passed
+  on both phones" covered neither, and both had to be asked again the next day.
 
 **Any owner decision that withdraws or grants a deferral, or changes a
 criterion, while a PR is open updates the records that quote it in the same

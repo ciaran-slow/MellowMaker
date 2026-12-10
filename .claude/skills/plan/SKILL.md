@@ -479,6 +479,22 @@ returns to the **same** record and then to **another** record on the same route,
 and asserts what is shown and what the next event does (#73: a dialog left open
 across a tab press lost system back to the screen behind it on re-entry).
 
+**Another record on the same route is a revisit too (#91).** Opening record B
+after A rewrites the same mounted route's params, so item 3's case also opens
+**another record** on that route and asserts B's values, and that B's Save writes
+B's. The editors predate this checklist (#23, #33) and its case only changed the
+same row, so Save details could write A's title onto B from August until a
+review of another issue found it in November. The remedy is
+already in place and guarded; a plan names it rather than inventing a per-field
+reset:
+- a route with a `[param]` segment renders its screen with `key={param}`
+  (architecture §10). `tests/recordIdentityConvention.test.ts` fails a route that
+  does not, and a screen outside `src/app/` that reads the route;
+- a route with no param that commits a draft (create, save) remounts its form on
+  a count the successful commit bumps, and is classified in that guard's
+  `STATIC_ROUTES` with its two router cases (fresh after a commit; an abandoned
+  draft survives). A new route file that is not classified fails the guard.
+
 When the plan names a specific display value or directs reuse of an existing
 component, confirm the cited data contract/query and the component's props
 actually supply it — especially when the same plan freezes that contract as
@@ -663,6 +679,20 @@ the issue existed to fix. State the rule at the widest carrier the value can
 occupy ("every string literal in the file"), or enumerate the carriers
 explicitly, and name a falsifier fixture **per carrier** rather than one for the
 attribute form.
+The widest carrier is for a guard that is the only defence (#14). When behaviour
+cases already pin today's sites, the guard only covers future ones, so
+enumerate its carriers as a closed list and end with "any other spelling is not
+claimed" (build skill §6). Never write "fails on any `X`". #95's plan did, and the
+build spent three fix loops making "any" true.
+
+**An audit's population is set by the defect's mechanism, not by where it was
+first seen.** #91's audit table covered every route *with an id segment*.
+But the mechanism was "a mounted tab screen keeps its state", which holds on
+every route. Verify found `/patterns/new`'s un-added step and `/guides/import`'s
+stale review on routes with no id. State the population as a command (`find
+src/app -name '*.tsx'`), give every member a row, even "nothing held", and have
+the guard classify every member so that a new one fails until it is classified
+(`STATIC_ROUTES` in `tests/recordIdentityConvention.test.ts`).
 
 **A contract pinned at its definition is not pinned at its consumer.** #80's
 plan compared the language document's constants table with the exported

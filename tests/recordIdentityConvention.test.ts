@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import ts from 'typescript';
 
+import { parseSource, syntaxErrors } from './support/parseSource';
+
 /**
  * Issue #91: record-identity convention guard (architecture §10).
  *
@@ -148,13 +150,13 @@ function routeViolations(relative: string, source: string): string[] {
     ];
   }
 
-  const file = ts.createSourceFile(
-    relative,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+  // Parsed as its extension says, and never walked with syntax errors in it
+  // (issue #95 retro: always-TSX hid every node after a `.ts` generic arrow).
+  const file = parseSource(relative, source);
+  const unreadable = syntaxErrors(file);
+  if (unreadable.length > 0) {
+    return unreadable.map((error) => `${relative}: parse error ${error}`);
+  }
 
   const fromApp = new Set<string>();
   for (const statement of file.statements) {
@@ -317,6 +319,23 @@ describe('record-identity convention: a dynamic route keys its screen on its par
           route('<PatternEditorScreen key={a} patternId={b} />'),
         ),
       ).toHaveLength(1);
+    });
+
+    it('(f) a route the parser cannot read is reported, not walked (issue #95 retro)', () => {
+      // Keyed correctly, but the element is never closed: walking the
+      // error-recovered tree found nothing wrong.
+      expect(
+        routeViolations(
+          patternRoute,
+          route('<PatternEditorScreen key={patternId} patternId={patternId}>'),
+        ).every((problem) => problem.includes('parse error')),
+      ).toBe(true);
+      expect(
+        routeViolations(
+          patternRoute,
+          route('<PatternEditorScreen key={patternId} patternId={patternId}>'),
+        ).length,
+      ).toBeGreaterThan(0);
     });
 
     it('(e) a layout inside a dynamic segment is reported', () => {

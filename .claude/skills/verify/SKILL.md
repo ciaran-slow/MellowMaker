@@ -320,6 +320,18 @@ first three reviews treated every imperfect filing as a blocker and each fix loo
 reopened the whole surface; convergence came once the brief named these classes
 and routed correctable misfilings to #99.
 
+**For a source-walk guard whose contract a behaviour test already pins**, only
+these are blockers: a form the guard lists as reported that a real file can hide
+from it (#95's B2: a `.ts` file parsed as TSX); a false positive on `src/` today;
+a walk that is not live; and a sentence claiming more than the listed forms, such
+as "any" (build skill §6, closed list). A spelling outside a closed list goes
+under "Non-blocking coverage gap". This narrows "a guarantee written … that is
+false" for guards only: a closed list makes an unlisted spelling no guarantee. A
+re-verify after a fix loop that left `src/` unchanged (`git diff <prev>..HEAD --
+src` empty) reviews that loop's diff: each blocker's sample red on the previous
+head and green now, plus one mutation per changed branch. It carries the earlier
+behavioural findings forward and says so.
+
 **Every blocker's failing input goes into the posted review verbatim**, not only
 into a scratch file. #93's reviewers' pastes and checkers were lost when a restart
 wiped the session scratchpad, and the fix loop had to rebuild them from the review
