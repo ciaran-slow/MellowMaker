@@ -741,6 +741,16 @@ src/app -name '*.tsx'`), give every member a row, even "nothing held", and have
 the guard classify every member so that a new one fails until it is classified
 (`STATIC_ROUTES` in `tests/recordIdentityConvention.test.ts`).
 
+**A plan that changes what the documents say the app sends lists every request
+first.** The population is every request an installed build can make: what
+application code sends, what `<Image>` loads, what a web view loads, and what
+libraries send. Each gets a row with its host and the evidence label for it
+(build skill §8), including "not established". #111's plan scoped YouTube's
+traffic out as "not the update check". Fix loop 3 then wrote "its only request
+carrying device or install data is the launch-time update check", which was
+false. Fix loop 4 found the player's third-party page host (#133) by reading the
+library, after four reviews had missed it.
+
 **A contract pinned at its definition is not pinned at its consumer.** #80's
 plan compared the language document's constants table with the exported
 constants, and walked the art data against them, but named no case that the
