@@ -295,8 +295,8 @@ These decisions should be resolved in the issue that first implements them:
 7. ~~Whether analytics or crash reporting is appropriate and what privacy
    disclosure it requires.~~ Resolved (issue #13): **no analytics, crash
    reporting, or telemetry in PRD0** — the app itself sends no maker content
-   anywhere, and its only request carrying device or install data is the
-   launch-time update check; the phone's own backup, under the maker's settings,
+   anywhere, and no usage data except the launch-time update check; the
+   phone's own backup, under the maker's settings,
    can copy the app's data to the maker's account or computer
    (`docs/architecture.md` §12; NFR-13).
    Enforced by `tests/analyticsAbsent.test.ts` (dependency/plugin denylist) and

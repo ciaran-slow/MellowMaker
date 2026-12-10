@@ -604,7 +604,7 @@ The offline-first core is a **test-enforced boundary** (issue #12). Cold start, 
 The importer has four separate responsibilities:
 
 1. **URL parsing:** Normalize supported YouTube URL forms into a canonical video identifier.
-2. **Enrichment:** Fetch the available title, thumbnail, and creator name through a provider adapter - the key-free oEmbed lookup of §9.1, which is the app's only sanctioned network call. No transcript, caption, chapter, or description is ever fetched (§9.1, §9.2); the owned metadata type has no transcript field.
+2. **Enrichment:** Fetch the available title, thumbnail, and creator name through a provider adapter - the key-free oEmbed lookup of §9.1, which is the one request application code builds itself (§12 names what else importing or showing a guide loads). No transcript, caption, chapter, or description is ever fetched (§9.1, §9.2); the owned metadata type has no transcript field.
 3. **Guide authoring:** Let the maker create or edit timestamped steps and instruction text regardless of transcript availability.
 4. **Step derivation from maker-pasted text:** Turn text the *maker* copied out of YouTube — a description chapter list, or transcript-panel cues — into a reviewable draft of timestamped steps the maker confirms. The app never fetches this text (§9.2).
 
@@ -765,8 +765,10 @@ was a video identity plus hand-typed steps: `useGuideImport.createGuide` calls
 `docs/vision.md` §3C's "structured breakdown" had no implementation. The approved
 model is **step derivation from text the maker pastes**, implemented in **#50**.
 
-**The app fetches nothing.** §9.1's constraint is unchanged and absolute: the only
-sanctioned network call remains the key-free oEmbed lookup. Transcripts, captions,
+**The app fetches no transcript, caption, chapter or description.** §9.1's
+constraint is unchanged and absolute: the one request application code builds
+itself remains the key-free oEmbed lookup (§12 names what else importing or
+showing a guide loads: the thumbnail and the player). Transcripts, captions,
 chapters, and descriptions are never retrieved by MellowMaker — no API, no
 scraping, no `timedtext`. What changes is only that the app will *accept* such
 text when **the maker** selects it in YouTube's own UI, on a page they are
@@ -2157,7 +2159,7 @@ Use user-actionable states rather than raw exceptions:
 
 Log technical context in development without recording pattern text, notes, transcript content, or other maker-created data unnecessarily.
 
-**Telemetry (PRD0 decision 7 — resolved, issue #13).** PRD0 ships **no analytics, crash reporting, or telemetry**; the app itself sends no maker-created content anywhere, and no usage data except the launch-time update check below; the phone's own backup, under the maker's settings, can copy the app's data to the maker's account or computer (both below; NFR-13 and its stated exceptions). Introducing any such SDK is a future deliberate decision that carries its own privacy disclosure. This is enforced, not merely stated: `tests/analyticsAbsent.test.ts` denylists analytics/crash dependencies and Expo plugins (with a planted-dependency non-tautology arm), and `tests/secretsAudit.test.ts` walks the committed trees for any credential/telemetry DSN. The no-egress guarantee for core content is proven by the #12 offline suite (`tests/offlineColdStart.test.tsx`), and `tests/youtubeOembedGateway.test.ts` pins that the single sanctioned network call **made by application code** is a pure function of the public 11-character video id, carrying no maker content. An installed build also makes requests that application code does not: the launch-time update check below.
+**Telemetry (PRD0 decision 7 — resolved, issue #13).** PRD0 ships **no analytics, crash reporting, or telemetry**; the app itself sends no maker-created content anywhere, and no usage data except the launch-time update check below; the phone's own backup, under the maker's settings, can copy the app's data to the maker's account or computer (both below; NFR-13 and its stated exceptions). Introducing any such SDK is a future deliberate decision that carries its own privacy disclosure. This is enforced, not merely stated: `tests/analyticsAbsent.test.ts` denylists analytics/crash dependencies and Expo plugins (with a planted-dependency non-tautology arm), and `tests/secretsAudit.test.ts` walks the committed trees for any credential/telemetry DSN. The no-egress guarantee for core content is proven by the #12 offline suite (`tests/offlineColdStart.test.tsx`), and `tests/youtubeOembedGateway.test.ts` pins that the one request application code builds and sends itself, the YouTube oEmbed lookup (`src/platform/network/youtubeOembedGateway.ts`), is a pure function of the public 11-character video id, carrying no maker content. Importing or showing a guide also makes requests that application code causes but does not build (read from source, not captured): React Native's `<Image>` loads the thumbnail from the `thumbnailUrl` the oEmbed answer gave, kept only when it parses as an absolute `http(s)` URL (`GuideImportScreen.tsx:265-272`, `GuideListRow.tsx:44-48`); and the player (`GuideVideoPlayer.tsx:99`) is a `react-native-youtube-iframe` 2.4.1 web view which, by the library's default (`useLocalHTML` not set), loads its page from `https://lonelycpp.github.io/react-native-youtube-iframe/iframe_v2.html` with the video id and the player settings in the query (`src/YoutubeIframe.js:272-275`, `src/constants.js:42-43`), and that page loads YouTube's IFrame API (`src/PlayerScripts.js:186`) and the video. These carry no maker text, but they go through the platform's image loader and web view, so they also carry whatever those add; what that is was not read or observed. An installed build also makes requests that application code does not cause: the launch-time update check below.
 
 **Launch-time update check — NFR-13 exception (owner decision, #111, 2026-12-08).** An installed build's `expo-updates` checks Expo's update service for a newer bundle on the build's channel (§13). The owner chose to keep over-the-air updates and to state what the check sends rather than turn any of it off ([decision](https://github.com/ciaran-slow/MellowMaker/issues/111)). The statements below come from three kinds of evidence, and each says which: **read** from the installed source (`expo-updates` 57.0.12, `expo-eas-client` 57.0.5, `@expo/config-plugins` 57.0.7, `react-native` 0.86.2, `eas-cli` 27.11.0); **read upstream**, from OkHttp's source at tag `parent-4.9.2`, which is not installed here (no Java toolchain or Gradle cache on the build machine); and **observed on macOS**, by #111's verify, which captured what `URLSession(configuration: .default)` sends to a local listener on a Mac, the same CFNetwork stack as iOS, **not** on an iPhone. No capture of the app's own traffic, on either platform, was made. Paths are under `expo-updates/android/src/main/java/expo/modules/updates/` (Android) and `expo-updates/ios/EXUpdates/` (iOS) unless stated.
 
@@ -2477,9 +2479,8 @@ reopen this as a deliberate post-PRD0 decision, on-device only.
 
 The analytics/crash-reporting/telemetry question is resolved: issue #13 confirmed
 **no analytics, crash reporting, or telemetry in PRD0** (PRD0 decision 7) — the app
-itself sends no maker content anywhere, and its only request carrying device or
-install data is the launch-time update check; the phone's own backup, under the
-maker's settings, can copy the app's data to the maker's account or computer
+itself sends no maker content anywhere, and no usage data except the launch-time
+update check; the phone's own backup, under the maker's settings, can copy the app's data to the maker's account or computer
 (§12; NFR-13). The stance and its enforcing guards are recorded in
 §12. Adopting any such SDK could only reopen this as a deliberate post-PRD0
 decision carrying its own privacy disclosure.

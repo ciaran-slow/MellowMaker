@@ -147,10 +147,11 @@ describe('createYoutubeOembedGateway.fetchMetadata', () => {
     expect(calls[0]).toContain(encodeURIComponent('watch?v=dQw4w9WgXcQ'));
   });
 
-  // Issue #13 (AC3 / NFR-13): the sole sanctioned network call is a pure function
-  // of the PUBLIC 11-char video id and carries no maker content. #12's offline
-  // suite proves core reads/writes never touch the network; this pins that the
-  // one request that does exist leaks nothing. Falsifier: a mutation that
+  // Issue #13 (AC3 / NFR-13): the one request application code builds itself is a
+  // pure function of the PUBLIC 11-char video id and carries no maker content.
+  // #12's offline suite proves core reads/writes never touch the network; this
+  // pins that this request leaks nothing (the thumbnail and player loads, and the
+  // update check, are listed in architecture §12). Falsifier: a mutation that
   // appended a title/notes param, or sent anything but the id, changes this URL.
   it('requests only a URL derived from the public video id, carrying no maker content', async () => {
     const { fetchFn, calls } = stubFetch({ status: 200, json: async () => OK_BODY });
