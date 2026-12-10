@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+/**
+ * Prints the owner's device question from the `[AC<n>]` steps of one or more
+ * deferred-smoke entries, verbatim and by step number.
+ *
+ * Issue #91 retro. On 2026-12-08 the owner was asked about the batch in
+ * paraphrase ("The editor fix (PR #102): have you checked it on the phones? The
+ * check was: …"). The paraphrase left out #91's `[AC2]` step 2 and #86's
+ * `[AC1]` step 3, though both scripts were tagged per smoke-verification.md §3,
+ * so "Passed on both phones" covered neither, and both had to be asked again the
+ * next day. A question printed from the tags cannot drop a step.
+ *
+ * Usage: node scripts/device-question.js docs/runbooks/deferred-smokes/<entry>.md [...]
+ * Exits 1 when an entry has no `[AC<n>]` step: tag the script first.
+ */
+
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+
+/** A numbered script step whose tag is `[AC<n>]`. */
+const AC_STEP = /^\s*(\d+)\.\s+`\[(AC\d+)\]`\s*(.*)$/;
+/** Any numbered step, tagged or not: it ends the previous step's text. */
+const ANY_STEP = /^\s*\d+\.\s/;
+
+/**
+ * Every `[AC<n>]` step in an entry, with its wrapped lines joined. Record lines
+ * that mention a tag (`- \`[AC1]\` step 1 — passed …`) are not numbered steps
+ * and are ignored.
+ */
+function acSteps(markdown) {
+  const steps = [];
+  let current = null;
+  for (const line of markdown.split('\n')) {
+    const match = AC_STEP.exec(line);
+    if (match) {
+      current = { number: Number(match[1]), tag: match[2], text: match[3].trim() };
+      steps.push(current);
+      continue;
+    }
+    if (current === null) {
+      continue;
+    }
+    if (line.trim() === '' || ANY_STEP.test(line) || /^\S/.test(line)) {
+      current = null;
+      continue;
+    }
+    current.text = `${current.text} ${line.trim()}`;
+  }
+
+  return steps;
+}
+
+function question(entries) {
+  const lines = [];
+  for (const { name, steps } of entries) {
+    lines.push(`${name} — required steps ${steps.map((step) => step.number).join(', ')}:`);
+    for (const step of steps) {
+      lines.push(`  ${step.number}. [${step.tag}] ${step.text}`);
+    }
+  }
+  lines.push(
+    'For each numbered step above: passed or failed, on which phone, and which build. ' +
+      'A step you did not run: say so, and say whether to run it or defer it to #16.',
+  );
+
+  return lines.join('\n');
+}
+
+if (require.main === module) {
+  const files = process.argv.slice(2);
+  if (files.length === 0) {
+    console.error('Usage: node scripts/device-question.js <deferred-smoke entry.md> [...]');
+    process.exit(2);
+  }
+  const entries = files.map((file) => ({
+    name: path.basename(file, '.md'),
+    steps: acSteps(readFileSync(file, 'utf8')),
+  }));
+  const untagged = entries.filter((entry) => entry.steps.length === 0);
+  if (untagged.length > 0) {
+    console.error(
+      `No [AC<n>] step in: ${untagged.map((entry) => entry.name).join(', ')}. ` +
+        'Tag the device script per docs/runbooks/smoke-verification.md §3 first.',
+    );
+    process.exit(1);
+  }
+  console.log(question(entries));
+}
+
+module.exports = { acSteps, question };

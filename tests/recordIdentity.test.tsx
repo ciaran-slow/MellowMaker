@@ -260,6 +260,29 @@ describe('pattern editor: shows the pattern it was opened for', () => {
     expect(pattern(seeded, seeded.bravo)?.sections).toHaveLength(1);
   });
 
+  it("T-E3b: A's section status line alone does not reach B's editor (issue #91 retro: verify gap 5)", async () => {
+    // T-E3 asserts the New section name draft first, so with the route key
+    // removed it fails there and never reaches the status line. This case arms
+    // only the status line, so that carrier is red on its own account.
+    const seeded = await seed();
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${seeded.alpha}/edit`,
+    });
+    await result;
+    await expectTitleField('Pattern title', 'Alpha');
+
+    await fireEvent.changeText(screen.getByLabelText('New section name'), 'Body');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add section' }));
+    expect(await screen.findByText('Added section Body.')).toBeOnTheScreen();
+
+    await pressTab(result, 'Patterns', '/patterns');
+    await navigate(result, `/patterns/${seeded.bravo}/edit`);
+    await settle();
+
+    expect(screen.queryByText('Added section Body.')).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Pattern title')).toHaveDisplayValue('Bravo');
+  });
+
   it('T-E5: an unsaved title on A is still there when the maker leaves and returns to A (owner Q1 = a)', async () => {
     const seeded = await seed();
     const result = renderRouter(routes, {
@@ -587,6 +610,41 @@ describe('working views: a counter rename draft stays with its record', () => {
     expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
     expect(counterLabel(seeded, 'guide', seeded.guideAlpha)).toBe('Rows');
     expect(counterLabel(seeded, 'guide', seeded.guideBravo)).toBe('Rows');
+  });
+
+  it('T-V7: pattern viewer — a rename draft is kept on returning to A by the tab bar, and gone after B (issue #91 retro)', async () => {
+    // The #73 retro's sequence (arm, tab bar, same record, another record) on
+    // the one surface PR #102 left without it: T-V5 returns by Back and T-V1
+    // goes to B by Back.
+    const seeded = await seed();
+    const result = renderRouter(routes, {
+      initialUrl: `/patterns/${seeded.alpha}`,
+    });
+    await result;
+    await screen.findByRole('header', { name: 'Alpha' });
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Rename counter' }));
+    await fireEvent.changeText(screen.getByLabelText('Counter name'), 'Alpha rows');
+
+    await pressTab(result, 'Patterns', '/patterns');
+    await navigate(result, `/patterns/${seeded.alpha}`);
+    await settle();
+    expect(screen.getByLabelText('Counter name')).toHaveDisplayValue('Alpha rows');
+
+    await pressTab(result, 'Patterns', '/patterns');
+    await navigate(result, `/patterns/${seeded.bravo}`);
+    await screen.findByRole('header', { name: 'Bravo' });
+    await settle();
+    expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
+    expect(screen.getByLabelText('Rows: 7')).toBeOnTheScreen();
+
+    await pressTab(result, 'Patterns', '/patterns');
+    await navigate(result, `/patterns/${seeded.alpha}`);
+    await screen.findByRole('header', { name: 'Alpha' });
+    await settle();
+    expect(screen.queryByTestId('counter-label-field')).not.toBeOnTheScreen();
+    expect(counterLabel(seeded, 'pattern', seeded.alpha)).toBe('Rows');
+    expect(counterLabel(seeded, 'pattern', seeded.bravo)).toBe('Rows');
   });
 });
 

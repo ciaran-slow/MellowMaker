@@ -91,6 +91,13 @@ an issue that lists every current instance an audit found. An issue that keeps
 collecting addenda from each review (#91 took two from PR #88's) is the symptom,
 not the fix.
 
+**A retro that codifies a hazard class for new code also audits the code that
+already exists.** #51's retro wrote the mounted-tab checklist for "any new
+screen". The pattern and guide editors, built three weeks earlier, already held
+#91's defect, and nobody looked. In the same retro PR, list every existing
+instance, or file an issue that will. If a guard is cheap, it is better still:
+it covers old code and new code in one step.
+
 **A fix nobody has seen working is not a clean cycle.** If the issue reported a
 symptom seen on a device and no owner device result shows it gone, the Retro
 Summary's first line says so. It does not rate the cycle as going well. It checks
