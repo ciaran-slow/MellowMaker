@@ -252,7 +252,9 @@ function CreatePatternForm({
   // Bumped once per Create tap, so a repeated block is spoken again (#66).
   const [blockedAttempt, setBlockedAttempt] = useState(0);
   // A second activation before the first has re-rendered creates nothing
-  // (PR #122 verify V-D; narrows #72 to taps a render apart).
+  // (PR #122 verify V-D). With #102's remount after a create, a second
+  // pattern from here is no longer reachable a render apart either; what
+  // remains of #72 is the guide side.
   const beginSave = useSaveOnce();
 
   const titleResult = validatePatternTitle(title);

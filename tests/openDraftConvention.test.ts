@@ -10,17 +10,27 @@ import { parseSource, syntaxErrors } from './support/parseSource';
  * Issue #98 §6.4: a text field cannot be added without someone deciding what a
  * screen's main Save does with text left in it.
  *
- * The walk finds every field **by what it is** — a `<CraftTextField` or
- * `<TextInput` opening tag, including tags that span lines, spellings such as
- * `<Animated.TextInput`, and a local alias of either (`const Field =
- * CraftTextField`, `import { TextInput as Field }`) — under the whole of
- * `src/`, defaulting every file to included. Each one must appear in the closed
- * manifest below with a reason. A field marked `registered` must sit in a
- * top-level component whose syntax tree **calls** `useOpenDraft` (a comment
- * naming it does not count), the call a field has to make so the main Save
- * commits it or stops on it. The plan scoped the walk to
- * `src/features/patterns`; it walks all of `src/` so the guide editor's fields
- * (#119) and any new screen's fields are classified too, rather than escaping.
+ * It walks every `.ts`/`.tsx` file under `src/`, defaulting each to included,
+ * and reports a text field written in one of these forms (each has a
+ * known-bad sample in the non-tautology block below):
+ *
+ * 1. a `<CraftTextField …>` opening tag, including one that spans lines and has
+ *    an arrow function before its label (`<CraftTextField onChangeText={(v) =>
+ *    …} accessibilityLabel="Yarn weight" />`);
+ * 2. a `<TextInput …>` opening tag (`<TextInput accessibilityLabel="Hook size" />`);
+ * 3. a namespaced tag of either (`<Animated.TextInput accessibilityLabel={hookLabel} />`);
+ * 4. a tag of a local alias of either: `const Field = CraftTextField`,
+ *    `import { TextInput as HookInput }`, or
+ *    `const Animated2 = Animated.createAnimatedComponent(TextInput)`.
+ *
+ * Any other spelling is not claimed. Each field found must appear in the
+ * closed manifest below with a reason, and each entry must still have its
+ * field. A field marked `registered` must sit in a top-level `function`
+ * component whose parsed syntax tree **calls** `useOpenDraft(…)` (sample: a
+ * component whose only mention is a comment or string is reported); a call in
+ * an arrow-function component or a class is not claimed. The plan scoped the
+ * walk to `src/features/patterns`; it walks all of `src/` so the guide
+ * editor's fields (#119) and any new screen's fields are classified too.
  *
  * **What it does not see (PR #122 verify; `docs/runbooks/test-debt.md`):** a
  * field rendered through a wrapper component — a new form rendering the
