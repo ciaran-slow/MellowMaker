@@ -1,8 +1,14 @@
 type Block = { source: string; fields: Record<string, string> };
 
 // The checker is a CommonJS repo script (it shells out to `gh`), not app source.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { parseBlocks, evaluate, parseTargets } = require('../scripts/check-stage-provenance.js') as {
+type Commit = { sha: string; parents: number; headline: string };
+type After = { verified: string; changes: Commit[]; merges: number } | null;
+
+const { parseBlocks, evaluate, parseTargets, afterLastVerify, unreviewedWarning } =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('../scripts/check-stage-provenance.js') as {
+  afterLastVerify: (reviews: { body: string; commitOid?: string }[], commits: Commit[]) => After;
+  unreviewedWarning: (after: After) => string | null;
   parseBlocks: (body: string, source: string) => Block[];
   evaluate: (blocks: Block[]) => { problems: string[]; warnings: string[] };
   parseTargets: (args: string[]) => { issue: string; pr?: string }[] | null;
@@ -319,5 +325,40 @@ describe('stage-provenance targets (the merge gate)', () => {
     expect(problemsFor([fresh('plan', 'model-a'), fresh('build', 'model-b')])).toStrictEqual([
       'verify: no Stage-Provenance block found in any posted artifact',
     ]);
+  });
+});
+
+/**
+ * Issue #98 retro. PR #122 merged with a round of changes, three merges and a
+ * record commit after its last verify review (at `f11af68`), and PR #118 with a
+ * fix loop answering its last review's blocker; nothing reported either. The
+ * merge gate now warns, listing what no review has read.
+ */
+describe('commits after the last verify review', () => {
+  const commit = (sha: string, parents = 1): Commit => ({ sha, parents, headline: `${sha} work` });
+  const commits = [commit('aaa1111'), commit('bbb2222'), commit('ccc3333', 2), commit('ddd4444')];
+  const verifyAt = (sha: string) => ({ body: fresh('verify', 'model-v'), commitOid: sha });
+
+  it('lists the non-merge commits after the last review that carries a verify block, and counts merges', () => {
+    const reviews = [verifyAt('aaa1111'), verifyAt('bbb2222'), { body: 'a comment', commitOid: 'ddd4444' }];
+
+    expect(afterLastVerify(reviews, commits)).toStrictEqual({
+      verified: 'bbb2222',
+      changes: [commit('ddd4444')],
+      merges: 1,
+    });
+    expect(unreviewedWarning(afterLastVerify(reviews, commits))).toBe(
+      '1 commit(s) and 1 merge(s) after the last verify review (at bbb2222) that no review has read: ' +
+        'ddd4444 ddd4444 work. Say in the merge body why each needs no re-verify, or ask for one.',
+    );
+  });
+
+  it('says nothing when the last verify review is on the head', () => {
+    expect(unreviewedWarning(afterLastVerify([verifyAt('ddd4444')], commits))).toBeNull();
+  });
+
+  it('says nothing it cannot establish: no verify review, or a reviewed commit not in the list', () => {
+    expect(afterLastVerify([{ body: fresh('build', 'model-b'), commitOid: 'aaa1111' }], commits)).toBeNull();
+    expect(afterLastVerify([verifyAt('zzz9999')], commits)).toBeNull();
   });
 });

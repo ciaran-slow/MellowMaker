@@ -207,6 +207,79 @@ function evaluate(blocks) {
 }
 
 /**
+ * The PR's commits after the head its last verify review was posted on (issue
+ * #98 retro). PR #122's re-verify reviewed `f11af68`; a round of test, comment
+ * and record changes, two merges of `main` (one with a hand resolution) and the
+ * device-result commit followed, and the PR merged with nothing reporting that
+ * no reviewer had read them. This only warns: a records-only commit after verify
+ * is often expected (verify asks for some), and the merger judges it.
+ *
+ * `reviews` are `{ body, commitOid }` in posting order; `commits` are
+ * `{ sha, parents, headline }` in the PR's order. Returns null when no review
+ * carries a verify block or its commit is not in the list; otherwise the
+ * verified sha, the non-merge commits after it, and the number of merges.
+ */
+function afterLastVerify(reviews, commits) {
+  const verifies = reviews.filter((review) =>
+    parseBlocks(review.body, 'review').some((block) => {
+      const declared = (block.fields.stage ?? '').toLowerCase();
+      return (STAGE_ALIASES[declared] ?? declared) === 'verify';
+    }),
+  );
+  const last = verifies[verifies.length - 1];
+  if (!last) {
+    return null;
+  }
+  const index = commits.findIndex((commit) => commit.sha === last.commitOid);
+  if (index === -1) {
+    return null;
+  }
+  const after = commits.slice(index + 1);
+
+  return {
+    verified: last.commitOid,
+    changes: after.filter((commit) => commit.parents < 2),
+    merges: after.filter((commit) => commit.parents >= 2).length,
+  };
+}
+
+/** The warning line for `afterLastVerify`'s result, or null when nothing followed. */
+function unreviewedWarning(after) {
+  if (after === null || (after.changes.length === 0 && after.merges === 0)) {
+    return null;
+  }
+  const listed = after.changes
+    .map((commit) => `${commit.sha.slice(0, 7)} ${commit.headline}`)
+    .join('; ');
+
+  return (
+    `${after.changes.length} commit(s) and ${after.merges} merge(s) after the last verify review ` +
+    `(at ${after.verified.slice(0, 7)}) that no review has read` +
+    (listed ? `: ${listed}` : '') +
+    '. Say in the merge body why each needs no re-verify, or ask for one.'
+  );
+}
+
+function collectCommits(pr) {
+  const reviews = JSON.parse(
+    gh(['pr', 'view', String(pr), '--repo', REPO, '--json', 'reviews']),
+  ).reviews.map((review) => ({ body: review.body, commitOid: review.commit?.oid }));
+  // `--paginate` with `--jq` prints one JSON array per page.
+  const commits = gh([
+    'api',
+    `repos/${REPO}/pulls/${pr}/commits?per_page=100`,
+    '--paginate',
+    '--jq',
+    '.[] | {sha: .sha, parents: (.parents | length), headline: (.commit.message | split("\n")[0])}',
+  ])
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line));
+
+  return { reviews, commits };
+}
+
+/**
  * Read the command line into `{ issue, pr }` targets. `<issue> [<pr>]` is the
  * original single-issue form; any argument containing `:` switches to the
  * merge-gate form, where every argument must be `<issue>:<pr>` — a merge
@@ -250,6 +323,13 @@ function main() {
   for (const { issue, pr } of targets) {
     const label = pr ? `issue #${issue} / PR #${pr}` : `issue #${issue}`;
     const { problems, warnings } = evaluate(collect(issue, pr));
+    if (pr) {
+      const { reviews, commits } = collectCommits(pr);
+      const unreviewed = unreviewedWarning(afterLastVerify(reviews, commits));
+      if (unreviewed) {
+        warnings.push(unreviewed);
+      }
+    }
 
     for (const warning of warnings) {
       console.log(`warning (${label}): ${warning}`);
@@ -282,6 +362,8 @@ if (require.main === module) {
 
 module.exports = {
   parseBlocks,
+  afterLastVerify,
+  unreviewedWarning,
   evaluate,
   parseTargets,
   STAGES,

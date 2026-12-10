@@ -1,0 +1,9 @@
+# Issue #98 retro: retros and builds append rows to the end of this table, so
+# any two open PRs conflicted there, and every hand resolution kept both sets
+# of rows. The union driver does that in a local `git merge` or `git rebase`.
+# GitHub's own merges (the merge button, "Update branch") do not read
+# .gitattributes merge drivers (GitHub Support, quoted in
+# https://github.com/orgs/community/discussions/9288), so a PR still shows the
+# conflict until its branch is updated by a local merge of origin/main.
+# tests/testDebtLedger.test.ts fails if a union keeps two versions of one row.
+docs/runbooks/test-debt.md merge=union

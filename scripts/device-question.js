@@ -10,6 +10,14 @@
  * so "Passed on both phones" covered neither, and both had to be asked again the
  * next day. A question printed from the tags cannot drop a step.
  *
+ * Issue #98 retro. The script printed only `[AC]` steps, so #98's eight `[AC3]`
+ * steps, each a path Jest already proved on the same code, were asked one by
+ * one, while the two observations only a phone can give, which open issues
+ * were waiting on (step 11, the keyboard after Save details, #105's class; step
+ * 13, Add step and Save details in one tick, #72), were `[info]` and never
+ * asked. A step tagged `[ask #<n>]` is printed after the required steps, under
+ * its own heading: it does not gate a criterion, and it is asked every time.
+ *
  * Usage: node scripts/device-question.js docs/runbooks/deferred-smokes/<entry>.md [...]
  * Exits 1 when an entry has no `[AC<n>]` step: tag the script first.
  */
@@ -19,6 +27,11 @@ const path = require('node:path');
 
 /** A numbered script step whose tag is `[AC<n>]`. */
 const AC_STEP = /^\s*(\d+)\.\s+`\[(AC\d+)\]`\s*(.*)$/;
+/**
+ * A numbered script step whose tag is `[ask #<n>]`: an observation only a device
+ * can give, whose answer an open issue `#<n>` is waiting on.
+ */
+const ASK_STEP = /^\s*(\d+)\.\s+`\[(ask #\d+)\]`\s*(.*)$/;
 /** Any numbered step, tagged or not: it ends the previous step's text. */
 const ANY_STEP = /^\s*\d+\.\s/;
 
@@ -28,10 +41,19 @@ const ANY_STEP = /^\s*\d+\.\s/;
  * and are ignored.
  */
 function acSteps(markdown) {
+  return taggedSteps(markdown, AC_STEP);
+}
+
+/** Every `[ask #<n>]` step in an entry, parsed as `acSteps` parses `[AC]` steps. */
+function askSteps(markdown) {
+  return taggedSteps(markdown, ASK_STEP);
+}
+
+function taggedSteps(markdown, pattern) {
   const steps = [];
   let current = null;
   for (const line of markdown.split('\n')) {
-    const match = AC_STEP.exec(line);
+    const match = pattern.exec(line);
     if (match) {
       current = { number: Number(match[1]), tag: match[2], text: match[3].trim() };
       steps.push(current);
@@ -52,16 +74,28 @@ function acSteps(markdown) {
 
 function question(entries) {
   const lines = [];
-  for (const { name, steps } of entries) {
+  for (const { name, steps, asks = [] } of entries) {
     lines.push(`${name} — required steps ${steps.map((step) => step.number).join(', ')}:`);
     for (const step of steps) {
       lines.push(`  ${step.number}. [${step.tag}] ${step.text}`);
+    }
+    if (asks.length > 0) {
+      lines.push(
+        `${name} — also asked, steps ${asks.map((step) => step.number).join(', ')} ` +
+          '(each answer decides the open issue named; none gates a criterion):',
+      );
+      for (const step of asks) {
+        lines.push(`  ${step.number}. [${step.tag}] ${step.text}`);
+      }
     }
   }
   lines.push(
     'For each numbered step above: passed or failed, on which phone, and which build. ' +
       'A step you did not run: say so, and say whether to run it or defer it to #16.',
   );
+  if (entries.some((entry) => (entry.asks ?? []).length > 0)) {
+    lines.push('For each "also asked" step: what you saw, on which phone, or that you did not run it.');
+  }
 
   return lines.join('\n');
 }
@@ -75,6 +109,7 @@ if (require.main === module) {
   const entries = files.map((file) => ({
     name: path.basename(file, '.md'),
     steps: acSteps(readFileSync(file, 'utf8')),
+    asks: askSteps(readFileSync(file, 'utf8')),
   }));
   const untagged = entries.filter((entry) => entry.steps.length === 0);
   if (untagged.length > 0) {
@@ -87,4 +122,4 @@ if (require.main === module) {
   console.log(question(entries));
 }
 
-module.exports = { acSteps, question };
+module.exports = { acSteps, askSteps, question };

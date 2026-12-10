@@ -218,7 +218,8 @@ things **in the same exchange, before posting**:
   small text size. The result recorded neither, so the Android pass is still
   unproven for Android 15+.
 - [ ] **A step whose answer decides whether a follow-up is filed, if not
-  reported, is asked again in the same exchange.** If the owner does not run it,
+  reported, is asked again in the same exchange.** Tag it `[ask #<n>]` (§3) so
+  the script prints it. If the owner does not run it,
   propose the follow-up as an issue. The edge tap went unreported in #42's pass
   and again in #79's (`079-issue-79.md` §2).
 - [ ] **Build the question from the tags, not from a summary.** Run
@@ -336,6 +337,14 @@ build or entry writes:
   `[info]` when it is a control or an observation. Every leg of the owner's
   stated acceptance appears as at least one `[AC<n>]` step; a leg left out is
   named, with its reason, as a question to the owner on the issue.
+- **Tag `[ask #<n>]` a step only a device can answer whose answer an open issue
+  `#<n>` (or a known limit it owns) is waiting on**: a tap-timing, keyboard or
+  native-rendering observation Jest cannot make. `scripts/device-question.js`
+  prints these after the `[AC]` steps under their own heading, so they are asked
+  every time; they gate no criterion. #98's steps 11 (#105's class) and 13 (two
+  taps in one frame, #72) were `[info]`, so the script never printed them, while
+  its eight `[AC3]` steps, each already proved in Jest on the same code, were all
+  asked.
 - **Put the `[AC]` steps first and keep them short**, so an overall answer can
   honestly be read as covering them. Ask the owner for an overall pass on the
   `[AC]` steps by number, and for any failure by step number.
