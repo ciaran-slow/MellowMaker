@@ -663,6 +663,11 @@ the issue existed to fix. State the rule at the widest carrier the value can
 occupy ("every string literal in the file"), or enumerate the carriers
 explicitly, and name a falsifier fixture **per carrier** rather than one for the
 attribute form.
+The widest carrier is for a guard that is the only defence (#14). When behaviour
+cases already pin today's sites, the guard only covers future ones, so
+enumerate its carriers as a closed list and end with "any other spelling is not
+claimed" (build skill §6). Never write "fails on any `X`". #95's plan did, and the
+build spent three fix loops making "any" true.
 
 **A contract pinned at its definition is not pinned at its consumer.** #80's
 plan compared the language document's constants table with the exported

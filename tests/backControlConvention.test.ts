@@ -203,7 +203,10 @@ describe('back-control convention: no navigator back in src/', () => {
  * not the defect #95 measured, but `navigate` lands there identically and the
  * ban then does not depend on the tab order staying as it is.
  *
- * Not caught: any other receiver name (a router passed in as `nav`, or
+ * Any spelling not listed above is not claimed (issue #95 retro: a closed
+ * list). Among those not caught: `Expo.useRouter().replace(…)`,
+ * `(0, router.replace)(…)`, a spread `{ ...{ pathname } }` (PR #118's third
+ * review), any other receiver name (a router passed in as `nav`, or
  * `props.router`), `router.replace.call(…)` / `.bind(…)`, a path built at run
  * time or chosen by an expression (a variable, a template with substitutions,
  * a shorthand `{ pathname }`, a ternary of literals), `<Redirect>`,
