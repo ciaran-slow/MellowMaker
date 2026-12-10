@@ -15,7 +15,9 @@ import { parseSource, syntaxErrors } from './support/parseSource';
  *
  * - **C1** a string, no-substitution template, template head/middle/tail or
  *   regular-expression literal whose text contains `://`
- *   (sample: `'https://evil.example/x'`);
+ *   (sample: `'https://evil.example/x'`; a regular expression holds `://` only
+ *   inside a character class, `/[://]/`, so an escaped `/https?:\/\//` is not
+ *   reported);
  * - **C2** a call whose callee name ends in `fetch` or is `fetchFn`
  *   (`fetch(u)`, `window.fetch(u)`, `Image.prefetch(u)`, `fetchFn(u)`), and
  *   `new XMLHttpRequest`, `new WebSocket`, `new EventSource`
@@ -360,6 +362,27 @@ describe('host inventory (issue #133)', () => {
       const { unclassified } = compare([...srcSites(), ...sitesIn(fileName, text)], INVENTORY);
 
       expect(unclassified).toStrictEqual([`${fileName} | ${carrier} | ${siteText}`]);
+    });
+
+    it.each<[string, string, string]>([
+      ['C1', 'export const u = `https://evil.example/${1}/x`;\n', 'https://evil.example/'],
+      ['C1', 'export const u = `a${1}https://evil.example/${2}`;\n', 'https://evil.example/'],
+      ['C1', 'export const u = `a${1}b${2}https://evil.example/x`;\n', 'https://evil.example/x'],
+      ['C1', 'export const u = `https://evil.example/x`;\n', 'https://evil.example/x'],
+      ['C1', 'export const r = /[://]/;\n', '/[://]/'],
+      ['C2', 'export const r = (u: string) => window.fetch(u);\n', 'fetch'],
+      ['C2', "import { Image } from 'react-native';\nexport const r = (u: string) => Image.prefetch(u);\n", 'prefetch'],
+      ['C2', 'export const r = () => new XMLHttpRequest();\n', 'new XMLHttpRequest'],
+      ['C2', 'export const r = (u: string) => new WebSocket(u);\n', 'new WebSocket'],
+      ['C2', 'export const r = (u: string) => new EventSource(u);\n', 'new EventSource'],
+      ['C4', "import * as Browser from 'expo-web-browser';\nexport const b = Browser;\n", 'expo-web-browser'],
+      ['C4', "import { Image } from 'expo-image';\nexport const i = Image;\n", 'expo-image'],
+      ['C4', "import * as L from 'expo-linking';\nexport const l = L;\n", 'expo-linking'],
+      ['C4', "import { Linking as L } from 'react-native';\nexport const l = L;\n", 'Linking'],
+    ])('%s also reports the listed spelling in %p', (carrier, text, siteText) => {
+      expect(sitesIn('src/planted/spelling.ts', text)).toStrictEqual([
+        { file: 'src/planted/spelling.ts', carrier, text: siteText },
+      ]);
     });
 
     it('a URL inside a comment is not reported', () => {
