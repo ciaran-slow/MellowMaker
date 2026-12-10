@@ -98,6 +98,29 @@ export interface UpdatePatternInput {
   readonly notes?: string;
 }
 
+/**
+ * Everything the pattern editor's Save details writes at once (issue #98): the
+ * title and notes, plus every open step edit and section rename and every
+ * "Add step" / "New section" field holding text. Each list is in reading order.
+ */
+export interface PatternEditsInput extends UpdatePatternInput {
+  readonly sectionTitles: readonly {
+    readonly sectionId: string;
+    readonly title: string;
+  }[];
+  readonly stepInstructions: readonly {
+    readonly stepId: string;
+    readonly instruction: string;
+  }[];
+  /** Each becomes the new last step of its section, in list order. */
+  readonly addSteps: readonly {
+    readonly sectionId: string;
+    readonly instruction: string;
+  }[];
+  /** Each becomes a new, empty last section, in list order. */
+  readonly addSections: readonly string[];
+}
+
 export interface PatternRepository {
   /**
    * Writes the pattern, one section titled `DEFAULT_SECTION_TITLE` at position
@@ -125,6 +148,17 @@ export interface PatternRepository {
    * the front of recency. Throws if no pattern carries the id.
    */
   updatePattern(input: UpdatePatternInput): PatternSummary;
+  /**
+   * The editor's Save details (issue #98), in ONE transaction and in this
+   * order: section titles, step instructions, added steps (each the new last
+   * step of its section), added sections (each a new empty last section), then
+   * title and notes, which also touches the pattern. Any failure rolls every
+   * part back. Unlike `renameSection` and `editStep`, a section or step id that
+   * no longer exists or belongs to another pattern **throws** rather than being
+   * a no-op, because here a stale id would drop typed text silently. With every
+   * list empty it writes exactly what `updatePattern` writes.
+   */
+  savePatternEdits(input: PatternEditsInput): PatternSummary;
   /**
    * Appends an empty section after the last, at `position = section count`, and
    * touches the pattern. Throws if no pattern carries the id.

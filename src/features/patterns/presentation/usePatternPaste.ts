@@ -38,6 +38,17 @@ export type PatternPastePhase =
       readonly saveFailed: boolean;
     };
 
+/**
+ * The review's open step edits and section renames, already checked, that Save
+ * applies on top of the draft (issue #98). Keys are the draft's own.
+ */
+export interface PatternPasteOpenEdits {
+  readonly steps: readonly { readonly key: string; readonly text: string }[];
+  readonly sections: readonly { readonly key: string; readonly name: string }[];
+}
+
+const NO_OPEN_EDITS: PatternPasteOpenEdits = { steps: [], sections: [] };
+
 export interface PatternPaste {
   /** The pasted text. Lives in this screen's state only; never stored. */
   readonly raw: string;
@@ -60,12 +71,13 @@ export interface PatternPaste {
   moveStep(stepKey: string, direction: 'up' | 'down'): void;
   renameSection(sectionKey: string, name: string): void;
   /**
-   * The ONLY write: the reviewed draft as one pattern, in one transaction.
-   * Returns the new pattern's id after resetting the screen to an empty paste,
-   * or `undefined` when a field rule stopped it or the write failed (the draft
-   * is then kept intact for another try).
+   * The ONLY write: the reviewed draft, with `openEdits` applied to a copy of
+   * it, as one pattern in one transaction. Returns the new pattern's id after
+   * resetting the screen to an empty paste, or `undefined` when a field rule
+   * stopped it or the write failed — the draft is then kept exactly as it was,
+   * without the open edits, which stay in their open fields for another try.
    */
-  save(): string | undefined;
+  save(openEdits?: PatternPasteOpenEdits): string | undefined;
 }
 
 /**
@@ -134,13 +146,23 @@ export function usePatternPaste(): PatternPaste {
     );
   }, []);
 
-  const save = useCallback((): string | undefined => {
+  const save = useCallback((openEdits: PatternPasteOpenEdits = NO_OPEN_EDITS): string | undefined => {
     if (phase.kind !== 'review' || committedRef.current) {
       return undefined;
     }
 
     setSaveAttempt((n) => n + 1);
-    const mapped = toCreateInput(phase.draft);
+    // Applied to a copy, never to `phase.draft`: a refused or failed save must
+    // leave the draft as it was, so a later Cancel on an open row still undoes
+    // its edit (#98).
+    const withOpenEdits = openEdits.steps.reduce(
+      (draft, step) => editDraftStep(draft, step.key, step.text),
+      openEdits.sections.reduce(
+        (draft, section) => renameDraftSection(draft, section.key, section.name),
+        phase.draft,
+      ),
+    );
+    const mapped = toCreateInput(withOpenEdits);
     if (!mapped.ok) {
       setPhase({ ...phase, saveError: mapped.message, saveFailed: false });
 

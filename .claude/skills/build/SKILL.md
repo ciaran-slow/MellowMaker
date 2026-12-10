@@ -144,6 +144,10 @@ orchestrator's own decision ("the owner has not been asked to choose between
 waiting and stacking"); the base moved mid-build and the branch was rebased
 before any gate ran.
 
+**A `data-safety` issue is never stacked.** It is built from `origin/main` and
+merges ahead of open feature PRs, which take any conflict
+(`docs/runbooks/data-safety-lane.md` §3, #129).
+
 ## 3. Implement the plan
 
 Follow the posted outcome, paths, contracts, and tests. Small local judgment
@@ -527,7 +531,10 @@ covered until a human deliberately classifies it out.
   table reader).
 - [ ] **Every "never", "always" or "every" written in a doc or the PR body names
   the test that pins it**, or is narrowed to what is measured. Four of #93's
-  reviews falsified a sentence the build had written as a guarantee.
+  reviews falsified a sentence the build had written as a guarantee. A claim
+  about a position ("the first step is row 0") counts, and its test puts each
+  empty or optional member first and last (plan skill §6). #86's "does not
+  scroll" named tests whose first section was never empty.
 - [ ] **So does every "checked by Jest", "machine-checked" or "pinned" claim, and
   for a constant the named test fails when the code that consumes it ignores
   it.** Mutate the consumer, not only the constant. #80's language document said

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import type {
   CreatePatternInput,
+  PatternEditsInput,
   PatternSection,
   PatternStep,
   PatternSummary,
@@ -18,6 +19,15 @@ export interface PatternDetailsDraft {
   readonly title: string;
   readonly notes: string | undefined;
 }
+
+/**
+ * The open fields Save details commits with the details (issue #98): every
+ * open step edit and section rename, and every add field holding text.
+ */
+export type PatternOpenEdits = Pick<
+  PatternEditsInput,
+  'sectionTitles' | 'stepInstructions' | 'addSteps' | 'addSections'
+>;
 
 export type PatternEditorState =
   /** No id yet: the maker is composing a brand-new pattern in memory. */
@@ -52,7 +62,11 @@ export interface PatternEditor {
   refresh(): void;
   /** Commits a new pattern and its ordered steps in one transaction. */
   createDraftPattern(input: CreatePatternInput): string | undefined;
-  saveDetails(input: PatternDetailsDraft): void;
+  /**
+   * Writes the details and every open edit in one transaction; `false` when the
+   * write failed (the editor is then `failed`).
+   */
+  saveDetails(input: PatternDetailsDraft, edits: PatternOpenEdits): boolean;
   readonly announcement: PatternEditorAnnouncement;
   addSection(title: string): void;
   renameSection(sectionId: string, title: string): void;
@@ -171,16 +185,16 @@ export function usePatternEditor(patternId?: string): PatternEditor {
   );
 
   const saveDetails = useCallback(
-    (input: PatternDetailsDraft) => {
+    (input: PatternDetailsDraft, edits: PatternOpenEdits): boolean => {
       if (patternId === undefined) {
-        return;
+        return false;
       }
 
-      mutate(() => {
-        patterns.updatePattern(
+      return mutate(() => {
+        patterns.savePatternEdits(
           input.notes === undefined
-            ? { id: patternId, title: input.title }
-            : { id: patternId, title: input.title, notes: input.notes },
+            ? { id: patternId, title: input.title, ...edits }
+            : { id: patternId, title: input.title, notes: input.notes, ...edits },
         );
       });
     },

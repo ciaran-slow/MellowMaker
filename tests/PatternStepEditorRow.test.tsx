@@ -20,6 +20,7 @@ function renderRow() {
       onEdit={jest.fn()}
       onMoveDown={jest.fn()}
       onMoveUp={jest.fn()}
+      stepKey="step-1"
       total={1}
     />,
   );

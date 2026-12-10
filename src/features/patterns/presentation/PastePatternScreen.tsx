@@ -22,11 +22,22 @@ import {
 import {
   usePatternPaste,
   type PatternPaste,
+  type PatternPasteOpenEdits,
 } from '@/features/patterns/presentation/usePatternPaste';
 import { CraftAnnouncement } from '@/ui/accessibility/CraftAnnouncement';
 import { CraftInlineError } from '@/ui/accessibility/CraftInlineError';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
+import {
+  checkOpenDrafts,
+  OpenDraftContext,
+  openDraftBlockedMessage,
+  openDraftKey,
+  refusedLabels,
+  useOpenDraft,
+  useOpenDraftRegistry,
+  useSaveOnce,
+} from '@/ui/components/openDrafts';
 import { Screen } from '@/ui/components/Screen';
 import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
@@ -62,8 +73,8 @@ export function PastePatternScreen() {
   // form this screen was opened from (architecture §10). Neither writes.
   const goBack = useBackToParent('/patterns/new');
 
-  function save() {
-    const patternId = paste.save();
+  function save(openEdits: PatternPasteOpenEdits) {
+    const patternId = paste.save(openEdits);
     if (patternId !== undefined) {
       router.replace({ pathname: '/patterns/[patternId]', params: { patternId } });
     }
@@ -174,11 +185,57 @@ function PasteInput({ paste }: PasteInputProps) {
 type PasteReviewProps = {
   paste: PatternPaste;
   draft: ReviewDraft;
-  onSave(): void;
+  onSave(openEdits: PatternPasteOpenEdits): void;
 };
 
 function PasteReview({ draft, onSave, paste }: PasteReviewProps) {
   const { phase } = paste;
+  const drafts = useOpenDraftRegistry();
+  const [blocked, setBlocked] = useState<string | undefined>(undefined);
+  // Bumped once per Save tap, so a repeated block is spoken again (#66).
+  const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // `usePatternPaste`'s `committedRef` already stops a second write; this also
+  // stops a second check of the open fields before the first has re-rendered.
+  const beginSave = useSaveOnce();
+
+  // Save pattern also commits every open rename and step edit, or stops on it
+  // (#98). Nothing is applied to the draft here: `save` applies the checked
+  // values to a copy and writes once.
+  function save() {
+    if (!beginSave()) {
+      return;
+    }
+    setBlockedAttempt((n) => n + 1);
+    const checked = checkOpenDrafts(
+      drafts,
+      draft.sections.flatMap((section) => [
+        openDraftKey('section', section.key),
+        ...section.steps.map((step) => openDraftKey('step', step.key)),
+      ]),
+    );
+    const refused = refusedLabels(checked);
+    if (refused.length > 0) {
+      setBlocked(openDraftBlockedMessage(refused));
+
+      return;
+    }
+    setBlocked(undefined);
+
+    const steps: { key: string; text: string }[] = [];
+    const sections: { key: string; name: string }[] = [];
+    for (const { draft: open, value } of checked) {
+      if (value === undefined) {
+        continue;
+      }
+      if (open.kind === 'step') {
+        steps.push({ key: open.target, text: value });
+      } else if (open.kind === 'section') {
+        sections.push({ key: open.target, name: value });
+      }
+    }
+    onSave({ steps, sections });
+  }
+
   const saveError = phase.kind === 'review' ? phase.saveError : undefined;
   const saveFailed = phase.kind === 'review' && phase.saveFailed;
   // Rows are numbered across the whole pattern, as the editor numbers them:
@@ -194,78 +251,81 @@ function PasteReview({ draft, onSave, paste }: PasteReviewProps) {
   );
 
   return (
-    <View className="gap-6">
-      <View className="gap-3">
-        <Text className="text-label text-ink">Title</Text>
-        <CraftTextField
-          accessibilityLabel="Pattern title"
-          autoCapitalize="sentences"
-          autoCorrect
-          icon="format-title"
-          onChangeText={paste.setTitle}
-          placeholder="Name your pattern"
-          returnKeyType="done"
-          testID="pattern-paste-title-field"
-          value={draft.title}
-        />
+    <OpenDraftContext.Provider value={drafts.registrar}>
+      <View className="gap-6">
+        <View className="gap-3">
+          <Text className="text-label text-ink">Title</Text>
+          <CraftTextField
+            accessibilityLabel="Pattern title"
+            autoCapitalize="sentences"
+            autoCorrect
+            icon="format-title"
+            onChangeText={paste.setTitle}
+            placeholder="Name your pattern"
+            returnKeyType="done"
+            testID="pattern-paste-title-field"
+            value={draft.title}
+          />
+        </View>
+
+        <View className="gap-3">
+          <Text className="text-label text-ink">Notes (optional)</Text>
+          <CraftTextField
+            accessibilityLabel="Pattern notes"
+            autoCapitalize="sentences"
+            autoCorrect
+            icon="note-text-outline"
+            multiline
+            onChangeText={paste.setNotes}
+            placeholder="Hook size, yarn, reminders…"
+            returnKeyType="default"
+            testID="pattern-paste-notes-field"
+            value={draft.notes}
+          />
+        </View>
+
+        {draft.sections.map((section, index) => (
+          <PastedSectionReview
+            count={draft.sections.length}
+            draft={draft}
+            firstOrdinal={firstOrdinals[index] ?? 0}
+            index={index}
+            key={section.key}
+            paste={paste}
+            section={section}
+            totalSteps={totalSteps}
+          />
+        ))}
+
+        <CraftInlineError attempt={blockedAttempt} message={blocked} />
+        <CraftInlineError attempt={paste.saveAttempt} message={saveError} />
+        <CraftPressable
+          accessibilityLabel={saveFailed ? 'Try again' : 'Save pattern'}
+          className="items-center bg-tealStrong px-6 py-3"
+          onPress={save}
+        >
+          <Text className="text-label text-surface">
+            {saveFailed ? 'Try again' : 'Save pattern'}
+          </Text>
+        </CraftPressable>
+        <CraftPressable
+          accessibilityHint="Goes back to your pasted text, as you pasted it"
+          accessibilityLabel="Edit pasted text"
+          className="items-center bg-surface px-6 py-3"
+          onPress={paste.editText}
+        >
+          <Text className="text-label text-ink">Edit pasted text</Text>
+        </CraftPressable>
+        <CraftPressable
+          accessibilityHint="Clears the pasted text without saving anything"
+          accessibilityLabel="Discard"
+          className="items-center bg-surface px-6 py-3"
+          onPress={paste.discard}
+        >
+          <Text className="text-label text-pinkStrong">Discard</Text>
+        </CraftPressable>
       </View>
-
-      <View className="gap-3">
-        <Text className="text-label text-ink">Notes (optional)</Text>
-        <CraftTextField
-          accessibilityLabel="Pattern notes"
-          autoCapitalize="sentences"
-          autoCorrect
-          icon="note-text-outline"
-          multiline
-          onChangeText={paste.setNotes}
-          placeholder="Hook size, yarn, reminders…"
-          returnKeyType="default"
-          testID="pattern-paste-notes-field"
-          value={draft.notes}
-        />
-      </View>
-
-      {draft.sections.map((section, index) => (
-        <PastedSectionReview
-          count={draft.sections.length}
-          draft={draft}
-          firstOrdinal={firstOrdinals[index] ?? 0}
-          index={index}
-          key={section.key}
-          paste={paste}
-          section={section}
-          totalSteps={totalSteps}
-        />
-      ))}
-
-      <CraftInlineError attempt={paste.saveAttempt} message={saveError} />
-      <CraftPressable
-        accessibilityLabel={saveFailed ? 'Try again' : 'Save pattern'}
-        className="items-center bg-tealStrong px-6 py-3"
-        onPress={onSave}
-      >
-        <Text className="text-label text-surface">
-          {saveFailed ? 'Try again' : 'Save pattern'}
-        </Text>
-      </CraftPressable>
-      <CraftPressable
-        accessibilityHint="Goes back to your pasted text, as you pasted it"
-        accessibilityLabel="Edit pasted text"
-        className="items-center bg-surface px-6 py-3"
-        onPress={paste.editText}
-      >
-        <Text className="text-label text-ink">Edit pasted text</Text>
-      </CraftPressable>
-      <CraftPressable
-        accessibilityHint="Clears the pasted text without saving anything"
-        accessibilityLabel="Discard"
-        className="items-center bg-surface px-6 py-3"
-        onPress={paste.discard}
-      >
-        <Text className="text-label text-pinkStrong">Discard</Text>
-      </CraftPressable>
-    </View>
+    </OpenDraftContext.Provider>
   );
 }
 
@@ -324,6 +384,33 @@ function PastedSectionReview({
     paste.renameSection(section.key, result.value);
     setRenaming(false);
   }
+
+  // An open rename is committed, or stops, by Save pattern (issue #98).
+  useOpenDraft(
+    renaming
+      ? {
+          kind: 'section',
+          target: section.key,
+          label: label('nameField'),
+          check() {
+            setAttempt((n) => n + 1);
+            const result = validateSectionTitle(name);
+            if (!result.ok) {
+              setError(result.message);
+
+              return undefined;
+            }
+
+            setError(undefined);
+
+            return result.value;
+          },
+          close() {
+            setRenaming(false);
+          },
+        }
+      : undefined,
+  );
 
   return (
     <View className="gap-3">
@@ -402,6 +489,7 @@ function PastedSectionReview({
             onMoveUp={() => {
               paste.moveStep(step.key, 'up');
             }}
+            stepKey={step.key}
             total={totalSteps}
           />
         ))

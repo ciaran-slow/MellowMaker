@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -25,6 +25,7 @@ import { PatternStepEditorRow } from '@/features/patterns/presentation/PatternSt
 import {
   usePatternEditor,
   type PatternEditor,
+  type PatternOpenEdits,
 } from '@/features/patterns/presentation/usePatternEditor';
 import { CraftAnnouncement } from '@/ui/accessibility/CraftAnnouncement';
 import { CraftInlineError } from '@/ui/accessibility/CraftInlineError';
@@ -33,6 +34,17 @@ import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
+import {
+  checkOpenDrafts,
+  OpenDraftContext,
+  openDraftBlockedMessage,
+  openDraftKey,
+  refusedLabels,
+  useOpenDraft,
+  useOpenDraftRegistry,
+  useSaveOnce,
+  type CheckedDraft,
+} from '@/ui/components/openDrafts';
 import { Screen } from '@/ui/components/Screen';
 import { useHoldFocusedField } from '@/ui/components/screenLayout';
 import { useBackToParent } from '@/ui/navigation/useBackToParent';
@@ -231,9 +243,28 @@ function CreatePatternForm({
 }: CreatePatternFormProps) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
-  const [steps, setSteps] = useState<readonly string[]>([]);
+  // Each draft step carries a key that follows it through moves and deletes,
+  // so an open edit stays on its step rather than on its position (#98, K1).
+  const [steps, setSteps] = useState<readonly DraftStep[]>([]);
+  const nextKey = useRef(0);
+  const drafts = useOpenDraftRegistry();
+  const [blocked, setBlocked] = useState<string | undefined>(undefined);
+  // Bumped once per Create tap, so a repeated block is spoken again (#66).
+  const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // A second activation before the first has re-rendered creates nothing
+  // (PR #122 verify V-D). With #102's remount after a create, a second
+  // pattern from here is no longer reachable a render apart either; what
+  // remains of #72 is the guide side.
+  const beginSave = useSaveOnce();
 
   const titleResult = validatePatternTitle(title);
+
+  function newStep(instruction: string): DraftStep {
+    const key = `draft-${nextKey.current}`;
+    nextKey.current += 1;
+
+    return { key, instruction };
+  }
 
   function moveStep(from: number, to: number) {
     if (to < 0 || to >= steps.length) {
@@ -256,101 +287,161 @@ function CreatePatternForm({
       return;
     }
 
+    if (!beginSave()) {
+      return;
+    }
+    // Every open step edit, then the "New step instruction" field (#98). The
+    // bump also re-renders on every path, which re-arms `beginSave`.
+    setBlockedAttempt((n) => n + 1);
+    const checked = checkOpenDrafts(drafts, [
+      ...steps.map((step) => openDraftKey('step', step.key)),
+      openDraftKey('add-step', CREATE_ADD_STEP_TARGET),
+    ]);
+    const refused = refusedLabels(checked);
+    if (refused.length > 0) {
+      setBlocked(openDraftBlockedMessage(refused));
+
+      return;
+    }
+    setBlocked(undefined);
+
+    const committed = applyCreateDrafts(steps, checked, newStep);
+    const instructions = committed.map((step) => step.instruction);
     const notesValue = normalizePatternNotes(notes);
     const input: CreatePatternInput =
       notesValue === undefined
-        ? { title: titleResult.value, steps }
-        : { title: titleResult.value, notes: notesValue, steps };
+        ? { title: titleResult.value, steps: instructions }
+        : { title: titleResult.value, notes: notesValue, steps: instructions };
 
     const id = onCreate(input);
     if (id !== undefined) {
       // The caller remounts this form only after a successful create, so the
       // next New pattern starts empty (issue #91). A failed create does not
       // reach here: `createDraftPattern` sets the editor `failed`, which
-      // unmounts this form and loses the draft (tracked by #117).
+      // unmounts this form and loses the draft (tracked by #117). The remount
+      // also takes every open field and this form's open-drafts registry with
+      // it, so nothing is closed or reset here (#98).
       onCreated(id);
     }
   }
 
   return (
-    <View className="gap-6">
-      <Text accessibilityRole="header" className="text-display text-ink">
-        New pattern
-      </Text>
+    <OpenDraftContext.Provider value={drafts.registrar}>
+      <View className="gap-6">
+        <Text accessibilityRole="header" className="text-display text-ink">
+          New pattern
+        </Text>
 
-      <CraftPressable
-        accessibilityHint="Make a pattern from text you copied"
-        accessibilityLabel="Paste a pattern"
-        className="flex-row items-center justify-center gap-2 bg-surface px-6 py-3"
-        onPress={onPaste}
-      >
-        <MaterialCommunityIcons
-          accessibilityElementsHidden
-          color={tokens.colors.ink}
-          name="content-paste"
-          size={tokens.typography.body.fontSize}
-        />
-        <Text className="text-label text-ink">Paste a pattern</Text>
-      </CraftPressable>
+        <CraftPressable
+          accessibilityHint="Make a pattern from text you copied"
+          accessibilityLabel="Paste a pattern"
+          className="flex-row items-center justify-center gap-2 bg-surface px-6 py-3"
+          onPress={onPaste}
+        >
+          <MaterialCommunityIcons
+            accessibilityElementsHidden
+            color={tokens.colors.ink}
+            name="content-paste"
+            size={tokens.typography.body.fontSize}
+          />
+          <Text className="text-label text-ink">Paste a pattern</Text>
+        </CraftPressable>
 
-      <View className="gap-3">
-        <Text className="text-label text-ink">Title</Text>
-        <CraftTextField
-          accessibilityLabel="Pattern title"
-          autoCapitalize="sentences"
-          autoCorrect
-          icon="format-title"
-          onChangeText={setTitle}
-          placeholder="Name your pattern"
-          returnKeyType="done"
-          testID="pattern-title-field"
-          value={title}
+        <View className="gap-3">
+          <Text className="text-label text-ink">Title</Text>
+          <CraftTextField
+            accessibilityLabel="Pattern title"
+            autoCapitalize="sentences"
+            autoCorrect
+            icon="format-title"
+            onChangeText={setTitle}
+            placeholder="Name your pattern"
+            returnKeyType="done"
+            testID="pattern-title-field"
+            value={title}
+          />
+          {titleResult.ok ? null : (
+            <Text className="text-label text-pinkStrong">{titleResult.message}</Text>
+          )}
+        </View>
+
+        <NotesField notes={notes} onChangeNotes={setNotes} />
+
+        <StepsSection
+          steps={steps}
+          onEdit={(key, instruction) => {
+            setSteps((previous) =>
+              previous.map((existing) =>
+                existing.key === key ? { key, instruction } : existing,
+              ),
+            );
+          }}
+          onDelete={(key) => {
+            setSteps((previous) =>
+              previous.filter((existing) => existing.key !== key),
+            );
+          }}
+          onMoveUp={(index) => {
+            moveStep(index, index - 1);
+          }}
+          onMoveDown={(index) => {
+            moveStep(index, index + 1);
+          }}
+          onAdd={(instruction) => {
+            const step = newStep(instruction);
+            setSteps((previous) => [...previous, step]);
+          }}
         />
-        {titleResult.ok ? null : (
-          <Text className="text-label text-pinkStrong">{titleResult.message}</Text>
-        )}
+
+        <CraftInlineError attempt={blockedAttempt} message={blocked} />
+        <CraftPressable
+          accessibilityLabel="Create pattern"
+          className="items-center bg-pinkStrong px-6 py-3"
+          disabled={!titleResult.ok}
+          onPress={create}
+        >
+          <Text className="text-label text-surface">Create pattern</Text>
+        </CraftPressable>
       </View>
-
-      <NotesField notes={notes} onChangeNotes={setNotes} />
-
-      <StepsSection
-        steps={steps.map((instruction, index) => ({
-          key: `draft-${index}`,
-          instruction,
-        }))}
-        onEdit={(index, instruction) => {
-          setSteps((previous) =>
-            previous.map((existing, position) =>
-              position === index ? instruction : existing,
-            ),
-          );
-        }}
-        onDelete={(index) => {
-          setSteps((previous) =>
-            previous.filter((_unused, position) => position !== index),
-          );
-        }}
-        onMoveUp={(index) => {
-          moveStep(index, index - 1);
-        }}
-        onMoveDown={(index) => {
-          moveStep(index, index + 1);
-        }}
-        onAdd={(instruction) => {
-          setSteps((previous) => [...previous, instruction]);
-        }}
-      />
-
-      <CraftPressable
-        accessibilityLabel="Create pattern"
-        className="items-center bg-pinkStrong px-6 py-3"
-        disabled={!titleResult.ok}
-        onPress={create}
-      >
-        <Text className="text-label text-surface">Create pattern</Text>
-      </CraftPressable>
-    </View>
+    </OpenDraftContext.Provider>
   );
+}
+
+type DraftStep = { readonly key: string; readonly instruction: string };
+
+/** The New pattern form's one add field's place in its reading order. */
+const CREATE_ADD_STEP_TARGET = 'new-pattern';
+
+/**
+ * The New pattern form's steps as Create pattern writes them (#98): each open
+ * edit replaces its step's text by key, then the "New step instruction"
+ * field's text, if any, becomes the new last step.
+ */
+function applyCreateDrafts(
+  steps: readonly DraftStep[],
+  checked: readonly CheckedDraft[],
+  newStep: (instruction: string) => DraftStep,
+): DraftStep[] {
+  const edits = new Map<string, string>();
+  const added: DraftStep[] = [];
+  for (const { draft, value } of checked) {
+    if (value === undefined) {
+      continue;
+    }
+    if (draft.kind === 'step') {
+      edits.set(draft.target, value);
+    } else if (draft.kind === 'add-step') {
+      added.push(newStep(value));
+    }
+  }
+
+  return [
+    ...steps.map((step) => ({
+      key: step.key,
+      instruction: edits.get(step.key) ?? step.instruction,
+    })),
+    ...added,
+  ];
 }
 
 type EditPatternFormProps = {
@@ -374,6 +465,13 @@ function EditPatternForm({
   // mutation, a focus re-read) never re-seeds an in-progress edit (#91).
   const [title, setTitle] = useState(pattern.title);
   const [notes, setNotes] = useState(pattern.notes ?? '');
+  const drafts = useOpenDraftRegistry();
+  const [blocked, setBlocked] = useState<string | undefined>(undefined);
+  // Bumped once per Save details tap, so a repeated block is spoken again (#66).
+  const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // A second activation before the first has re-rendered writes, adds and
+  // closes nothing again (PR #122 verify V-D).
+  const beginSave = useSaveOnce();
 
   const titleResult = validatePatternTitle(title);
 
@@ -382,59 +480,137 @@ function EditPatternForm({
       return;
     }
 
-    editor.saveDetails({
-      title: titleResult.value,
-      notes: normalizePatternNotes(notes),
-    });
+    if (!beginSave()) {
+      return;
+    }
+    // Save details also commits every open field, or stops on it (#98). The
+    // bump also re-renders on every path, which re-arms `beginSave`.
+    setBlockedAttempt((n) => n + 1);
+    const checked = checkOpenDrafts(drafts, editorReadingOrder(sections, steps));
+    const refused = refusedLabels(checked);
+    if (refused.length > 0) {
+      setBlocked(openDraftBlockedMessage(refused));
+
+      return;
+    }
+    setBlocked(undefined);
+
+    const saved = editor.saveDetails(
+      { title: titleResult.value, notes: normalizePatternNotes(notes) },
+      editorEdits(checked),
+    );
+    if (saved) {
+      checked.forEach(({ draft }) => {
+        draft.close();
+      });
+    }
   }
 
   return (
-    <View className="gap-6">
-      <Text accessibilityRole="header" className="text-display text-ink">
-        Edit pattern
-      </Text>
+    <OpenDraftContext.Provider value={drafts.registrar}>
+      <View className="gap-6">
+        <Text accessibilityRole="header" className="text-display text-ink">
+          Edit pattern
+        </Text>
 
-      <View className="gap-3">
-        <Text className="text-label text-ink">Title</Text>
-        <CraftTextField
-          accessibilityLabel="Pattern title"
-          autoCapitalize="sentences"
-          autoCorrect
-          icon="format-title"
-          onChangeText={setTitle}
-          placeholder="Name your pattern"
-          returnKeyType="done"
-          testID="pattern-title-field"
-          value={title}
+        <View className="gap-3">
+          <Text className="text-label text-ink">Title</Text>
+          <CraftTextField
+            accessibilityLabel="Pattern title"
+            autoCapitalize="sentences"
+            autoCorrect
+            icon="format-title"
+            onChangeText={setTitle}
+            placeholder="Name your pattern"
+            returnKeyType="done"
+            testID="pattern-title-field"
+            value={title}
+          />
+          {titleResult.ok ? null : (
+            <Text className="text-label text-pinkStrong">{titleResult.message}</Text>
+          )}
+        </View>
+
+        <NotesField notes={notes} onChangeNotes={setNotes} />
+
+        <CraftInlineError attempt={blockedAttempt} message={blocked} />
+        <CraftPressable
+          accessibilityLabel="Save details"
+          className="items-center bg-tealStrong px-6 py-3"
+          disabled={!titleResult.ok}
+          onPress={saveDetails}
+        >
+          <Text className="text-label text-surface">Save details</Text>
+        </CraftPressable>
+
+        <SectionsEditor
+          editor={editor}
+          patternId={pattern.id}
+          sections={sections}
+          steps={steps}
         />
-        {titleResult.ok ? null : (
-          <Text className="text-label text-pinkStrong">{titleResult.message}</Text>
-        )}
+
+        <CraftPressable
+          accessibilityHint="Removes this pattern and its progress"
+          accessibilityLabel="Delete pattern"
+          className="items-center bg-surface px-6 py-3"
+          onPress={onRequestDelete}
+        >
+          <Text className="text-label text-pinkStrong">Delete pattern</Text>
+        </CraftPressable>
       </View>
-
-      <NotesField notes={notes} onChangeNotes={setNotes} />
-
-      <CraftPressable
-        accessibilityLabel="Save details"
-        className="items-center bg-tealStrong px-6 py-3"
-        disabled={!titleResult.ok}
-        onPress={saveDetails}
-      >
-        <Text className="text-label text-surface">Save details</Text>
-      </CraftPressable>
-
-      <SectionsEditor editor={editor} sections={sections} steps={steps} />
-
-      <CraftPressable
-        accessibilityHint="Removes this pattern and its progress"
-        accessibilityLabel="Delete pattern"
-        className="items-center bg-surface px-6 py-3"
-        onPress={onRequestDelete}
-      >
-        <Text className="text-label text-pinkStrong">Delete pattern</Text>
-      </CraftPressable>
-    </View>
+    </OpenDraftContext.Provider>
   );
+}
+
+/** The editor's one "New section" field's place in its reading order. */
+const EDITOR_ADD_SECTION_TARGET = 'new-section';
+
+/**
+ * The editor's fields top to bottom (#98): each section's rename field, its
+ * steps, its "Add step" field; then "New section".
+ */
+function editorReadingOrder(
+  sections: readonly PatternSection[],
+  steps: readonly PatternStep[],
+): string[] {
+  return [
+    ...groupStepsBySection(sections, steps).flatMap((group) => [
+      openDraftKey('section', group.section.id),
+      ...group.steps.map((step) => openDraftKey('step', step.id)),
+      openDraftKey('add-step', group.section.id),
+    ]),
+    openDraftKey('add-section', EDITOR_ADD_SECTION_TARGET),
+  ];
+}
+
+/** The checked open fields as the one `savePatternEdits` write, in reading order. */
+function editorEdits(checked: readonly CheckedDraft[]): PatternOpenEdits {
+  const sectionTitles: { sectionId: string; title: string }[] = [];
+  const stepInstructions: { stepId: string; instruction: string }[] = [];
+  const addSteps: { sectionId: string; instruction: string }[] = [];
+  const addSections: string[] = [];
+  for (const { draft, value } of checked) {
+    if (value === undefined) {
+      continue;
+    }
+    switch (draft.kind) {
+      case 'section':
+        sectionTitles.push({ sectionId: draft.target, title: value });
+        break;
+      case 'step':
+        stepInstructions.push({ stepId: draft.target, instruction: value });
+        break;
+      case 'add-step':
+        addSteps.push({ sectionId: draft.target, instruction: value });
+        break;
+      case 'add-section':
+        addSections.push(value);
+        break;
+    }
+  }
+
+  return { sectionTitles, stepInstructions, addSteps, addSections };
 }
 
 type NotesFieldProps = {
@@ -464,6 +640,7 @@ function NotesField({ notes, onChangeNotes }: NotesFieldProps) {
 
 type SectionsEditorProps = {
   editor: PatternEditor;
+  patternId: string;
   sections: readonly PatternSection[];
   steps: readonly PatternStep[];
 };
@@ -474,7 +651,12 @@ type SectionsEditorProps = {
  * status line that speaks structural changes. Step rows are numbered across
  * the whole pattern, so the editor and the flat viewer agree on "Step 4".
  */
-function SectionsEditor({ editor, sections, steps }: SectionsEditorProps) {
+function SectionsEditor({
+  editor,
+  patternId,
+  sections,
+  steps,
+}: SectionsEditorProps) {
   const groups = groupStepsBySection(sections, steps);
   const ordinals = new Map(steps.map((step, ordinal) => [step.id, ordinal]));
 
@@ -527,7 +709,12 @@ function SectionsEditor({ editor, sections, steps }: SectionsEditorProps) {
         );
       })}
 
-      <AddSectionField onAdd={editor.addSection} />
+      {/*
+        Keyed on the pattern so text typed here for one pattern can never be
+        committed into another by Save details (#98): the step, rename and
+        add-step fields are already keyed on their own rows' ids.
+      */}
+      <AddSectionField key={patternId} onAdd={editor.addSection} />
 
       <CraftAnnouncement
         attempt={editor.announcement.attempt}
@@ -563,6 +750,22 @@ function AddSectionField({ onAdd }: AddSectionFieldProps) {
     setError(undefined);
   }
 
+  // Text left here is added by Save details too; empty is not an error (#98 Q1).
+  useOpenDraft(
+    value.trim() === ''
+      ? undefined
+      : {
+          kind: 'add-section',
+          target: EDITOR_ADD_SECTION_TARGET,
+          label: 'New section name',
+          check: () => value.trim(),
+          close() {
+            setValue('');
+            setError(undefined);
+          },
+        },
+  );
+
   return (
     <View className="gap-3">
       <Text className="text-label text-ink">New section</Text>
@@ -591,9 +794,9 @@ function AddSectionField({ onAdd }: AddSectionFieldProps) {
 }
 
 type StepsSectionProps = {
-  steps: readonly { readonly key: string; readonly instruction: string }[];
-  onEdit(index: number, instruction: string): void;
-  onDelete(index: number): void;
+  steps: readonly DraftStep[];
+  onEdit(key: string, instruction: string): void;
+  onDelete(key: string): void;
   onMoveUp(index: number): void;
   onMoveDown(index: number): void;
   onAdd(instruction: string): void;
@@ -625,10 +828,10 @@ function StepsSection({
             instruction={step.instruction}
             key={step.key}
             onDelete={() => {
-              onDelete(index);
+              onDelete(step.key);
             }}
             onEdit={(instruction) => {
-              onEdit(index, instruction);
+              onEdit(step.key, instruction);
             }}
             onMoveDown={() => {
               onMoveDown(index);
@@ -636,12 +839,14 @@ function StepsSection({
             onMoveUp={() => {
               onMoveUp(index);
             }}
+            stepKey={step.key}
             total={steps.length}
           />
         ))
       )}
       <AddStepField
         buttonLabel="Add step"
+        draftTarget={CREATE_ADD_STEP_TARGET}
         fieldLabel="New step instruction"
         onAdd={onAdd}
         testID="pattern-step-field"
@@ -654,11 +859,14 @@ type AddStepFieldProps = {
   fieldLabel: string;
   buttonLabel: string;
   testID: string;
+  /** Where the main Save adds this field's text: a section id, or the create form. */
+  draftTarget: string;
   onAdd(instruction: string): void;
 };
 
 function AddStepField({
   buttonLabel,
+  draftTarget,
   fieldLabel,
   onAdd,
   testID,
@@ -689,6 +897,22 @@ function AddStepField({
     setValue('');
     setError(undefined);
   }
+
+  // Text left here is added by the main Save too; empty is not an error (#98 Q1).
+  useOpenDraft(
+    value.trim() === ''
+      ? undefined
+      : {
+          kind: 'add-step',
+          target: draftTarget,
+          label: fieldLabel,
+          check: () => value.trim(),
+          close() {
+            setValue('');
+            setError(undefined);
+          },
+        },
+  );
 
   return (
     <View className="gap-3">

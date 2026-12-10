@@ -227,6 +227,10 @@ things **in the same exchange, before posting**:
   step is asked by number. The 2026-12-08 question paraphrased the batch's
   scripts. It dropped #91's `[AC2]` step 2 and #86's `[AC1]` step 3, so "Passed
   on both phones" covered neither, and both had to be asked again the next day.
+- [ ] **A `data-safety` fix is asked about on its own.** Ask the owner as soon as
+  a build with the fix is on the phones. Run `scripts/device-question.js` with
+  that issue's entry alone; do not hold the question for, or merge it into, a
+  batch (`docs/runbooks/data-safety-lane.md` §4, #129).
 
 **Any owner decision that withdraws or grants a deferral, or changes a
 criterion, while a PR is open updates the records that quote it in the same

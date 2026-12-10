@@ -356,6 +356,20 @@ title, and say in the review's **Next** section that it must be filed, or become
 a step in the combined build's device script, before either PR merges
 (`docs/runbooks/smoke-verification.md` §3, "Tag every device-script step").
 
+**A measured worsening of a filed limit goes to the owner before merge.** If the
+PR makes an open issue's limit worse and the owner was not asked about it as a
+numbered question (plan skill §4), the verdict is not ready to merge until they
+are. Put the question in **Next** in maker terms, with your number. #101's review
+measured that headings cut #100's reach and called it non-blocking because the
+plan had disclosed it. The owner was never asked.
+
+**A finding that existing code can write to the wrong record, or lose or corrupt
+saved data, is filed with the `data-safety` label** (`docs/runbooks/data-safety-lane.md`
+§1, #129). Put it under "For the follow-up issue" with that label in the
+proposed title line. The review's **Next** says it is a `data-safety` issue,
+which is planned next and built from `main`, so the owner hears it from the
+review. #91 came from #90's review as an ordinary bug and waited 11 days.
+
 Include:
 
 - acceptance-criterion evidence;
