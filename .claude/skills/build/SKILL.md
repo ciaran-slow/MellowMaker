@@ -144,6 +144,10 @@ orchestrator's own decision ("the owner has not been asked to choose between
 waiting and stacking"); the base moved mid-build and the branch was rebased
 before any gate ran.
 
+**A `data-safety` issue is never stacked.** It is built from `origin/main` and
+merges ahead of open feature PRs, which take any conflict
+(`docs/runbooks/data-safety-lane.md` §3, #129).
+
 ## 3. Implement the plan
 
 Follow the posted outcome, paths, contracts, and tests. Small local judgment

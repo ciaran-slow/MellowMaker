@@ -63,6 +63,14 @@ commands, test frameworks, architectural rules, or conventions that are not
 present. When the issue introduces the first convention, make that decision
 explicit in the plan.
 
+**If the issue carries the `data-safety` label** (`docs/runbooks/data-safety-lane.md`,
+#129), it is planned before any other unplanned issue; `node scripts/next-issue.js`
+lists those first. Its base is `origin/main`, and its build gate never waits on
+an unmerged feature PR or stacks on one. If a feature PR touches the same files,
+the plan says that PR merges `main` after this one and takes the conflict. If the
+issue describes a write to the wrong record, a loss or a corruption of saved data
+and has no label, apply it and tell the owner in the plan.
+
 **If the issue carries the `type: decision` label**, it resolves a product or
 architecture decision and produces a recorded decision plus doc edits — not a
 feature PR. Follow `docs/runbooks/decision-issues.md` instead of the code-plan
