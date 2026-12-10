@@ -2,14 +2,19 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 type Step = { number: number; tag: string; text: string };
+type Entry = { name: string; setup?: string | null; steps: Step[]; asks?: Step[] };
+type DeviceQuestion = {
+  acSteps: (markdown: string) => Step[];
+  askSteps: (markdown: string) => Step[];
+  entryFromFile: (file: string) => Entry;
+  question: (entries: Entry[]) => string;
+  setupText: (markdown: string) => string | null;
+};
 
 // A CommonJS repo script, like `check-stage-provenance.js`, not app source.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { acSteps, askSteps, question } = require('../scripts/device-question.js') as {
-  acSteps: (markdown: string) => Step[];
-  askSteps: (markdown: string) => Step[];
-  question: (entries: { name: string; steps: Step[]; asks?: Step[] }[]) => string;
-};
+const deviceQuestion = require('../scripts/device-question.js') as DeviceQuestion;
+const { acSteps, askSteps, entryFromFile, question, setupText } = deviceQuestion;
 
 /**
  * Issue #91 retro. The 2026-12-08 owner question paraphrased the batch's device
@@ -97,6 +102,53 @@ describe('scripts/device-question.js', () => {
       [11, 'ask #105'],
       [13, 'ask #72'],
     ]);
+  });
+
+  /**
+   * Issue #100 fix loop 1 (verify of PR #134, finding 3). #100's steps begin "In
+   * Long Test Blanket…", a pattern the owner creates first; the how was in the
+   * entry's `*Setup:*` paragraph, which is not a numbered step, so the printed
+   * question never carried it.
+   */
+  it('reads a *Setup:* paragraph, wrapped lines joined, ending at a blank line or a step', () => {
+    expect(
+      setupText(
+        ['Intro.', '', '*Setup:* Paste the text', '  from the link.', '1. `[AC1]` Go.'].join('\n'),
+      ),
+    ).toBe('Paste the text from the link.');
+    expect(setupText(['*Setup:* Make A.', '', 'Not setup.'].join('\n'))).toBe('Make A.');
+    expect(setupText('1. `[AC1]` Go.')).toBeNull();
+  });
+
+  it('prints the setup ahead of the required steps, and nothing for an entry without one', () => {
+    const steps = acSteps('1. `[AC1]` Go.');
+
+    const text = question([{ name: 'x', setup: 'Make A.', steps }]);
+    expect(text.split('\n').slice(0, 3)).toStrictEqual([
+      'x — setup, before step 1:',
+      '  Make A.',
+      'x — required steps 1:',
+    ]);
+    expect(question([{ name: 'x', steps }])).not.toContain('setup');
+  });
+
+  it("#100's printed question says how to make Long Test Blanket and where to copy its text on a phone", () => {
+    const entry = entryFromFile(
+      path.join(__dirname, '../docs/runbooks/deferred-smokes/100-issue-100.md'),
+    );
+    const text = question([entry]);
+
+    const setupAt = text.indexOf('100-issue-100 — setup, before step 1:');
+    expect(setupAt).toBe(0);
+    expect(text.indexOf('100-issue-100 — required steps 1, 2, 3, 4, 5:')).toBeGreaterThan(setupAt);
+    expect(text).toContain('Patterns → New pattern → Paste a pattern');
+    expect(text).toContain('"Long Test Blanket", 30 parts and 300 steps');
+    for (const branch of ['issue-100-restore-reaches-far-steps', 'main']) {
+      expect(text).toContain(
+        `https://raw.githubusercontent.com/ciaran-slow/MellowMaker/${branch}/tests/fixtures/pasted/long-test-blanket-300.txt`,
+      );
+    }
+    expect(entry.asks?.map((step) => [step.number, step.tag])).toStrictEqual([[10, 'ask #89']]);
   });
 
   it('the printed question names every step by number and asks per step', () => {

@@ -345,6 +345,12 @@ build or entry writes:
   taps in one frame, #72) were `[info]`, so the script never printed them, while
   its eight `[AC3]` steps, each already proved in Jest on the same code, were all
   asked.
+- **What the owner must prepare before step 1 goes in a `*Setup:*` paragraph**
+  directly above the steps, written so it can be done on the phone alone (where
+  to copy any text from, by URL). `scripts/device-question.js` prints it ahead of
+  the required steps. #100's steps began "In Long Test Blanket…", and the
+  question printed from them never said how to make that pattern (verify of
+  PR #134, finding 3).
 - **Put the `[AC]` steps first and keep them short**, so an overall answer can
   honestly be read as covering them. Ask the owner for an overall pass on the
   `[AC]` steps by number, and for any failure by step number.
