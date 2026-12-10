@@ -29,6 +29,14 @@ context is shared:
 - the working tree already contains this issue's implementation and the
   conversation authored it.
 
+**Continuing your own stage is not sharing.** The signals above are about a
+*different* stage. A builder that runs the fix loop on its own PR, or the reviewer
+whose blocker a fix loop answers re-verifying that loop (verify skill §7), is
+still `context: fresh`. It writes its own stage in
+`prior-stages-in-this-context` (`verify`; #87's re-verify did, #101's wrote
+`none` with a note). The re-verify still never built, so it stays independent of
+the build. What it does not give is a second reader of the first review's passes.
+
 Being in a fresh **git worktree** is not the same as a fresh **context**. The
 worktree isolates files; only a new conversation isolates judgment.
 
@@ -67,6 +75,9 @@ Rules for filling it in:
 - **`model-switched-mid-session: yes` forces `model: unverifiable`.** These two
   fields never disagree.
 - `context: shared` requires the `Independence: COMPROMISED` disclosure in §1.
+- `prior-stages-in-this-context` is `none`, or the block's own stage when the
+  context continued it (§1). Any other stage there means `context: shared`;
+  the script fails a `fresh` block that names one.
 
 ## 3. Checking the record
 
@@ -78,7 +89,8 @@ The script reads the issue comments and the PR body and reviews through `gh`,
 extracts every provenance block, and exits non-zero when:
 
 - a stage's artifact carries no block;
-- any block declares `context: shared`;
+- any block declares `context: shared`, or declares `fresh` while its
+  `prior-stages-in-this-context` names a different stage;
 - any block declares an unverifiable or switched model **without** saying so.
 
 It warns (without failing) when two stages report the same model id, which is

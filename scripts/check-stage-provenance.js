@@ -122,6 +122,24 @@ function collect(issue, pr) {
 }
 
 /**
+ * The stages a block's `prior-stages-in-this-context` names other than its own.
+ * A context that continued its own stage — the builder running a fix loop, the
+ * first reviewer re-verifying that loop — is still fresh and writes its own
+ * stage there (#87, #118). Naming any other stage means the context is shared.
+ * Parenthesised notes are ignored, so "none (the same verify context …)" reads
+ * as "none".
+ */
+function otherPriorStages(stage, value) {
+  const listed = String(value ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .toLowerCase()
+    .split(/[\s,;/]+|\band\b/)
+    .map((token) => STAGE_ALIASES[token] ?? token)
+    .filter((token) => KNOWN_STAGES.includes(token));
+  return [...new Set(listed)].filter((token) => token !== stage);
+}
+
+/**
  * Judge a set of parsed blocks. Split out from `main` so the parsing and the
  * rules are testable without the network (`tests/stageProvenance.test.js`).
  */
@@ -148,6 +166,13 @@ function evaluate(blocks) {
       );
     } else if (context !== 'fresh') {
       problems.push(`${declared}: \`context\` must be \`fresh\` or \`shared\` (got "${block.fields.context ?? ''}")`);
+    } else {
+      const others = otherPriorStages(stage, block.fields['prior-stages-in-this-context']);
+      if (others.length > 0) {
+        problems.push(
+          `${declared}: declares \`context: fresh\` but lists another stage (${others.join(', ')}) in \`prior-stages-in-this-context\` — a context that ran another stage of this issue is \`shared\``,
+        );
+      }
     }
 
     const model = (block.fields.model ?? '').toLowerCase();
