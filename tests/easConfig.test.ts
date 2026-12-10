@@ -16,10 +16,9 @@ import { introspectAppConfig } from './support/introspectAppConfig';
 const repoRoot = join(__dirname, '..');
 
 function readJson(...segments: string[]): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(repoRoot, ...segments), 'utf8')) as Record<
-    string,
-    unknown
-  >;
+  return JSON.parse(
+    readFileSync(join(repoRoot, ...segments), 'utf8'),
+  ) as Record<string, unknown>;
 }
 
 type BuildProfile = {
@@ -87,7 +86,9 @@ describe('the application identity is stable and valid', () => {
   });
 
   it('is a valid Android application id', () => {
-    expect(expo.android.package).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
+    expect(expo.android.package).toMatch(
+      /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/,
+    );
     // Non-tautology: the matcher rejects the shapes Android refuses.
     expect('mellowmaker').not.toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
     expect('com.1bad.app').not.toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
@@ -138,11 +139,20 @@ function projectLinkProblems(projectId: unknown, updateUrl: unknown): string[] {
   if (url.host !== 'u.expo.dev') problems.push(`host ${url.host}`);
   if (url.pathname !== `/${projectId}`) problems.push(`path ${url.pathname}`);
   if (url.search !== '' || url.hash !== '') problems.push('query or fragment');
+  if (url.username !== '' || url.password !== '') problems.push('userinfo');
   return problems;
 }
 
 const link = expo as unknown as ProjectLink;
 
+/*
+ * T1 covers exactly: a UUID project id; a non-empty `owner`; and an update URL
+ * that is `https`, host `u.expo.dev`, no userinfo, query or fragment, and whose
+ * path is that id. It pins that the id and the URL agree, not which project
+ * they name: the id and URL changed together to another project, or `owner`
+ * changed to another non-empty name, stay green. The real values were checked
+ * once against the service by [AC 4] (#111), and nothing checks them afterwards.
+ */
 describe('T1: the EAS project link is committed and consistent', () => {
   it('names a project id, an owner and an update URL for that project', () => {
     expect(link.extra?.eas?.projectId).toMatch(UUID);
@@ -157,13 +167,22 @@ describe('T1: the EAS project link is committed and consistent', () => {
     // Literal fixtures, not derived from the committed id.
     const id = '00000000-0000-4000-8000-000000000000';
     expect(
-      projectLinkProblems(id, 'https://u.expo.dev/00000000-0000-4000-8000-000000000000'),
+      projectLinkProblems(
+        id,
+        'https://u.expo.dev/00000000-0000-4000-8000-000000000000',
+      ),
     ).toStrictEqual([]);
     expect(
-      projectLinkProblems(id, 'https://u.expo.dev/11111111-1111-4111-8111-111111111111'),
+      projectLinkProblems(
+        id,
+        'https://u.expo.dev/11111111-1111-4111-8111-111111111111',
+      ),
     ).toStrictEqual(['path /11111111-1111-4111-8111-111111111111']);
     expect(
-      projectLinkProblems(id, 'http://u.expo.dev/00000000-0000-4000-8000-000000000000'),
+      projectLinkProblems(
+        id,
+        'http://u.expo.dev/00000000-0000-4000-8000-000000000000',
+      ),
     ).toStrictEqual(['protocol http:']);
     expect(
       projectLinkProblems(
@@ -174,6 +193,12 @@ describe('T1: the EAS project link is committed and consistent', () => {
     expect(
       projectLinkProblems('mellowmaker', 'https://u.expo.dev/mellowmaker'),
     ).toStrictEqual(['projectId is not a UUID']);
+    expect(
+      projectLinkProblems(
+        id,
+        'https://x@u.expo.dev/00000000-0000-4000-8000-000000000000',
+      ),
+    ).toStrictEqual(['userinfo']);
   });
 });
 
@@ -243,5 +268,15 @@ describe('T5: no build-time request headers are committed', () => {
       ],
     ).toBeUndefined();
     expect(native.expoPlist.EXUpdatesRequestHeaders).toBeUndefined();
+  });
+});
+
+describe('docs pin: OS backup eligibility, as architecture §12 states it', () => {
+  // Not a decision this repository has made: whether to keep or disable OS
+  // backup is a follow-up issue. This pins the statement the docs make about
+  // the install id's storage, so the docs go red if the setting changes.
+  it('generates android:allowBackup="true"', async () => {
+    const { androidApplication } = await introspectAppConfig();
+    expect(androidApplication['android:allowBackup']).toBe('true');
   });
 });

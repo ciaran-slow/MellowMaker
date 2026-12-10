@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 
-import ts from "typescript";
+import ts from 'typescript';
 
-import { parseSource, syntaxErrors } from "./support/parseSource";
+import { parseSource, syntaxErrors } from './support/parseSource';
 
 /**
  * Issue #13 (AC5 / NFR-12): logging hygiene. We cannot statically prove a runtime
@@ -18,8 +18,8 @@ import { parseSource, syntaxErrors } from "./support/parseSource";
  * guard. Scope is `src/` only — tests and `scripts/` may log intentionally.
  */
 
-const repoRoot = path.resolve(__dirname, "..");
-const srcDir = path.join(repoRoot, "src");
+const repoRoot = path.resolve(__dirname, '..');
+const srcDir = path.join(repoRoot, 'src');
 
 const CONSOLE_CALL =
   /\bconsole\s*\.\s*(log|info|warn|error|debug|trace|dir|table)\b/;
@@ -37,23 +37,23 @@ function walk(dir: string): string[] {
 
 const sourceFiles = walk(srcDir);
 
-describe("logging hygiene: no console.* in src/", () => {
-  it("walks a non-trivial set of source files (guard is not vacuous)", () => {
+describe('logging hygiene: no console.* in src/', () => {
+  it('walks a non-trivial set of source files (guard is not vacuous)', () => {
     expect(sourceFiles.length).toBeGreaterThan(30);
   });
 
-  it("finds no direct console.* call in production source", () => {
+  it('finds no direct console.* call in production source', () => {
     const offenders = sourceFiles
-      .filter((file) => CONSOLE_CALL.test(readFileSync(file, "utf8")))
+      .filter((file) => CONSOLE_CALL.test(readFileSync(file, 'utf8')))
       .map((file) => path.relative(repoRoot, file));
 
     expect(offenders).toStrictEqual([]);
   });
 
-  it("non-tautology: the matcher trips on a synthetic offender", () => {
+  it('non-tautology: the matcher trips on a synthetic offender', () => {
     // Proves the guard would catch a real console call logging maker content.
-    expect(CONSOLE_CALL.test("console.log(pattern.notes)")).toBe(true);
-    expect(CONSOLE_CALL.test("console.error(step.transcriptExcerpt)")).toBe(
+    expect(CONSOLE_CALL.test('console.log(pattern.notes)')).toBe(true);
+    expect(CONSOLE_CALL.test('console.error(step.transcriptExcerpt)')).toBe(
       true,
     );
     // A benign identifier that merely contains "console" does not trip.
@@ -112,54 +112,54 @@ const REVIEWED_INTERPOLATING_MESSAGES: readonly {
   why: string;
 }[] = [
   {
-    file: "src/data/sqlite/createCounterRepository.ts",
+    file: 'src/data/sqlite/createCounterRepository.ts',
     message:
-      "`Counter ${row.id} has owner kind ${row.owner_kind} without a matching owner.`",
-    why: "an app-generated UUID and the pattern | guide enum, from the counter row",
+      '`Counter ${row.id} has owner kind ${row.owner_kind} without a matching owner.`',
+    why: 'an app-generated UUID and the pattern | guide enum, from the counter row',
   },
   {
-    file: "src/data/sqlite/createCounterRepository.ts",
-    message: "`Counter ${id} does not exist.`",
-    why: "the counter id the caller holds, an app-generated UUID",
+    file: 'src/data/sqlite/createCounterRepository.ts',
+    message: '`Counter ${id} does not exist.`',
+    why: 'the counter id the caller holds, an app-generated UUID',
   },
   {
-    file: "src/data/sqlite/initializeDatabase.ts",
+    file: 'src/data/sqlite/initializeDatabase.ts',
     message:
-      "`A table rebuild left ${violations.length} foreign-key violation(s).`",
-    why: "a count",
+      '`A table rebuild left ${violations.length} foreign-key violation(s).`',
+    why: 'a count',
   },
   {
-    file: "src/data/seed/stitchSeedDocument.ts",
+    file: 'src/data/seed/stitchSeedDocument.ts',
     message: "`Bundled stitch content is invalid at: ${paths.join(', ')}`",
-    why: "paths into bundled seed content",
+    why: 'paths into bundled seed content',
   },
   {
-    file: "src/data/seed/patternSeedDocument.ts",
+    file: 'src/data/seed/patternSeedDocument.ts',
     message: "`Bundled pattern content is invalid at: ${paths.join(', ')}`",
-    why: "paths into bundled seed content",
+    why: 'paths into bundled seed content',
   },
   {
-    file: "src/data/contracts/databaseError.ts",
+    file: 'src/data/contracts/databaseError.ts',
     message:
       "`Migration to schema version ${failedVersion ?? 'unknown'} failed; the database is still at version ${schemaVersion ?? 'unknown'}.`",
-    why: "schema version numbers",
+    why: 'schema version numbers',
   },
   {
-    file: "src/data/contracts/databaseError.ts",
+    file: 'src/data/contracts/databaseError.ts',
     message:
       "`The database is at schema version ${schemaVersion ?? 'unknown'}, which is newer than this app supports.`",
-    why: "a schema version number",
+    why: 'a schema version number',
   },
 ];
 
 const REVIEWED_MESSAGE_CONSTANTS: readonly { file: string; name: string }[] = [
   {
-    file: "src/data/sqlite/createPatternRepository.ts",
-    name: "LAST_SECTION_MESSAGE",
+    file: 'src/data/sqlite/createPatternRepository.ts',
+    name: 'LAST_SECTION_MESSAGE',
   },
 ];
 
-const DATABASE_ERROR_FILE = "src/data/contracts/databaseError.ts";
+const DATABASE_ERROR_FILE = 'src/data/contracts/databaseError.ts';
 
 type ParsedFile = { fileName: string; source: ts.SourceFile };
 type MessageSite = { file: string; line: number; form: string; text: string };
@@ -277,7 +277,7 @@ function messageAllowed(
     file.fileName === DATABASE_ERROR_FILE &&
     ts.isCallExpression(argument) &&
     ts.isIdentifier(argument.expression) &&
-    argument.expression.text === "describe"
+    argument.expression.text === 'describe'
   );
 }
 
@@ -303,7 +303,7 @@ function errorMessageOffenders(files: readonly ParsedFile[]): MessageSite[] {
         file: fileName,
         line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
         form,
-        text: node.getText().replace(/\s+/g, " "),
+        text: node.getText().replace(/\s+/g, ' '),
       });
 
     const visit = (node: ts.Node) => {
@@ -316,7 +316,7 @@ function errorMessageOffenders(files: readonly ParsedFile[]): MessageSite[] {
             classExtendsError(owner) &&
             !messageAllowed(node.arguments?.[0], file)
           ) {
-            report(node, "F2");
+            report(node, 'F2');
           }
         } else {
           const name = calleeName(callee);
@@ -326,17 +326,17 @@ function errorMessageOffenders(files: readonly ParsedFile[]): MessageSite[] {
             !constructed.has(name) &&
             !messageAllowed(node.arguments?.[0], file)
           ) {
-            report(node, "F1");
+            report(node, 'F1');
           }
         }
       }
       if (ts.isThrowStatement(node) && isStringShaped(node.expression)) {
-        if (!isLiteral(node.expression)) report(node, "F3");
+        if (!isLiteral(node.expression)) report(node, 'F3');
       }
       if (
         fileName === DATABASE_ERROR_FILE &&
         ts.isFunctionDeclaration(node) &&
-        node.name?.text === "describe"
+        node.name?.text === 'describe'
       ) {
         const checkReturns = (inner: ts.Node) => {
           if (
@@ -347,7 +347,7 @@ function errorMessageOffenders(files: readonly ParsedFile[]): MessageSite[] {
                 isReviewedTemplate(inner.expression, fileName)
               ))
           ) {
-            report(inner, "F4");
+            report(inner, 'F4');
           }
           ts.forEachChild(inner, checkReturns);
         };
@@ -364,11 +364,11 @@ function errorMessageOffenders(files: readonly ParsedFile[]): MessageSite[] {
 function parseAll(paths: readonly string[]): ParsedFile[] {
   return paths.map((file) => ({
     fileName: path.relative(repoRoot, file),
-    source: parseSource(file, readFileSync(file, "utf8")),
+    source: parseSource(file, readFileSync(file, 'utf8')),
   }));
 }
 
-function offendersIn(text: string, fileName = "src/probe.ts"): string[] {
+function offendersIn(text: string, fileName = 'src/probe.ts'): string[] {
   return errorMessageOffenders([
     { fileName, source: parseSource(fileName, text) },
   ]).map((site) => site.form);
@@ -389,10 +389,10 @@ function acceptedTemplates(files: readonly ParsedFile[]): string[] {
   return found;
 }
 
-describe("T4: app-authored error messages carry no maker text (closed list F1–F4)", () => {
+describe('T4: app-authored error messages carry no maker text (closed list F1–F4)', () => {
   const parsed = parseAll(sourceFiles);
 
-  it("parses every walked file without syntax errors", () => {
+  it('parses every walked file without syntax errors', () => {
     const broken = parsed
       .map(({ fileName, source }) => ({
         fileName,
@@ -403,11 +403,11 @@ describe("T4: app-authored error messages carry no maker text (closed list F1–
     expect(broken).toStrictEqual([]);
   });
 
-  it("finds no F1–F4 site in src/ whose message is outside (a)–(d)", () => {
+  it('finds no F1–F4 site in src/ whose message is outside (a)–(d)', () => {
     expect(errorMessageOffenders(parsed)).toStrictEqual([]);
   });
 
-  it("non-vacuity: every reviewed message and constant is still found where it is listed", () => {
+  it('non-vacuity: every reviewed message and constant is still found where it is listed', () => {
     // A stale entry would let a later message with the same text through.
     expect(acceptedTemplates(parsed).sort()).toStrictEqual(
       REVIEWED_INTERPOLATING_MESSAGES.map(
@@ -420,98 +420,98 @@ describe("T4: app-authored error messages carry no maker text (closed list F1–
     }
     // The three error classes under src/ have constructors, so F2 reaches them.
     expect([...errorClassesWithConstructor(parsed)].sort()).toStrictEqual([
-      "DatabaseError",
-      "PatternSeedError",
-      "StitchSeedError",
+      'DatabaseError',
+      'PatternSeedError',
+      'StitchSeedError',
     ]);
   });
 
-  it("non-tautology: a sample of each form is an offender", () => {
+  it('non-tautology: a sample of each form is an offender', () => {
     // F1
     expect(
-      offendersIn("throw new Error(`Could not save ${pattern.title}`);"),
-    ).toStrictEqual(["F1"]);
+      offendersIn('throw new Error(`Could not save ${pattern.title}`);'),
+    ).toStrictEqual(['F1']);
     expect(
       offendersIn("throw new Error('Could not save ' + pattern.title);"),
-    ).toStrictEqual(["F1"]);
-    expect(offendersIn("throw new Error(message);")).toStrictEqual(["F1"]);
-    expect(offendersIn("throw TypeError(`${text}`);")).toStrictEqual(["F1"]);
+    ).toStrictEqual(['F1']);
+    expect(offendersIn('throw new Error(message);')).toStrictEqual(['F1']);
+    expect(offendersIn('throw TypeError(`${text}`);')).toStrictEqual(['F1']);
     expect(
       offendersIn(
         "throw new DatabaseError('migration-failed', { cause: new Error(note.body) });",
       ),
-    ).toStrictEqual(["F1"]);
+    ).toStrictEqual(['F1']);
     expect(
       offendersIn(
-        "class Zz111Error extends Error {}\nthrow new Zz111Error(`Could not save ${title}`);",
+        'class Zz111Error extends Error {}\nthrow new Zz111Error(`Could not save ${title}`);',
       ),
-    ).toStrictEqual(["F1"]);
+    ).toStrictEqual(['F1']);
     // (b) matches the whole message in its file, not an identifier's spelling.
     expect(
       offendersIn(
-        "const id = title;\nthrow new Error(`Could not save ${id}`);",
+        'const id = title;\nthrow new Error(`Could not save ${id}`);',
       ),
-    ).toStrictEqual(["F1"]);
+    ).toStrictEqual(['F1']);
     expect(
       offendersIn(
-        "throw new Error(`Counter ${id} does not exist.`);",
-        "src/data/sqlite/createPatternRepository.ts",
+        'throw new Error(`Counter ${id} does not exist.`);',
+        'src/data/sqlite/createPatternRepository.ts',
       ),
-    ).toStrictEqual(["F1"]);
+    ).toStrictEqual(['F1']);
     // (c) a shadowing local, or a constant listed for another file.
     expect(
       offendersIn(
         "const LAST_SECTION_MESSAGE = 'x';\nfunction f(LAST_SECTION_MESSAGE: string) { throw new Error(LAST_SECTION_MESSAGE); }",
-        "src/data/sqlite/createPatternRepository.ts",
+        'src/data/sqlite/createPatternRepository.ts',
       ),
-    ).toStrictEqual(["F1"]);
-    expect(offendersIn("throw new Error(LAST_SECTION_MESSAGE);")).toStrictEqual(
-      ["F1"],
+    ).toStrictEqual(['F1']);
+    expect(offendersIn('throw new Error(LAST_SECTION_MESSAGE);')).toStrictEqual(
+      ['F1'],
     );
     // F2
     expect(
       offendersIn(
-        "class BadError extends Error { constructor(t: string) { super(`Bad ${t}`); } }",
+        'class BadError extends Error { constructor(t: string) { super(`Bad ${t}`); } }',
       ),
-    ).toStrictEqual(["F2"]);
+    ).toStrictEqual(['F2']);
     expect(
       offendersIn(
-        "class PassError extends Error { constructor(t: string) { super(t); } }\nthrow new PassError(pattern.title);",
+        'class PassError extends Error { constructor(t: string) { super(t); } }\nthrow new PassError(pattern.title);',
       ),
-    ).toStrictEqual(["F2"]);
+    ).toStrictEqual(['F2']);
     // F3
-    expect(offendersIn("throw `Could not save ${title}`;")).toStrictEqual([
-      "F3",
+    expect(offendersIn('throw `Could not save ${title}`;')).toStrictEqual([
+      'F3',
     ]);
     expect(offendersIn("throw 'Could not save ' + title;")).toStrictEqual([
-      "F3",
+      'F3',
     ]);
     // F4
     expect(
       offendersIn(
-        "function describe(title: string) { return `Saving ${title} failed`; }",
+        'function describe(title: string) { return `Saving ${title} failed`; }',
         DATABASE_ERROR_FILE,
       ),
-    ).toStrictEqual(["F4"]);
+    ).toStrictEqual(['F4']);
     expect(
       offendersIn(
         "function describe(title: string) { return 'Saving ' + title; }",
         DATABASE_ERROR_FILE,
       ),
-    ).toStrictEqual(["F4"]);
+    ).toStrictEqual(['F4']);
     expect(
       offendersIn(
-        "function describe(title: string) { return title; }",
+        'function describe(title: string) { return title; }',
         DATABASE_ERROR_FILE,
       ),
-    ).toStrictEqual(["F4"]);
+    ).toStrictEqual(['F4']);
     // `describe` outside databaseError.ts is just an unlisted call.
     expect(
-      offendersIn("throw new Error(describe(code, details));"),
-    ).toStrictEqual(["F1"]);
+      offendersIn('throw new Error(describe(code, details));'),
+    ).toStrictEqual(['F1']);
   });
 
-  it("non-tautology: allowed messages pass", () => {
+  it('non-tautology: allowed messages pass', () => {
     expect(
       offendersIn(
         "throw new DatabaseError('migration-failed', { schemaVersion: 2 });",
@@ -523,21 +523,21 @@ describe("T4: app-authored error messages carry no maker text (closed list F1–
     expect(offendersIn("throw 'A constant string';")).toStrictEqual([]);
     expect(
       offendersIn(
-        "throw new Error(`Counter ${id} does not exist.`);",
-        "src/data/sqlite/createCounterRepository.ts",
+        'throw new Error(`Counter ${id} does not exist.`);',
+        'src/data/sqlite/createCounterRepository.ts',
       ),
     ).toStrictEqual([]);
     expect(
       offendersIn(
         "const LAST_SECTION_MESSAGE = 'x';\nthrow new Error(LAST_SECTION_MESSAGE);",
-        "src/data/sqlite/createPatternRepository.ts",
+        'src/data/sqlite/createPatternRepository.ts',
       ),
     ).toStrictEqual([]);
     // A re-throw of a caught value is not a string form.
     expect(
-      offendersIn("try { f(); } catch (error) { throw error; }"),
+      offendersIn('try { f(); } catch (error) { throw error; }'),
     ).toStrictEqual([]);
     // A state setter whose name ends in `Error` is not an error constructor.
-    expect(offendersIn("setError(result.message);")).toStrictEqual([]);
+    expect(offendersIn('setError(result.message);')).toStrictEqual([]);
   });
 });

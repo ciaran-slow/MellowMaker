@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 import { introspectAppConfig } from './support/introspectAppConfig';
@@ -13,9 +13,20 @@ import { introspectAppConfig } from './support/introspectAppConfig';
  * permission-surface convention; #97 extends it (its iOS usage-string arm and
  * any further blocked permissions) rather than starting another.
  *
+ * What each case reads:
+ * - (ii) the generated app manifest's `uses-permission` and
+ *   `uses-permission-sdk-23` entries. A build also merges library-declared
+ *   permissions, which that manifest does not show: today that adds
+ *   `ACCESS_NETWORK_STATE` from `expo-updates`, which (iii) allows.
+ * - (iii) `android/src/main/AndroidManifest.xml`, `AndroidManifestNew.xml`
+ *   and React Native's `ReactAndroid/src/main/AndroidManifest.xml` in every
+ *   package of the runtime-dependency closure (both permission forms).
+ *
  * Limits, stated rather than hidden:
- * - (iii) reads each package's source `AndroidManifest.xml`. It cannot see
- *   permissions declared inside prebuilt Maven AARs a package pulls in.
+ * - (iii) cannot see permissions declared inside prebuilt Maven AARs a package
+ *   pulls in, and does not read debug-only manifests (`src/debug/`), which a
+ *   release build does not merge (React Native's declares
+ *   `SYSTEM_ALERT_WINDOW`, which is blocked anyway).
  * - That Gradle's manifest merger honours `tools:node="remove"` for a
  *   permission a library declares is Android behaviour, not checkable here. It
  *   is the PR's [info] D1 device check (Settings → Apps → MellowMaker →
@@ -34,7 +45,10 @@ const BLOCKED = [
 const REQUESTED = ['android.permission.INTERNET', 'android.permission.VIBRATE'];
 
 /** Declared by a library and harmless: no prompt, no data. */
-const LIBRARY_ALLOWED = [...REQUESTED, 'android.permission.ACCESS_NETWORK_STATE'];
+const LIBRARY_ALLOWED = [
+  ...REQUESTED,
+  'android.permission.ACCESS_NETWORK_STATE',
+];
 
 const expo = (
   JSON.parse(readFileSync(path.join(repoRoot, 'app.json'), 'utf8')) as {
@@ -63,44 +77,69 @@ function unexpectedLibraryPermissions(
   );
 }
 
-type LibraryManifest = { name: string; xml: string };
+type LibraryManifest = { name: string; file: string; xml: string };
 
-/** Every direct dependency and every dependency of `expo` with a source manifest. */
-function libraryManifests(): LibraryManifest[] {
-  const readDeps = (file: string) =>
-    Object.keys(
-      (JSON.parse(readFileSync(file, 'utf8')) as {
+/** Source manifests a release build merges, relative to a package directory. */
+const MANIFEST_PATHS = [
+  path.join('android', 'src', 'main', 'AndroidManifest.xml'),
+  path.join('android', 'src', 'main', 'AndroidManifestNew.xml'),
+  // React Native's own library manifest.
+  path.join('ReactAndroid', 'src', 'main', 'AndroidManifest.xml'),
+];
+
+/** The installed package directory `name` resolves to from `fromDir` (Node's lookup, ignoring `exports`). */
+function findPackageDir(name: string, fromDir: string): string {
+  for (let dir = fromDir; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, 'node_modules', name, 'package.json');
+    if (existsSync(candidate)) return realpathSync(path.dirname(candidate));
+    if (dir === path.dirname(dir)) {
+      // Throws, so the walk can never shrink silently.
+      throw new Error(`${name} is not installed (needed from ${fromDir})`);
+    }
+  }
+}
+
+function runtimeDependencies(packageDir: string): string[] {
+  return Object.keys(
+    (
+      JSON.parse(
+        readFileSync(path.join(packageDir, 'package.json'), 'utf8'),
+      ) as {
         dependencies?: Record<string, string>;
-      }).dependencies ?? {},
-    );
-  const expoPackage = require.resolve('expo/package.json', {
-    paths: [repoRoot],
-  });
-  const expoDir = path.dirname(expoPackage);
-  const names = [
-    ...new Set([
-      ...readDeps(path.join(repoRoot, 'package.json')),
-      ...readDeps(expoPackage),
-    ]),
-  ].sort();
+      }
+    ).dependencies ?? {},
+  );
+}
 
-  return names.flatMap((name) => {
-    // Throws for a package it cannot resolve, so the walk can never shrink
-    // silently: a new dependency is covered until someone handles it here.
-    const packageJson = require.resolve(`${name}/package.json`, {
-      paths: [repoRoot, expoDir],
-    });
-    const manifest = path.join(
-      path.dirname(packageJson),
-      'android',
-      'src',
-      'main',
-      'AndroidManifest.xml',
-    );
-    return existsSync(manifest)
-      ? [{ name, xml: readFileSync(manifest, 'utf8') }]
-      : [];
-  });
+/**
+ * Every source manifest in the closure of `package.json`'s runtime
+ * `dependencies` (each package's own `dependencies`, transitively). Debug-only
+ * manifests (`src/debug/`) are not read: a release build does not merge them.
+ */
+function libraryManifests(): LibraryManifest[] {
+  const seen = new Map<string, string>();
+  const queue = runtimeDependencies(repoRoot).map((name) => ({
+    name,
+    from: repoRoot,
+  }));
+  while (queue.length > 0) {
+    const { name, from } = queue.shift()!;
+    const dir = findPackageDir(name, from);
+    if (seen.has(dir)) continue;
+    seen.set(dir, name);
+    for (const dependency of runtimeDependencies(dir)) {
+      queue.push({ name: dependency, from: dir });
+    }
+  }
+  return [...seen].flatMap(([dir, name]) =>
+    MANIFEST_PATHS.map((relative) => path.join(dir, relative))
+      .filter((file) => existsSync(file))
+      .map((file) => ({
+        name,
+        file: path.relative(dir, file),
+        xml: readFileSync(file, 'utf8'),
+      })),
+  );
 }
 
 describe('T6: the Android permission surface', () => {
@@ -108,7 +147,7 @@ describe('T6: the Android permission surface', () => {
     expect([...blockedPermissions].sort()).toStrictEqual(BLOCKED);
   });
 
-  it('(ii) a build requests only the network and vibration, and removes exactly the blocked three', async () => {
+  it('(ii) the generated app manifest keeps only INTERNET and VIBRATE (uses-permission and uses-permission-sdk-23), and removes exactly the blocked three', async () => {
     const { androidPermissions } = await introspectAppConfig();
     const kept = androidPermissions
       .filter((permission) => permission.toolsNode !== 'remove')
@@ -136,10 +175,27 @@ describe('T6: the Android permission surface', () => {
   it('(iii) non-vacuity: the walk reads the manifests that declare permissions today', () => {
     const declaring = Object.fromEntries(
       libraryManifests()
-        .map(({ name, xml }) => [name, declaredPermissions(xml).sort()] as const)
+        .map(
+          ({ name, xml }) => [name, declaredPermissions(xml).sort()] as const,
+        )
         .filter(([, permissions]) => permissions.length > 0),
     );
 
+    // The closure reaches packages linked through other packages, and React
+    // Native's own manifest, not only direct dependencies.
+    const walked = new Set(libraryManifests().map(({ name }) => name));
+    expect([...walked]).toStrictEqual(
+      expect.arrayContaining([
+        'react-native',
+        'expo-eas-client',
+        'expo-manifests',
+        'expo-structured-headers',
+        'expo-updates-interface',
+        'expo-json-utils',
+        '@expo/ui',
+        '@react-native-masked-view/masked-view',
+      ]),
+    );
     expect(declaring['expo-updates']).toContain(
       'android.permission.ACCESS_NETWORK_STATE',
     );

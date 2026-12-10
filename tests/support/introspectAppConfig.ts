@@ -31,8 +31,10 @@ export type IntrospectedConfig = {
   exp: Record<string, unknown>;
   /** `<meta-data>` under `<application>`, name to value. */
   androidMetaData: Record<string, string>;
-  /** `uses-permission` entries in the generated Android manifest. */
+  /** `uses-permission` and `uses-permission-sdk-23` entries in the generated Android manifest. */
   androidPermissions: ManifestPermission[];
+  /** The attributes of the generated manifest's `<application>`. */
+  androidApplication: Record<string, string>;
   /** The generated `res/values/strings.xml`, name to value. */
   androidStrings: Record<string, string>;
   /** The generated iOS `Expo.plist`. */
@@ -43,7 +45,8 @@ type XmlAttributes = { $?: Record<string, string> };
 type AndroidManifest = {
   manifest: {
     'uses-permission'?: XmlAttributes[];
-    application?: { 'meta-data'?: XmlAttributes[] }[];
+    'uses-permission-sdk-23'?: XmlAttributes[];
+    application?: ({ 'meta-data'?: XmlAttributes[] } & XmlAttributes)[];
   };
 };
 type AndroidStrings = {
@@ -87,7 +90,9 @@ async function introspect(): Promise<IntrospectedConfig> {
     const strings = results?.android?.strings?.resources.string ?? [];
     const expoPlist = results?.ios?.expoPlist;
     if (manifest === undefined || expoPlist === undefined) {
-      throw new Error('introspection produced no Android manifest or Expo.plist');
+      throw new Error(
+        'introspection produced no Android manifest or Expo.plist',
+      );
     }
 
     const metaData: Record<string, string> = {};
@@ -110,10 +115,14 @@ async function introspect(): Promise<IntrospectedConfig> {
     return {
       exp: config.exp as unknown as Record<string, unknown>,
       androidMetaData: metaData,
-      androidPermissions: (manifest['uses-permission'] ?? []).map((entry) => ({
+      androidPermissions: [
+        ...(manifest['uses-permission'] ?? []),
+        ...(manifest['uses-permission-sdk-23'] ?? []),
+      ].map((entry) => ({
         name: entry.$?.['android:name'] ?? '',
         toolsNode: entry.$?.['tools:node'],
       })),
+      androidApplication: { ...manifest.application?.[0]?.$ },
       androidStrings,
       expoPlist,
     };
