@@ -32,9 +32,16 @@ export type BackupStatus =
  * - Every action is ignored while another runs. The guard is a ref set in the
  *   same tick as the press, so two presses before React re-renders still start
  *   one picker or one commit (#131's same-tick rule).
- * - A restore commits only from `staged`, through the confirmation.
+ * - A restore commits only from `staged`, through the confirmation; Cancel and
+ *   Restore each spend it.
  * - `leave()` (the screen's blur) drops a staged restore, the dialog and the
- *   status line, and any picker result that arrives after it.
+ *   status line, and any file-picker result that arrives after it. A backup
+ *   that has not reached the folder picker yet is not offered one.
+ * - The outcome of an action the maker committed to (a save in the folder
+ *   picker, a confirmed restore) that finishes after they left is kept and
+ *   shown on their next visit, once (owner decision on #123, fix loop 1:
+ *   "Show it when I come back"). It lives in this screen's state, so the
+ *   remount after a restore drops it with everything else.
  */
 export function useBackup() {
   const { backup } = useRepositories();
@@ -46,15 +53,32 @@ export function useBackup() {
   /** Bumped per finished action, so a repeated identical message is spoken again. */
   const [attempt, setAttempt] = useState(0);
 
-  const busy = useRef(false);
+  /** The action running now, if any: the same-tick guard and the busy view on return. */
+  const running = useRef<'save' | 'restore' | undefined>(undefined);
   const staged = useRef<StagedRestore | undefined>(undefined);
   /** Bumped on blur; an action started before it does not report after it. */
   const visit = useRef(0);
+  /** Whether the screen is focused now. */
+  const focused = useRef(false);
+  /** A committed action's outcome that finished while the maker was away. */
+  const unseen = useRef<BackupStatus | undefined>(undefined);
 
   const finish = useCallback((next: BackupStatus) => {
     setStatus(next);
     setAttempt((previous) => previous + 1);
   }, []);
+
+  /** Shows a committed action's outcome now, or keeps it for the next visit. */
+  const deliver = useCallback(
+    (next: BackupStatus, started: number) => {
+      if (visit.current === started || focused.current) {
+        finish(next);
+      } else {
+        unseen.current = next;
+      }
+    },
+    [finish],
+  );
 
   // After a restore the gate remounted this screen; the notice is shown after
   // the first render, so the screen reader speaks it (useAnnouncement's
@@ -66,15 +90,24 @@ export function useBackup() {
     }
   }, [finish]);
 
-  const refresh = useCallback(() => {
+  /** The screen's focus: re-read the counts and show what finished while away. */
+  const enter = useCallback(() => {
+    focused.current = true;
     setCounts(backup.libraryCounts());
-  }, [backup]);
+    const kept = unseen.current;
+    unseen.current = undefined;
+    if (kept !== undefined) {
+      finish(kept);
+    } else if (running.current !== undefined) {
+      setStatus({ kind: 'working', action: running.current });
+    }
+  }, [backup, finish]);
 
   const backUp = useCallback(async () => {
-    if (busy.current) {
+    if (running.current !== undefined) {
       return;
     }
-    busy.current = true;
+    running.current = 'save';
     staged.current = undefined;
     const started = visit.current;
     setStatus({ kind: 'working', action: 'save' });
@@ -84,31 +117,32 @@ export function useBackup() {
         return;
       }
       const created = await backup.createBackup();
+      if (visit.current !== started) {
+        // Left before the folder picker opened: offer none.
+        return;
+      }
       if (!created.ok) {
         finish({ kind: 'refused', message: backupFailureMessage(created.reason) });
         return;
       }
       const saved = await files.saveBackup(created.fileName, created.text);
-      if (visit.current !== started) {
-        return;
-      }
       if (saved.ok) {
-        finish({ kind: 'done', message: savedMessage(saved.folderName, saved.fileName) });
-      } else if (saved.reason === 'cancelled') {
+        deliver({ kind: 'done', message: savedMessage(saved.folderName, saved.fileName) }, started);
+      } else if (saved.reason !== 'cancelled') {
+        deliver({ kind: 'refused', message: backupFailureMessage(saved.reason) }, started);
+      } else if (visit.current === started) {
         setStatus({ kind: 'idle' });
-      } else {
-        finish({ kind: 'refused', message: backupFailureMessage(saved.reason) });
       }
     } finally {
-      busy.current = false;
+      running.current = undefined;
     }
-  }, [backup, files, finish]);
+  }, [backup, deliver, files, finish]);
 
   const chooseRestore = useCallback(async () => {
-    if (busy.current) {
+    if (running.current !== undefined) {
       return;
     }
-    busy.current = true;
+    running.current = 'restore';
     staged.current = undefined;
     const started = visit.current;
     setStatus({ kind: 'working', action: 'restore' });
@@ -144,30 +178,37 @@ export function useBackup() {
         phone: backup.libraryCounts(),
       });
     } finally {
-      busy.current = false;
+      running.current = undefined;
     }
   }, [backup, files, finish]);
 
   const confirmRestore = useCallback(() => {
     const ready = staged.current;
-    if (busy.current || ready === undefined) {
+    if (running.current !== undefined || ready === undefined) {
       return;
     }
     // Spent before the commit, so a second press in the same tick finds nothing.
     staged.current = undefined;
-    busy.current = true;
-    try {
-      const committed = backup.commitRestore(ready);
-      if (committed.ok) {
-        // The gate remounts every screen; this one comes back showing the notice.
-        session.libraryReplaced(committed.summary);
-      } else {
-        finish({ kind: 'refused', message: restoreRefusalMessage(committed.reason) });
+    running.current = 'restore';
+    const started = visit.current;
+    setStatus({ kind: 'working', action: 'restore' });
+    // The commit is synchronous and can take seconds on a large library, so it
+    // starts on the next task, after the busy view is rendered. The press
+    // handler itself returns at once.
+    setTimeout(() => {
+      try {
+        const committed = backup.commitRestore(ready);
+        if (committed.ok) {
+          // The gate remounts every screen; this one comes back showing the notice.
+          session.libraryReplaced(committed.summary);
+        } else {
+          deliver({ kind: 'refused', message: restoreRefusalMessage(committed.reason) }, started);
+        }
+      } finally {
+        running.current = undefined;
       }
-    } finally {
-      busy.current = false;
-    }
-  }, [backup, finish, session]);
+    }, 0);
+  }, [backup, deliver, session]);
 
   const cancelRestore = useCallback(() => {
     staged.current = undefined;
@@ -176,6 +217,7 @@ export function useBackup() {
 
   const { clearRestoreNotice } = session;
   const leave = useCallback(() => {
+    focused.current = false;
     visit.current += 1;
     staged.current = undefined;
     setStatus({ kind: 'idle' });
@@ -186,7 +228,7 @@ export function useBackup() {
     counts,
     status,
     attempt,
-    refresh,
+    enter,
     backUp,
     chooseRestore,
     confirmRestore,

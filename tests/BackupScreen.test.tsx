@@ -298,6 +298,23 @@ describe('S3: the confirmation', () => {
     expect(session.libraryReplaced).not.toHaveBeenCalled();
   });
 
+  it('Restore shows the busy state before the library is replaced (fix loop 1)', async () => {
+    const seen: boolean[] = [];
+    const commit = jest.fn((staged) => {
+      seen.push(
+        screen.queryByRole('progressbar', { name: 'Restoring your backup' }) !== null,
+      );
+      return database.repositories.backup.commitRestore(staged);
+    });
+    const picker = files();
+    await render(tree(withBackup({ commitRestore: commit }), picker));
+    await stagedFromPopulated(picker);
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore' }));
+    await act(async () => undefined);
+    expect(seen).toStrictEqual([true]);
+    expect(session.libraryReplaced).toHaveBeenCalledTimes(1);
+  });
+
   it('Restore replaces the library and hands the summary to the session', async () => {
     const picker = files();
     await render(tree(database.repositories, picker));
@@ -350,6 +367,20 @@ describe('S4: same-tick double activation (#131)', () => {
 
     await doubleTap('Restore', 'Cancel');
     expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel then Restore in the same tick restores nothing (fix loop 1)', async () => {
+    const commit = jest.fn((staged) => database.repositories.backup.commitRestore(staged));
+    const picker = files();
+    await render(tree(withBackup({ commitRestore: commit }), picker));
+    await stagedFromPopulated(picker);
+    const before = dumpDatabase(database.connection);
+
+    await doubleTap('Cancel', 'Restore');
+    await act(async () => undefined);
+    expect(commit).not.toHaveBeenCalled();
+    expect(session.libraryReplaced).not.toHaveBeenCalled();
+    expect(dumpDatabase(database.connection)).toStrictEqual(before);
   });
 
   it('Back up now pressed twice before a re-render opens one folder picker', async () => {

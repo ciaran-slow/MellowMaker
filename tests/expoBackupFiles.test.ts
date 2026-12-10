@@ -154,6 +154,26 @@ describe('pickBackupText', () => {
     });
   });
 
+  it('a picker that throws is cancelled, as the module reports its own failures, and nothing is read (fix loop 1)', async () => {
+    const files = adapter(
+      fakeModule({
+        pick: async () => {
+          throw new Error('picker failed');
+        },
+      }),
+    );
+    await expect(files.pickBackupText()).resolves.toStrictEqual({
+      ok: false,
+      reason: 'cancelled',
+    });
+  });
+
+  it('a file whose provider reports no size (0) is read, and prepareRestore is what caps it (fix loop 1)', async () => {
+    const file = fakeFile('unsized.json', { size: 0, text: jest.fn(async () => 'x') });
+    const files = adapter(fakeModule({ pick: async () => ({ canceled: false, result: file }) }));
+    await expect(files.pickBackupText()).resolves.toStrictEqual({ ok: true, text: 'x' });
+  });
+
   it('R8: a file one byte over the cap is too-large and is never read', async () => {
     const file = fakeFile('big.json', { size: MAX_BACKUP_BYTES + 1 });
     const files = adapter(fakeModule({ pick: async () => ({ canceled: false, result: file }) }));

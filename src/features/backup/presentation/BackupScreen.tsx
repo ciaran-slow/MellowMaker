@@ -38,18 +38,18 @@ export function BackupScreen() {
     chooseRestore,
     confirmRestore,
     counts,
+    enter,
     leave,
-    refresh,
     status,
   } = useBackup();
 
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      enter();
       return () => {
         leave();
       };
-    }, [refresh, leave]),
+    }, [enter, leave]),
   );
 
   const working = status.kind === 'working';

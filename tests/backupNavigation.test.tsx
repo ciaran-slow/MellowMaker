@@ -30,10 +30,17 @@ let mockPickedText = '';
 let mockPickGate: Promise<void> | undefined;
 /** When set, the file picker answers this instead of the picked text. */
 let mockPickRefusal: 'unreadable' | undefined;
+/** When set, the folder picker's save answers this refusal. */
+let mockSaveRefusal: 'write-failed' | undefined;
+/** How many times the folder picker was opened. */
+let mockSaveCalls = 0;
 const mockFiles: BackupFiles = {
   saveBackup: async (fileName) => {
+    mockSaveCalls += 1;
     await mockPickGate;
-    return { ok: true, folderName: 'MellowMaker', fileName };
+    return mockSaveRefusal === undefined
+      ? { ok: true, folderName: 'MellowMaker', fileName }
+      : { ok: false, reason: mockSaveRefusal };
   },
   pickBackupText: async () => {
     await mockPickGate;
@@ -46,6 +53,8 @@ const mockFiles: BackupFiles = {
 afterEach(() => {
   mockPickGate = undefined;
   mockPickRefusal = undefined;
+  mockSaveRefusal = undefined;
+  mockSaveCalls = 0;
 });
 
 jest.mock('@/platform/backup/expoBackupFiles', () => ({
@@ -322,14 +331,12 @@ describe('back up or restore on the real router (issue #123)', () => {
     expect(screen.queryByText(/We couldn't read that file/)).not.toBeOnTheScreen();
   });
 
-  it('backup: a save that finishes after the maker left shows nothing on return', async () => {
+  /** Starts Back up now, leaves for Guides, then lets the save finish while away. */
+  async function saveFinishingAway(result: ReturnType<typeof renderRouter>) {
     let answer: () => void = () => undefined;
     mockPickGate = new Promise((resolve) => {
       answer = resolve;
     });
-    const result = renderRouter(routes, { initialUrl: '/patterns' });
-    await result;
-
     await openBackup(result);
     await fireEvent.press(screen.getByRole('button', { name: 'Back up now' }));
     await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
@@ -339,10 +346,79 @@ describe('back up or restore on the real router (issue #123)', () => {
     await act(async () => {
       answer();
     });
+  }
 
+  it('backup: a save that finishes after the maker left is shown on return, once (owner decision, fix loop 1)', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    await saveFinishingAway(result);
+
+    await openBackup(result);
+    expect(
+      await screen.findByText(/^Saved MellowMaker backup .+\.json to MellowMaker\.$/),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
+
+    // Seen: the next visit starts without it.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
     await openBackup(result);
     await act(async () => undefined);
     expect(screen.queryByText(/^Saved /)).not.toBeOnTheScreen();
-    expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
+  });
+
+  it('backup: a save that fails after the maker left is shown on return too', async () => {
+    mockSaveRefusal = 'write-failed';
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    await saveFinishingAway(result);
+
+    await openBackup(result);
+    expect(
+      await screen.findByRole('alert', {
+        name: "We couldn't save the backup there. Try another folder.",
+      }),
+    ).toBeOnTheScreen();
+  });
+
+  it('backup: a Saved message from before a restore is not shown after it', async () => {
+    const text = await backupText(populatedDatabase().connection);
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    await saveFinishingAway(result);
+    await openBackup(result);
+    await screen.findByText(/^Saved /);
+
+    await restorePicked(text);
+    await screen.findByText('Restored 5 patterns and 1 guide.');
+    expect(screen.queryByText(/^Saved /)).not.toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await openBackup(result);
+    await act(async () => undefined);
+    expect(screen.queryByText(/^Saved /)).not.toBeOnTheScreen();
+  });
+
+  it('backup: Back up now and leaving in the same tick opens no folder picker', async () => {
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    await openBackup(result);
+
+    const backUp = screen.getByRole('button', { name: 'Back up now' });
+    const guides = screen.getByRole('tab', { name: 'Guides' });
+    await act(async () => {
+      backUp.props.onClick({ nativeEvent: {} });
+      guides.props.onClick({ nativeEvent: {} });
+    });
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await act(async () => undefined);
+    expect(mockSaveCalls).toBe(0);
   });
 });
