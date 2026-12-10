@@ -129,6 +129,17 @@ the owner's device result showing it gone on a build containing that PR. With no
 result, change the keyword to `Refs #<n>` before merging
 (`smoke-verification.md` §2.1; #79 retro — #48 closed #42 unobserved).
 
+**Commits after the last verify review.** With a PR, the script warns when the
+PR has commits after the head its last verify review was posted on, and lists
+the non-merge ones. The merge body says, for each, why it needs no re-verify (a
+record of an owner result; a change the review prescribed word for word; a merge
+of `main` with no hand resolution) or a re-verify runs first. Whoever made a
+commit or a hand resolution on the branch names it there, the orchestrating
+session included. Nothing reported PR #122's round 3, its three merges of `main`
+(one with a hand resolution) and its device-result commit, all after the
+re-verify at `f11af68`, or PR #118's fix loop 3, which answered its last review's
+blocker (#98 retro).
+
 **An owner gate does not hold verify.** Verify reviews the code as soon as the
 build stops; it cannot discharge the owner's gate and does not wait for it.
 #80's plan said so (§7.5 step 2), but verify was held nine days for the owner's
