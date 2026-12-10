@@ -36,6 +36,16 @@ Do not claim a platform or flow was exercised when it was not run.
   the owner checked on 2026-12-07 (#73's device-result comment; #94). A script
   that says `npx expo start` / Expo Go, or uses the `exp://…/--/` deep-link form,
   does not describe what the owner runs; ask before writing one.
+- **The locally built iPhone app follows the `preview` update channel only
+  because of a local, never-committed edit**: `updates.requestHeaders:
+  { "expo-channel-name": "preview" }` in the build machine's `app.json`. Since
+  #111 committed the EAS project link and `android.blockedPermissions` to `main`,
+  that is the only device-only change to `app.json` a local
+  iPhone build needs.
+  `tests/easConfig.test.ts` T5 fails if it is ever committed (architecture §13
+  says why it stays out of `main`). Jest cannot check that the local edit is
+  present: a local build made without it sends no channel header, and what the
+  update service then serves it is not established.
 - The build machine itself is unchanged: no Android SDK, JDK or simulator
   runtime, so no stage runs a device or Maestro.
 

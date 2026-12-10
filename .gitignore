@@ -33,7 +33,11 @@ yarn-error.*
 *.pem
 
 # Local environment files
+.env
 .env*.local
+
+# EAS credentials written by `eas credentials` in local mode (#111)
+credentials.json
 
 # Local Claude state
 .claude/settings.local.json

@@ -13,7 +13,22 @@ A bright, offline-first crochet companion for iOS and Android, built with React 
 
 ## Privacy by design
 
-The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. A pasted pattern is read on your phone, with no network and no AI model, and only the parts you keep are saved; the pasted text itself is not stored. None of your patterns, notes, progress or pasted text is sent off the device. An installed build does check Expo's update service at launch for a newer version of the app's own code; that request carries the app and platform version, never your content.
+The importer never fetches transcripts, captions, chapters or descriptions. It only reads the public title and thumbnail, and keeps the text you paste in as steps. A pasted pattern is read on your phone, with no network and no AI model, and only the parts you keep are saved; the pasted text itself is not stored. The app's own code sends none of your patterns, notes, progress or pasted text off the device: `tests/offlineColdStart.test.tsx` and `tests/youtubeOembedGateway.test.ts` pin this. MellowMaker leaves your phone's own backup switched on for its data. If you use iCloud Backup or a computer backup on iPhone, or Google's backup on Android, the phone can copy the app's data, your patterns, notes and progress among it, into your own Apple or Google account or onto your own computer, and may put it back when you reinstall the app or move to a new phone. That is the phone acting on your settings or on a backup you make, not the app sending anything. This rests on the app's generated Android settings (pinned by `tests/easConfig.test.ts`), a read of its database library, and Apple's and Google's published documentation; architecture §12 says which part rests on which. This project has not watched a backup or restore happen on a real phone.
+
+**The update check.** An installed build (not Expo Go) asks Expo's update service whether a newer version of the app's own code exists. It asks each time the app starts, and again straight after a crash during startup or within 10 seconds of the first screen, because the update library's error recovery checks for a fix. The app does not wait for the answer at start (pinned by `tests/easConfig.test.ts`). If the check fails or the phone is offline, it runs the code already on the phone. The request sends:
+
+- the platform name (`android` or `ios`) and the app's runtime version (`1.0.0`);
+- the update channel the build listens on;
+- the ids of the installed, built-in and recently failed code bundles;
+- a random install id. It is created on the first check and kept on the phone until the app is uninstalled or its data is cleared, so Expo can recognise the same install across launches. On Android the app allows the operating system's backup, so the id is in data a backup may include; whether a restore brings it back is up to the platform;
+- if a fatal error was logged since the last check, up to 1,024 characters of it, sent once. On Android this can only be the update library's own startup failure. On iPhone it can also be the app's crash text, which can name app components, from a crash during startup or within 10 seconds of the first screen. Because of the error-recovery check, that text can leave the phone in the same session as the crash (read from the library's code, not observed);
+- what the phone's network library adds on its own. On iPhone that is a `User-Agent` naming the app, its build version and the system's network-stack and kernel versions (which track the iOS version), your preferred languages and regions (`Accept-Language`), compression and connection headers, and any cookie Expo's service has set. On Android it is a `User-Agent` of the form `okhttp/<version>` and host and connection headers; no cookies are sent (read from the network library's upstream source, not the installed copy). On both, a repeat request for something cached can carry a cache tag from the earlier response.
+
+Downloading an update fetches each file with the same install id, bundle ids and network-library headers. Like any connection, the requests show your IP address to the service.
+
+**Error text.** A read of the app's code found no way for your pattern text to reach an error message. `tests/loggingHygiene.test.ts` catches the usual ways one could be added later. Architecture §12 lists the forms it catches and names routes it does not. Error messages raised inside third-party libraries have not been checked.
+
+**Not established by this project:** what Expo records and how long it keeps it; the exact bytes a real iPhone or Android phone sends (the iPhone's added headers were observed on a Mac's equivalent network stack, and Android's were read from its network library's source); the exact form of the channel header; what Expo's service asks the app to send back; whether it sets cookies; and which host serves the update files. [Architecture §12](docs/architecture.md#12-error-handling-and-observability) lists every item with the evidence for it.
 
 ## Status
 
@@ -64,13 +79,19 @@ Friends and family can install an Android APK from a link, with no Play Store ac
 
 ```sh
 eas login
-eas init                                         # once: links this folder to an Expo project
-eas update:configure                             # once: writes the update URL into app.json
 eas build --profile preview --platform android   # prints an install link and QR code
 eas update --branch preview --message "What changed"
 ```
 
+`app.json` already links this repository to its Expo project, so there is no `eas init` step.
+
 An update reaches a phone on the second launch after it is published: the first launch downloads it, the next one runs it. An update can only change JavaScript and assets. Adding or upgrading a native module needs a new build, and `version` in `app.json` must be bumped first so older installs do not receive code they cannot run.
+
+### From a clean clone or a fork
+
+`npm start`, the tests, typecheck and lint need no Expo account and none of the settings below.
+
+`app.json` links to the maintainer's Expo project (`owner`, `extra.eas.projectId` and `updates.url`). `eas build` and `eas update` from an unmodified copy act on that project, so they need an Expo login with access to it. eas-cli fetches the project by its id and stops if the project's owner or slug differs from `owner` or `slug` in `app.json` (`eas-cli` `getProjectIdAsync.js`); it does not compare them with the logged-in account. What someone without access sees is decided by Expo's service and is not established here. To build your own copy, remove those three settings, then run `eas init` and `eas update:configure`. Run both: without `updates.url` the generated configuration switches over-the-air updates off (`@expo/config-plugins` `build/utils/Updates.js`, `getUpdatesEnabled`; measured on `main` before #111), and this project has not established that eas-cli warns about it.
 
 ## Docs
 
