@@ -1,0 +1,254 @@
+import { act } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import {
+  fireEvent,
+  renderRouter,
+  screen,
+  waitFor,
+} from 'expo-router/testing-library';
+
+import type { BackupFiles } from '@/data/contracts/backupFiles';
+import { createAppDatabase } from '@/platform/database/createAppDatabase';
+
+import {
+  backupText,
+  editBackup,
+  HOSTILE_TITLE,
+  populatedDatabase,
+} from './support/backupFixtures';
+
+/**
+ * Issue #123, plan §6.2 RT1–RT6 on the real router. The file adapter is the
+ * one fake here: every case decides which text the "picked file" holds.
+ * The confirmation-dialog blur cases (RT4) and system back (RT6's other half)
+ * are in `tests/systemBackNavigation.test.tsx`, beside every other dialog
+ * owner's.
+ */
+
+let mockPickedText = '';
+const mockFiles: BackupFiles = {
+  saveBackup: async (fileName) => ({ ok: true, folderName: 'MellowMaker', fileName }),
+  pickBackupText: async () => ({ ok: true, text: mockPickedText }),
+};
+
+jest.mock('@/platform/backup/expoBackupFiles', () => ({
+  createExpoBackupFiles: () => mockFiles,
+}));
+
+const routes = 'src/app';
+
+async function navigate(
+  result: ReturnType<typeof renderRouter>,
+  href: string,
+): Promise<void> {
+  await act(async () => {
+    router.navigate(href as never);
+  });
+  await waitFor(() => {
+    expect(result.getPathname()).toBe(href);
+  });
+}
+
+/** Opens Back up or restore the way a maker does: Patterns tab, then the button. */
+async function openBackup(result: ReturnType<typeof renderRouter>) {
+  await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+  await waitFor(() => {
+    expect(result.getPathname()).toBe('/patterns');
+  });
+  await fireEvent.press(
+    await screen.findByRole('button', { name: 'Back up or restore' }),
+  );
+  await waitFor(() => {
+    expect(result.getPathname()).toBe('/backup');
+  });
+}
+
+async function restorePicked(text: string) {
+  mockPickedText = text;
+  await fireEvent.press(
+    await screen.findByRole('button', { name: 'Restore from a backup' }),
+  );
+  await screen.findByText('Replace everything on this phone?');
+  await fireEvent.press(screen.getByRole('button', { name: 'Restore' }));
+}
+
+/** The app's own library as a backup, with one edit applied. */
+async function appBackup(
+  edit: (data: Record<string, Record<string, unknown>[]>) => void,
+): Promise<string> {
+  const database = await createAppDatabase();
+  const created = await database.repositories.backup.createBackup();
+  if (!created.ok) throw new Error('backup failed');
+  return editBackup(created.text, (envelope) => edit(envelope.data), {
+    recompute: true,
+  });
+}
+
+describe('back up or restore on the real router (issue #123)', () => {
+  it('RT1: an editor draft typed before a restore cannot write after it', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPattern({
+      title: 'Sky Scarf',
+      steps: ['Chain 20'],
+    });
+    const id = created.pattern.id;
+    const text = await appBackup((data) => {
+      const row = data.pattern!.find((pattern) => pattern.id === id)!;
+      row.title = 'Restored title';
+    });
+
+    const result = renderRouter(routes, { initialUrl: `/patterns/${id}/edit` });
+    await result;
+    await fireEvent.changeText(
+      await screen.findByLabelText('Pattern title'),
+      'Draft title',
+    );
+
+    await openBackup(result);
+    await restorePicked(text);
+    await screen.findByText('Restored 7 patterns and 0 guides.');
+    expect(result.getPathname()).toBe('/backup');
+
+    await navigate(result, `/patterns/${id}/edit`);
+    expect(await screen.findByLabelText('Pattern title')).toHaveDisplayValue(
+      'Restored title',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Save details' }));
+    expect(database.repositories.patterns.getPatternWithSteps(id)?.pattern.title).toBe(
+      'Restored title',
+    );
+  });
+
+  it('RT2: the library lists the backup’s patterns in its recency order', async () => {
+    const text = await backupText(populatedDatabase().connection);
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    await screen.findByLabelText(/Practice Swatch/);
+
+    await openBackup(result);
+    await restorePicked(text);
+    await screen.findByText('Restored 5 patterns and 1 guide.');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+
+    const titles = [
+      HOSTILE_TITLE,
+      'Not started yet',
+      'Tiny Hedgehog',
+      'Sunrise Blanket',
+      'Simple Scarf',
+    ];
+    await screen.findByLabelText('Tiny Hedgehog');
+    const rows = screen.getAllByLabelText(
+      new RegExp(`^(${titles.map((title) => title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(\\.|$)`),
+    );
+    expect(rows.map((row) => String(row.props.accessibilityLabel).split('. ')[0])).toStrictEqual(titles);
+    expect(screen.queryByLabelText(/Practice Swatch/)).not.toBeOnTheScreen();
+  });
+
+  it('RT3: a pattern the backup does not hold is gone after the restore', async () => {
+    const database = await createAppDatabase();
+    const created = database.repositories.patterns.createPattern({
+      title: 'Gone Soon',
+      steps: ['Chain 20'],
+    });
+    const text = await backupText(populatedDatabase().connection);
+    const result = renderRouter(routes, { initialUrl: `/patterns/${created.pattern.id}` });
+    await result;
+    await screen.findByRole('header', { name: 'Gone Soon' });
+
+    await openBackup(result);
+    await restorePicked(text);
+    await screen.findByText('Restored 5 patterns and 1 guide.');
+
+    await navigate(result, `/patterns/${created.pattern.id}`);
+    expect(
+      await screen.findByRole('header', { name: 'This pattern is no longer here' }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('Chain 20')).not.toBeOnTheScreen();
+  });
+
+  it('RT5: the counts are re-read on every focus', async () => {
+    const database = await createAppDatabase();
+    const result = renderRouter(routes, { initialUrl: '/backup' });
+    await result;
+    expect(
+      await screen.findByText('This phone has 6 patterns and 0 guides.'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    database.repositories.patterns.createPattern({ title: 'One more', steps: [] });
+    await navigate(result, '/backup');
+    expect(
+      await screen.findByText('This phone has 7 patterns and 0 guides.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('RT6: the back control lands on Patterns, before and after a restore', async () => {
+    const text = await backupText(populatedDatabase().connection);
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await openBackup(result);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Back up or restore' }),
+    );
+    await restorePicked(text);
+    await screen.findByText('Restored 5 patterns and 1 guide.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+  });
+
+  it('backup: after a restore, the next visit starts idle with no dialog and shows this phone’s new counts', async () => {
+    const text = await backupText(populatedDatabase().connection);
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await openBackup(result);
+    await restorePicked(text);
+    await screen.findByText('Restored 5 patterns and 1 guide.');
+
+    await openBackup(result);
+    expect(
+      await screen.findByText('This phone has 5 patterns and 1 guide.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('Replace everything on this phone?')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Restored 5 patterns and 1 guide.')).not.toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Restore from a backup' }).props.accessibilityState,
+    ).toMatchObject({ disabled: false });
+  });
+
+  it('backup: a staged restore and its dialog are dropped by a visit elsewhere, and nothing is restored', async () => {
+    const database = await createAppDatabase();
+    const text = await backupText(populatedDatabase().connection);
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await openBackup(result);
+    mockPickedText = text;
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Restore from a backup' }),
+    );
+    await screen.findByText('Replace everything on this phone?');
+
+    // Leave for another route, then come back by the button.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await openBackup(result);
+
+    expect(screen.queryByText('Replace everything on this phone?')).not.toBeOnTheScreen();
+    expect(database.repositories.backup.libraryCounts()).toStrictEqual({
+      patterns: 6,
+      guides: 0,
+    });
+  });
+});

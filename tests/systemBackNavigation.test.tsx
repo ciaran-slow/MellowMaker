@@ -29,6 +29,32 @@ jest.mock('react-native/Libraries/Utilities/BackHandler', () =>
 
 const routes = 'src/app';
 
+// Back up or restore (issue #123): the picked "file" is whatever a case puts
+// here; the backup is the app's own library, so a restore changes nothing a
+// case reads except through the remount.
+let mockPickedText = '';
+jest.mock('@/platform/backup/expoBackupFiles', () => ({
+  createExpoBackupFiles: () => ({
+    saveBackup: async (fileName: string) => ({
+      ok: true,
+      folderName: 'MellowMaker',
+      fileName,
+    }),
+    pickBackupText: async () => ({ ok: true, text: mockPickedText }),
+  }),
+}));
+
+async function stageOwnBackup(): Promise<void> {
+  const database = await createAppDatabase();
+  const created = await database.repositories.backup.createBackup();
+  if (!created.ok) throw new Error('backup failed');
+  mockPickedText = created.text;
+  await fireEvent.press(
+    await screen.findByRole('button', { name: 'Restore from a backup' }),
+  );
+  await screen.findByText('Replace everything on this phone?');
+}
+
 /**
  * Every case drives the real router, and the first one in a cold Jest process
  * also pays for transforming it. Under the default 5 s timeout that first case
@@ -1304,5 +1330,73 @@ describe('a confirmation dialog does not survive a params-only navigation to ano
     expect(
       await screen.findByRole('header', { name: 'Meadow Wrap' }),
     ).toBeOnTheScreen();
+  });
+
+  it('backup: a restore dialog left by a tab press is gone on re-entry, and nothing was restored', async () => {
+    const result = renderRouter(routes, { initialUrl: '/backup' });
+    await result;
+    await stageOwnBackup();
+    // Made after the staged backup: a restore would remove it.
+    const database = await createAppDatabase();
+    const later = database.repositories.patterns.createPattern({
+      title: 'Made after the backup',
+      steps: [],
+    });
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Back up or restore' }),
+    );
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/backup');
+    });
+
+    expect(
+      screen.queryByText('Replace everything on this phone?'),
+    ).not.toBeOnTheScreen();
+    expect(
+      database.repositories.patterns.getPatternWithSteps(later.pattern.id),
+    ).toBeDefined();
+
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    expect(listenerResults).toStrictEqual([true]);
+  });
+
+  it('backup: with the restore dialog open, the first system back cancels it and the second goes to Patterns', async () => {
+    const result = renderRouter(routes, { initialUrl: '/backup' });
+    await result;
+    await stageOwnBackup();
+
+    await pressSystemBack();
+    expect(
+      screen.queryByText('Replace everything on this phone?'),
+    ).not.toBeOnTheScreen();
+    expect(result.getPathname()).toBe('/backup');
+
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+  });
+
+  it('backup: system back lands on Patterns after a restore remount too', async () => {
+    const result = renderRouter(routes, { initialUrl: '/backup' });
+    await result;
+    await stageOwnBackup();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore' }));
+    await screen.findByText('Restored 6 patterns and 0 guides.');
+
+    listenerResults = [];
+    await pressSystemBack();
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/patterns');
+    });
+    expect(listenerResults).toStrictEqual([true]);
   });
 });

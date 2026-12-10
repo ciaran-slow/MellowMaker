@@ -269,6 +269,22 @@ describe('offline cold start — core reads and writes never touch the network',
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('O1: backs up and restores with no network (issue #123)', async () => {
+    const { backup } = database.repositories;
+
+    const created = await backup.createBackup();
+    expect(created.ok).toBe(true);
+    const text = created.ok ? created.text : '';
+    const prepared = await backup.prepareRestore(text);
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      expect(backup.commitRestore(prepared.staged).ok).toBe(true);
+    }
+    expect(backup.libraryCounts().patterns).toBeGreaterThan(0);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
 
 /**
@@ -284,6 +300,13 @@ describe('static core-network boundary guard', () => {
     /useGuideMetadataGateway/,
     /GuideMetadataGateway/,
     /\bfetch\s*\(/,
+    // expo-file-system's network calls (issue #123): the backup adapter must
+    // never reach them.
+    /\bdownloadFileAsync\b/,
+    /\bcreateDownloadTask\b/,
+    /\bcreateUploadTask\b/,
+    /\buploadAsync\b/,
+    /\.upload\s*\(/,
   ];
 
   /**
@@ -351,12 +374,47 @@ describe('static core-network boundary guard', () => {
     ...walk(path.join(repoRoot, 'src/domain')),
     ...walk(path.join(repoRoot, 'src/features/dictionary/presentation')),
     ...walk(path.join(repoRoot, 'src/features/patterns/presentation')),
+    // Backup and restore (issue #123), asserted by name below.
+    ...walk(path.join(repoRoot, 'src/features/backup')),
+    ...walk(path.join(repoRoot, 'src/platform/backup')),
+    ...walk(path.join(repoRoot, 'src/ui/backup')),
     ...guideCoreModules,
   ].filter((entry) => !GUARD_EXCLUSIONS.includes(entry));
 
   it('scans a non-trivial set of core modules', () => {
     // A regression that emptied the walk would make the guard vacuously pass.
     expect(coreModules.length).toBeGreaterThan(20);
+  });
+
+  it('O2: walks the backup modules (issue #123), so an emptied walk fails', () => {
+    const scanned = coreModules.map((file) => path.relative(repoRoot, file));
+    expect(scanned).toStrictEqual(
+      expect.arrayContaining([
+        'src/data/backup/backupFormat.ts',
+        'src/data/backup/createBackupService.ts',
+        'src/data/backup/libraryInvariants.ts',
+        'src/data/contracts/backupFiles.ts',
+        'src/data/contracts/backupService.ts',
+        'src/features/backup/presentation/BackupScreen.tsx',
+        'src/features/backup/presentation/useBackup.ts',
+        'src/platform/backup/expoBackupFiles.ts',
+        'src/ui/backup/backupFilesContext.ts',
+      ]),
+    );
+  });
+
+  it('non-tautology: each expo-file-system network token matches its call', () => {
+    const samples = [
+      'await downloadFileAsync(url, file)',
+      'File.createDownloadTask(url, dir)',
+      'File.createUploadTask(url, file)',
+      'await FileSystem.uploadAsync(url, uri)',
+      'await file.upload(url)',
+    ];
+    for (const sample of samples) {
+      expect(NETWORK_TOKENS.some((token) => token.test(sample))).toBe(true);
+    }
+    expect(NETWORK_TOKENS.some((token) => token.test('folder.createFile(name)'))).toBe(false);
   });
 
   it('keeps the guide-seam exclusions live (no stale/renamed entry)', () => {
