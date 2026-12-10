@@ -152,6 +152,19 @@ deferred-smokes entry as a named scenario with its expected result and the fix
 direction if it fails, so the #16 device pass inherits it. Say in the review
 that you did so.
 
+**If the owner's device check of this head is due before merge, grade the
+derived failure "blocks only if a phone shows it".** Do not ask for a code
+change before the phones answer. Do ask, before the question goes out, for the
+scenario in the entry and for its step to ask *where* things rest on each phone
+(which row is at the top, is the step visible), not only pass or fail. #100's
+first review used this grade, and it was right. Its finding 1 predicted, from the
+Android sources and a Jest probe, that required step 2 would fail. The owner's
+Android 14 phone passed it, and no code was changed for a failure that did not
+appear. One passing phone does not retire the scenario: record it as one sample
+(the row, the phone, its OS version) and leave the scenario open. This grade is
+only for predictions about device behaviour. A sentence in a doc or the PR body
+that is false is still a blocker (§6).
+
 ## 3. Check every acceptance criterion
 
 For each criterion, record:
