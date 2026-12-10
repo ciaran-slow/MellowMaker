@@ -150,14 +150,12 @@ function routeViolations(relative: string, source: string): string[] {
     ];
   }
 
-  // Parsed as its own extension says, and refused when it does not parse: a
-  // `.ts` file read as TSX misreads a generic arrow function as JSX and hides
-  // everything after it from this walk (the #118 review of PR #102; the same
-  // defect class #95's fix loop 2 closed in `parseSource`).
+  // Parsed as its extension says, and never walked with syntax errors in it
+  // (issue #95 retro: always-TSX hid every node after a `.ts` generic arrow).
   const file = parseSource(relative, source);
-  const errors = syntaxErrors(file);
-  if (errors.length > 0) {
-    throw new Error(`${relative} did not parse: ${errors.join('; ')}`);
+  const unreadable = syntaxErrors(file);
+  if (unreadable.length > 0) {
+    return unreadable.map((error) => `${relative}: parse error ${error}`);
   }
 
   const fromApp = new Set<string>();
@@ -323,6 +321,23 @@ describe('record-identity convention: a dynamic route keys its screen on its par
       ).toHaveLength(1);
     });
 
+    it('(f) a route the parser cannot read is reported, not walked (issue #95 retro)', () => {
+      // Keyed correctly, but the element is never closed: walking the
+      // error-recovered tree found nothing wrong.
+      expect(
+        routeViolations(
+          patternRoute,
+          route('<PatternEditorScreen key={patternId} patternId={patternId}>'),
+        ).every((problem) => problem.includes('parse error')),
+      ).toBe(true);
+      expect(
+        routeViolations(
+          patternRoute,
+          route('<PatternEditorScreen key={patternId} patternId={patternId}>'),
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+
     it('(e) a layout inside a dynamic segment is reported', () => {
       expect(
         routeViolations(
@@ -350,20 +365,15 @@ describe('record-identity convention: a dynamic route keys its screen on its par
       ).toHaveLength(1);
     });
 
-    it('(h) a `.ts` file in a dynamic segment is parsed as TS: a generic arrow function is not misread as JSX', () => {
-      expect(() =>
+    it('(h) a `.ts` file in a dynamic segment is parsed as TS: a generic arrow function is not misread as JSX (PR #122)', () => {
+      // Parsed as TSX, the generic arrow is a syntax error and (f) reports it.
+      expect(
         routeViolations(
           'src/app/(tabs)/patterns/[patternId]/pick.ts',
           'export const pick = <Value>(value: Value): Value => value;\n' +
             'export default function Route() { return null; }\n',
         ),
-      ).not.toThrow();
-    });
-
-    it('(i) a route file that does not parse is refused, naming the file, rather than walked', () => {
-      expect(() =>
-        routeViolations(patternRoute, route('<PatternEditorScreen key={patternId} patternId={patternId}')),
-      ).toThrow(`${patternRoute} did not parse:`);
+      ).toStrictEqual([]);
     });
 
     it('positives: a keyed screen, a static route, a template key and a Redirect pass', () => {

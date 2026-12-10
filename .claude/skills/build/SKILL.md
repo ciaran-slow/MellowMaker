@@ -445,6 +445,21 @@ green, widen the guard before opening the PR; if widening is genuinely out of
 scope, record the uncovered carrier as a coverage gap in the PR body so verify
 and the retro can carry it to `docs/runbooks/test-debt.md`.
 
+**State a walk guard's coverage as a closed list, and size it to its job.** A
+guard's stated coverage is a claim like any other (the "never/always/every" line
+in the checklist below). Write it as the forms it reports, each with a known-bad
+sample, ending "any other spelling is not claimed", never as "any `X`" less a
+list of exceptions. Then a spelling nobody listed falsifies nothing. #95's
+production change was two lines, right first time and pinned by two real-router
+cases. Its guard said "any `replace(` onto a library root" and cost three verify
+passes and three fix loops (B1–B3), each a spelling inside or past that word.
+When behaviour tests already pin today's sites, the guard is for future call
+sites: the canonical form and its usual variants are enough. A guard that claims
+to find **calls** parses the source, never a regex over its text, and parses
+through `tests/support/parseSource.ts` (kind by extension; fail on
+`syntaxErrors`). `tests/testHarnessHygiene.test.ts` fails on a direct
+`createSourceFile` anywhere else.
+
 **A contract migrated to N surfaces needs its falsifier at every surface, not at
 a representative one.** The rule above is about the carriers *inside* one guard;
 this is its sibling for a change that converts several call sites to one new

@@ -17,6 +17,8 @@ import path from 'node:path';
 
 const testsDir = __dirname;
 const SELF = path.basename(__filename);
+const scriptsDir = path.resolve(__dirname, '..', 'scripts');
+const PARSE_HELPER = path.join(testsDir, 'support', 'parseSource.ts');
 
 /** An `unmount()` call — `view.unmount()`, `screen.unmount()` or a bare
  *  destructured `unmount()` — not directly preceded by `await`. */
@@ -30,6 +32,38 @@ function walk(dir: string): string[] {
     }
 
     return /\.(ts|tsx)$/.test(entry.name) ? [full] : [];
+  });
+}
+
+/**
+ * Issue #95 retro. PR #118's guard parsed every file as TSX and walked a tree
+ * with syntax errors in it, so a `.ts` file with a generic arrow function hid
+ * every call after it (its fix loop 2, B2). The fix, `parseSource` /
+ * `syntaxErrors` in `tests/support/parseSource.ts`, reached one guard; the
+ * sibling `recordIdentityConvention` guard kept the same defect on `main`,
+ * named in the build record and owned by no PR. So every TypeScript parse in
+ * `tests/` and `scripts/` goes through that helper: a `createSourceFile` call
+ * anywhere else is reported.
+ */
+const DIRECT_PARSE = /\bcreateSourceFile\s*\(/;
+
+function directParses(file: string, source: string): string[] {
+  return file !== PARSE_HELPER && DIRECT_PARSE.test(source)
+    ? [
+        `${path.relative(path.dirname(testsDir), file)}: calls createSourceFile directly — ` +
+          'use parseSource (kind by extension) and fail on syntaxErrors (#95)',
+      ]
+    : [];
+}
+
+function walkScripts(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return walkScripts(full);
+    }
+
+    return /\.(c|m)?(js|ts)$/.test(entry.name) ? [full] : [];
   });
 }
 
@@ -77,6 +111,44 @@ describe('test harness hygiene', () => {
     // A declaration, or a mention without a call, is not a call.
     expect(
       unawaitedUnmounts('const unmount = async () => {};\n// unmount on blur'),
+    ).toStrictEqual([]);
+  });
+});
+
+describe('every TypeScript parse goes through parseSource (issue #95 retro)', () => {
+  const parsed = [...walk(testsDir), ...walkScripts(scriptsDir)].filter(
+    (file) => path.basename(file) !== SELF,
+  );
+
+  it('walks tests/ and scripts/, including the helper (guard is not vacuous)', () => {
+    expect(parsed).toContain(PARSE_HELPER);
+    expect(
+      parsed.some((file) => file.endsWith('check-stage-provenance.js')),
+    ).toBe(true);
+  });
+
+  it('no file but tests/support/parseSource.ts calls createSourceFile', () => {
+    expect(
+      parsed.flatMap((file) => directParses(file, readFileSync(file, 'utf8'))),
+    ).toStrictEqual([]);
+  });
+
+  it('non-tautology: a direct call is reported, the helper and a parseSource call are not', () => {
+    const elsewhere = path.join(testsDir, 'someGuard.test.ts');
+    expect(
+      directParses(
+        elsewhere,
+        "const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);",
+      ),
+    ).toHaveLength(1);
+    expect(
+      directParses(elsewhere, 'const file = ts.createSourceFile (\n  name,\n);'),
+    ).toHaveLength(1);
+    expect(
+      directParses(PARSE_HELPER, 'return ts.createSourceFile(fileName, text);'),
+    ).toStrictEqual([]);
+    expect(
+      directParses(elsewhere, 'const file = parseSource(name, text);'),
     ).toStrictEqual([]);
   });
 });
