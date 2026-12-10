@@ -7,6 +7,7 @@ import { resolvePage } from '../contracts/page';
 import type {
   CreatePatternInput,
   CreatePatternWithSectionsInput,
+  PatternEditsInput,
   PatternOrigin,
   PatternRepository,
   PatternSection,
@@ -205,9 +206,9 @@ export function createPatternRepository({
   now,
   newId,
 }: RepositoryContext): PatternRepository {
-  // Used by exactly the five methods that write an `instruction`
+  // Used by exactly the six methods that write an `instruction`
   // (`createPattern`, `createPatternWithSections`, `addStepToSection`,
-  // `editStep`, `insertSeededPatterns`).
+  // `editStep`, `savePatternEdits`, `insertSeededPatterns`).
   // The guard sits *outside* the transaction runner, so a refusal rolls the
   // whole write back before the typed `DatabaseError('empty-step-instruction')`
   // escapes. The section writes, reorders, moves and deletes keep the plain
@@ -361,6 +362,93 @@ export function createPatternRepository({
       }
 
       return toSummary(row);
+    },
+
+    savePatternEdits(input: PatternEditsInput): PatternSummary {
+      return guardedTransaction(() => {
+        if (connection.first<PatternRow>(SELECT_PATTERN, [input.id]) === undefined) {
+          throw new Error('No pattern carries the id passed to savePatternEdits.');
+        }
+
+        // One instant for every row this Save touches.
+        const writtenAt = now();
+        const ownSection = (sectionId: string) => {
+          const section = readSection(sectionId);
+          if (section === undefined || section.pattern_id !== input.id) {
+            throw new Error(
+              'savePatternEdits was given a section that is not part of this pattern.',
+            );
+          }
+
+          return section;
+        };
+
+        for (const { sectionId, title } of input.sectionTitles) {
+          ownSection(sectionId);
+          connection.run(UPDATE_SECTION_TITLE, [title, writtenAt, sectionId]);
+        }
+
+        for (const { stepId, instruction } of input.stepInstructions) {
+          const parent = connection.first<StepParentRow>(SELECT_STEP_PARENT, [
+            stepId,
+          ]);
+          if (parent === undefined || parent.pattern_id !== input.id) {
+            throw new Error(
+              'savePatternEdits was given a step that is not part of this pattern.',
+            );
+          }
+          connection.run(UPDATE_STEP_INSTRUCTION, [instruction, writtenAt, stepId]);
+        }
+
+        for (const { sectionId, instruction } of input.addSteps) {
+          ownSection(sectionId);
+          // Contiguous from zero within the section (see deleteStep), so the
+          // count is the next free position.
+          const position =
+            connection.first<{ readonly total: number }>(
+              SELECT_SECTION_STEP_COUNT,
+              [sectionId],
+            )?.total ?? 0;
+          connection.run(INSERT_STEP_INTO_SECTION, [
+            newId(),
+            position,
+            instruction,
+            writtenAt,
+            writtenAt,
+            sectionId,
+          ]);
+        }
+
+        for (const title of input.addSections) {
+          const position =
+            connection.first<{ readonly total: number }>(SELECT_SECTION_COUNT, [
+              input.id,
+            ])?.total ?? 0;
+          connection.run(INSERT_SECTION, [
+            newId(),
+            input.id,
+            position,
+            title,
+            writtenAt,
+            writtenAt,
+          ]);
+        }
+
+        // Title and notes last; this statement is also the one touch.
+        connection.run(UPDATE_PATTERN_DETAILS, [
+          input.title,
+          input.notes ?? null,
+          writtenAt,
+          input.id,
+        ]);
+
+        const row = connection.first<PatternRow>(SELECT_PATTERN, [input.id]);
+        if (row === undefined) {
+          throw new Error('A pattern was saved but could not be read back.');
+        }
+
+        return toSummary(row);
+      });
     },
 
     addSection(patternId, title): PatternSection {

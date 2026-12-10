@@ -744,11 +744,17 @@ describe('New pattern starts empty after a create', () => {
     const first = database.repositories.patterns
       .listPatterns({ limit: 50, offset: 0 })
       .find((each) => each.title === 'Fresh One');
+    // Issue #98, owner decision Q1 (b): Create pattern also adds the text left
+    // in "New step instruction", so the first pattern keeps it as its last step
+    // (https://github.com/ciaran-slow/MellowMaker/issues/98#issuecomment-7504505918).
+    // What this case pins for #91 is unchanged: the NEXT New pattern starts with
+    // an empty form, step field included (above), and the second create carries
+    // nothing from the first.
     expect(
       database.repositories.patterns
         .getPatternWithSteps(first?.id ?? '')
         ?.steps.map((step) => step.instruction),
-    ).toStrictEqual(['Chain 4']);
+    ).toStrictEqual(['Chain 4', 'typed, not added']);
 
     // The second create resets too, not only the first (a capped key would
     // keep `Second One` here).

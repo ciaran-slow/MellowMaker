@@ -365,6 +365,17 @@ describe('record-identity convention: a dynamic route keys its screen on its par
       ).toHaveLength(1);
     });
 
+    it('(h) a `.ts` file in a dynamic segment is parsed as TS: a generic arrow function is not misread as JSX (PR #122)', () => {
+      // Parsed as TSX, the generic arrow is a syntax error and (f) reports it.
+      expect(
+        routeViolations(
+          'src/app/(tabs)/patterns/[patternId]/pick.ts',
+          'export const pick = <Value>(value: Value): Value => value;\n' +
+            'export default function Route() { return null; }\n',
+        ),
+      ).toStrictEqual([]);
+    });
+
     it('positives: a keyed screen, a static route, a template key and a Redirect pass', () => {
       expect(
         routeViolations(

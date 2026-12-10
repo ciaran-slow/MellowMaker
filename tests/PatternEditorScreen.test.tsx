@@ -895,3 +895,191 @@ describe('PatternEditorScreen', () => {
     });
   });
 });
+
+/**
+ * Issue #98 on the isolated screen: the paths the router suite does not reach
+ * — a failed write, the spoken errors per platform, and K1 through the row's
+ * own Save — against the real harness repositories.
+ */
+describe('PatternEditorScreen: the main Save and open fields (issue #98)', () => {
+  const STEP_BLANK = 'Write what this step does before adding it.';
+  let database: TestDatabase;
+  let repositories: Repositories;
+  let announce: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockReplace.mockClear();
+    database = createTestDatabase();
+    repositories = database.repositories;
+    announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    announce.mockClear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    database.close();
+  });
+
+  async function press(name: string) {
+    await fireEvent.press(screen.getByRole('button', { name }));
+  }
+
+  async function editStep(number: number, text: string) {
+    await press(`Edit step ${number}`);
+    await fireEvent.changeText(screen.getByLabelText(`Edit step ${number}`), text);
+  }
+
+  function stored(id: string) {
+    const read = repositories.patterns.getPatternWithSteps(id);
+
+    return { title: read?.pattern.title, steps: read?.steps.map((step) => step.instruction) };
+  }
+
+  it('a failed write shows the existing failed card and writes nothing; Try again reloads the stored pattern (typed text is not kept — existing behaviour)', async () => {
+    const created = repositories.patterns.createPattern({ title: 'Sky Scarf', steps: ['Chain 20'] });
+    jest.spyOn(repositories.patterns, 'savePatternEdits').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    await render(tree(repositories, created.pattern.id));
+    await screen.findByRole('header', { name: 'Edit pattern' });
+
+    await editStep(1, 'Chain 30');
+    await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Sky Scarf 2');
+    await press('Save details');
+
+    expect(screen.getByRole('header', { name: "We couldn't save that change" })).toBeOnTheScreen();
+    expect(stored(created.pattern.id)).toStrictEqual({ title: 'Sky Scarf', steps: ['Chain 20'] });
+
+    await press('Try again');
+
+    expect(await screen.findByRole('header', { name: 'Edit pattern' })).toBeOnTheScreen();
+    expect(screen.getByLabelText('Pattern title').props.value).toBe('Sky Scarf');
+    expect(screen.getByLabelText('Step 1 of 1: Chain 20')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Save step 1' })).not.toBeOnTheScreen();
+  });
+
+  it('iOS: a blocked Save details speaks the row error and the blocked line, and a repeat speaks both again', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const created = repositories.patterns.createPattern({ title: 'Sky Scarf', steps: ['Chain 20'] });
+    await render(tree(repositories, created.pattern.id));
+    await screen.findByRole('header', { name: 'Edit pattern' });
+    const BLOCKED = "Can't save yet. Fix or cancel: Edit step 1.";
+
+    await editStep(1, '');
+    await press('Save details');
+    await press('Save details');
+
+    // Two announcements per tap. On a device a later announcement can cut off
+    // an earlier one on iOS; each message is complete on its own, and the
+    // visible lines are the contract.
+    expect([...announce.mock.calls.map(([text]) => text)].sort()).toStrictEqual(
+      [BLOCKED, BLOCKED, STEP_BLANK, STEP_BLANK].sort(),
+    );
+    expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+      BLOCKED,
+      STEP_BLANK,
+    ]);
+  });
+
+  it('Android: a blocked Save details never calls the announcer, and both alert identities advance on a repeat', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const created = repositories.patterns.createPattern({ title: 'Sky Scarf', steps: ['Chain 20'] });
+    await render(tree(repositories, created.pattern.id));
+    await screen.findByRole('header', { name: 'Edit pattern' });
+
+    await editStep(1, '');
+    await press('Save details');
+    const first = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+    await press('Save details');
+    const second = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+
+    expect(announce).not.toHaveBeenCalled();
+    expect(first).toHaveLength(2);
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('Android: a blocked Save details advances an open blank rename\'s alert identity too', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const created = repositories.patterns.createPattern({ title: 'Sky Scarf', steps: ['Chain 20'] });
+    await render(tree(repositories, created.pattern.id));
+    await screen.findByRole('header', { name: 'Edit pattern' });
+
+    await press('Rename section');
+    await fireEvent.changeText(screen.getByLabelText('Section name'), ' ');
+    await press('Save details');
+    const first = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+    await press('Save details');
+    const second = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+
+    expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+      "Can't save yet. Fix or cancel: Section name.",
+      'Give this section a name.',
+    ]);
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('Android: a blocked Create pattern advances the row and the blocked line identities on a repeat', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await render(tree(repositories));
+    await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Meadow Wrap');
+    await fireEvent.changeText(screen.getByLabelText('New step instruction'), 'Alpha');
+    await press('Add step');
+
+    await editStep(1, '');
+    await press('Create pattern');
+    const first = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+    await press('Create pattern');
+    const second = screen.getAllByRole('alert').map((node) => node.props.nativeID);
+
+    expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+      STEP_BLANK,
+      "Can't save yet. Fix or cancel: Edit step 1.",
+    ]);
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).not.toBe(first[1]);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('K1: on the New pattern form an open edit follows its step through a move, and the row\'s own Save writes that step', async () => {
+    await render(tree(repositories));
+    await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Meadow Wrap');
+    for (const step of ['Alpha', 'Beta']) {
+      await fireEvent.changeText(screen.getByLabelText('New step instruction'), step);
+      await press('Add step');
+    }
+
+    await editStep(2, 'Beta edited');
+    await press('Move step 1 down');
+
+    // The open field moved with Beta to the top.
+    expect(screen.getByLabelText('Edit step 1').props.value).toBe('Beta edited');
+    await press('Save step 1');
+    await press('Create pattern');
+
+    const target = mockReplace.mock.calls[0]?.[0] as { params: { patternId: string } };
+    expect(stored(target.params.patternId).steps).toStrictEqual(['Beta edited', 'Alpha']);
+  });
+
+  it('K1: on the New pattern form an open edit stays on its step when an earlier step is deleted', async () => {
+    await render(tree(repositories));
+    await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Meadow Wrap');
+    for (const step of ['Alpha', 'Beta']) {
+      await fireEvent.changeText(screen.getByLabelText('New step instruction'), step);
+      await press('Add step');
+    }
+
+    await editStep(2, 'Beta edited');
+    await press('Delete step 1');
+
+    expect(screen.getByLabelText('Edit step 1').props.value).toBe('Beta edited');
+    await press('Save step 1');
+    await press('Create pattern');
+
+    const target = mockReplace.mock.calls[0]?.[0] as { params: { patternId: string } };
+    expect(stored(target.params.patternId).steps).toStrictEqual(['Beta edited']);
+  });
+});

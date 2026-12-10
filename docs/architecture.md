@@ -2068,6 +2068,35 @@ replaces the issue #46 animation spike):
 - Controlled React Native inputs keep draft state in their owning feature. On submit, pure domain functions trim, parse, and validate, returning discriminated success or field-error results that presentation maps to accessible text.
 - No global state or form dependency is adopted until a later feature demonstrates complexity that warrants revisiting this decision.
 - Counter and completion commands must prevent stale reads and lost writes during rapid taps.
+- **A screen's main Save commits every open field, or stops on it (issue #98).**
+  Save details (pattern editor), Create pattern (New pattern) and Save pattern
+  (paste review) first check every open step-edit and section-rename field, and
+  every "Add step" / "New section" field holding text (owner decision Q1 (b); an
+  empty add field is ignored). Any refusal stops the Save: nothing is written,
+  each refused row shows its own `CraftInlineError`, and a line directly above
+  the Save names the fields to fix. Otherwise the typed text is written with
+  what the Save already writes — in the editor through `savePatternEdits`, one
+  transaction (section titles, step edits, added steps, added sections, then
+  title and notes; a stale or foreign id throws); in the paste review applied to
+  a copy of the draft and written once; on the New pattern form by each step's
+  stable key. The mechanism is the open-drafts registry
+  (`src/ui/components/openDrafts.ts`): a narrow context, sibling of
+  `FieldGrowthContext`, whose provider is the form and whose entries are
+  registered by the open fields themselves (`useOpenDraft`) and removed on
+  close or unmount, so an entry never outlives its field (pinned by
+  `tests/openDrafts.test.tsx` and the R6, R7 and R5b router cases in
+  `tests/openDraftSave.test.tsx`). The registry is a set outside React state,
+  so opening a field does not re-render the form (`tests/openDrafts.test.tsx`).
+  `tests/openDraftConvention.test.ts` walks `src/` and makes every
+  `<CraftTextField>` and `<TextInput>` tag, including a tag of a local alias of
+  either, carry a classification, and checks from the syntax tree that a
+  `registered` field's component calls `useOpenDraft`. A field reached through a
+  wrapper component (a new form rendering `<NotesField>`, `<AddStepField>` or
+  `<PatternStepEditorRow>`) is classified only where the wrapper renders its
+  tag, so a new use of a wrapper needs its own router case
+  (`docs/runbooks/test-debt.md`). The guide editor's fields are still
+  `deferred-119`. A main Save activated twice before its form re-renders runs
+  once (`useSaveOnce`; the V-D cases in `tests/openDraftSave.test.tsx`).
 - Navigation away from a screen must not cancel an already acknowledged durable change.
 - **Working-view command convention (issue #6).** Durable working-view commands
   — step completion and active position now, the counter (#7) and later features
@@ -2288,7 +2317,7 @@ empty, still-seedable library.
 `DatabaseError('empty-step-instruction')` and the whole-batch rollback for
 `appendImportedGuideSteps` (the empty entry deliberately at index 1, so an
 `INSERT` has already run), for `saveImportedGuide`, `addGuideStep`,
-`updateGuideStep`, `createPattern`, `createPatternWithSections` (#93), `addStepToSection` (`addStep` before #82), and `editStep` — plus the mapper's
+`updateGuideStep`, `createPattern`, `createPatternWithSections` (#93), `addStepToSection` (`addStep` before #82), `editStep`, and `savePatternEdits` (#98, the empty entry in the middle of the batch) — plus the mapper's
 negative branch, where a different constraint failure must **not** be reported as
 an empty instruction. `expoSqliteAdapter` proves the constraint name survives the
 `expo-sqlite` seam, which is what justifies matching it with `includes`.
