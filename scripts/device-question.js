@@ -18,6 +18,12 @@
  * asked. A step tagged `[ask #<n>]` is printed after the required steps, under
  * its own heading: it does not gate a criterion, and it is asked every time.
  *
+ * Issue #100 fix loop 1. #100's script began "In Long Test Blanket…", a
+ * 300-step pattern the owner had to create first, but the how was in the entry's
+ * `*Setup:*` paragraph, which is not a numbered step, so the printed question
+ * never said how to make it. An entry's `*Setup:*` paragraph is printed ahead of
+ * its required steps.
+ *
  * Usage: node scripts/device-question.js docs/runbooks/deferred-smokes/<entry>.md [...]
  * Exits 1 when an entry has no `[AC<n>]` step: tag the script first.
  */
@@ -34,6 +40,8 @@ const AC_STEP = /^\s*(\d+)\.\s+`\[(AC\d+)\]`\s*(.*)$/;
 const ASK_STEP = /^\s*(\d+)\.\s+`\[(ask #\d+)\]`\s*(.*)$/;
 /** Any numbered step, tagged or not: it ends the previous step's text. */
 const ANY_STEP = /^\s*\d+\.\s/;
+/** The paragraph that says what to prepare before step 1. */
+const SETUP = /^\s*\*Setup:\*\s*(.*)$/;
 
 /**
  * Every `[AC<n>]` step in an entry, with its wrapped lines joined. Record lines
@@ -47,6 +55,39 @@ function acSteps(markdown) {
 /** Every `[ask #<n>]` step in an entry, parsed as `acSteps` parses `[AC]` steps. */
 function askSteps(markdown) {
   return taggedSteps(markdown, ASK_STEP);
+}
+
+/**
+ * The text of an entry's `*Setup:*` paragraph, wrapped lines joined, or `null`
+ * when it has none. The paragraph ends at a blank line or a numbered step.
+ */
+function setupText(markdown) {
+  const lines = markdown.split('\n');
+  const start = lines.findIndex((line) => SETUP.test(line));
+  if (start === -1) {
+    return null;
+  }
+  let text = SETUP.exec(lines[start])[1].trim();
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === '' || ANY_STEP.test(line)) {
+      break;
+    }
+    text = `${text} ${line.trim()}`;
+  }
+
+  return text;
+}
+
+/** One entry as the question reads it: its name, setup, required and asked steps. */
+function entryFromFile(file) {
+  const markdown = readFileSync(file, 'utf8');
+
+  return {
+    name: path.basename(file, '.md'),
+    setup: setupText(markdown),
+    steps: acSteps(markdown),
+    asks: askSteps(markdown),
+  };
 }
 
 function taggedSteps(markdown, pattern) {
@@ -74,7 +115,11 @@ function taggedSteps(markdown, pattern) {
 
 function question(entries) {
   const lines = [];
-  for (const { name, steps, asks = [] } of entries) {
+  for (const { name, setup = null, steps, asks = [] } of entries) {
+    if (setup !== null) {
+      lines.push(`${name} — setup, before step ${steps[0]?.number ?? 1}:`);
+      lines.push(`  ${setup}`);
+    }
     lines.push(`${name} — required steps ${steps.map((step) => step.number).join(', ')}:`);
     for (const step of steps) {
       lines.push(`  ${step.number}. [${step.tag}] ${step.text}`);
@@ -106,11 +151,7 @@ if (require.main === module) {
     console.error('Usage: node scripts/device-question.js <deferred-smoke entry.md> [...]');
     process.exit(2);
   }
-  const entries = files.map((file) => ({
-    name: path.basename(file, '.md'),
-    steps: acSteps(readFileSync(file, 'utf8')),
-    asks: askSteps(readFileSync(file, 'utf8')),
-  }));
+  const entries = files.map(entryFromFile);
   const untagged = entries.filter((entry) => entry.steps.length === 0);
   if (untagged.length > 0) {
     console.error(
@@ -122,4 +163,4 @@ if (require.main === module) {
   console.log(question(entries));
 }
 
-module.exports = { acSteps, askSteps, question };
+module.exports = { acSteps, askSteps, entryFromFile, question, setupText };

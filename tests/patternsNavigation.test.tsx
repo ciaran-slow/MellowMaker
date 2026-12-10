@@ -398,6 +398,212 @@ describe('patterns navigation', () => {
     ).toBeOnTheScreen();
   });
 
+  // Issue #100, R1 — the build skill's leave-by-tab-bar rule for state a screen
+  // holds while focused: the restore's hops and its stalled count live in refs
+  // for one mount. A restore part-way down one pattern must not leak into
+  // another record on the same route, and the first record must restore from
+  // scratch when it is opened again.
+  it('restores each long pattern to its own far step across a tab-bar leave mid-restore (issue #100)', async () => {
+    const { FlatList, VirtualizedList } = jest.requireActual<
+      typeof import('react-native')
+    >('react-native');
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    // A recording no-op: the offset ASKED for is the assertion, and the test
+    // fires the scroll event a real hop would produce.
+    const scrollToOffset = jest
+      .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+      .mockImplementation(() => {});
+    const HEADER_HEIGHT = 200;
+    const ROW_HEIGHT = 80;
+    const VIEWPORT_HEIGHT = 844;
+    const y = (index: number): number => HEADER_HEIGHT + index * ROW_HEIGHT;
+
+    const database = await createAppDatabase();
+    const createLong = (title: string, currentIndex: number): string => {
+      const created = database.repositories.patterns.createPattern({
+        title,
+        steps: Array.from({ length: 300 }, (_, index) => `Row ${index + 1}`),
+      });
+      database.repositories.progress.setActiveStep(
+        created.pattern.id,
+        created.steps[currentIndex]?.id ?? null,
+      );
+
+      return created.pattern.id;
+    };
+    const first = createLong('Long Blanket A', 150);
+    const second = createLong('Long Blanket B', 200);
+
+    type Node = ReturnType<typeof screen.getByTestId>;
+    /** Each mounted cell with its list index, read from its "Row N" text. */
+    const renderedCells = (): { cell: Node; index: number }[] => {
+      const cells: { cell: Node; index: number }[] = [];
+      const textOf = (node: Node): string[] =>
+        node.children.flatMap((child) =>
+          typeof child === 'string' ? [child] : textOf(child),
+        );
+      const collect = (node: Node): void => {
+        if (
+          node.type === 'View' &&
+          typeof node.props.onLayout === 'function' &&
+          typeof node.props.onFocusCapture === 'function'
+        ) {
+          const row = textOf(node)
+            .map((text) => /^Row (\d+)$/.exec(text))
+            .find((match) => match !== null);
+          if (!row) {
+            throw new Error('A rendered cell carries no "Row N" text');
+          }
+          cells.push({ cell: node, index: Number(row[1]) - 1 });
+
+          return;
+        }
+        for (const child of node.children) {
+          if (typeof child !== 'string') {
+            collect(child);
+          }
+        }
+      };
+      collect(screen.getByTestId('pattern-steps'));
+
+      return cells;
+    };
+    const highestRendered = (): number =>
+      Math.max(-1, ...renderedCells().map(({ index }) => index));
+
+    let timeStamp = 0;
+    /**
+     * One fill batch as one JS entry (content size, list layout, every cell's
+     * layout), the deferred attempt and any window update run as fake timers,
+     * then the scroll event for any scroll it asked for (plan O2).
+     */
+    const round = async (): Promise<boolean> => {
+      const list = screen.getByTestId('pattern-steps');
+      const before = highestRendered();
+      const scrollsBefore = scrollToOffset.mock.calls.length;
+      const cells = renderedCells();
+      const length = y(before + 1);
+      await act(() => {
+        list.props.onContentSizeChange(390, length);
+        list.props.onLayout({
+          nativeEvent: {
+            layout: { x: 0, y: 0, width: 390, height: VIEWPORT_HEIGHT },
+          },
+        });
+        for (const { cell, index } of cells) {
+          cell.props.onLayout({
+            nativeEvent: {
+              layout: { x: 0, y: y(index), width: 390, height: ROW_HEIGHT },
+            },
+          });
+        }
+      });
+      await act(() => {
+        jest.runOnlyPendingTimers();
+      });
+      const scrolled = scrollToOffset.mock.calls.length > scrollsBefore;
+      if (scrolled) {
+        timeStamp += 16;
+        const offset = scrollToOffset.mock.calls.at(-1)?.[0].offset ?? 0;
+        await act(() => {
+          screen.getByTestId('pattern-steps').props.onScroll({
+            nativeEvent: {
+              contentInset: { top: 0, left: 0, bottom: 0, right: 0 },
+              contentOffset: { x: 0, y: offset },
+              contentSize: { width: 390, height: length },
+              layoutMeasurement: { width: 390, height: VIEWPORT_HEIGHT },
+              zoomScale: 1,
+            },
+            timeStamp,
+          });
+        });
+        await act(() => {
+          jest.runOnlyPendingTimers();
+        });
+      }
+
+      return scrolled || highestRendered() > before;
+    };
+    const drive = async (): Promise<void> => {
+      let idle = 0;
+      for (let rounds = 0; idle < 2; rounds += 1) {
+        expect(rounds).toBeLessThan(120);
+        idle = (await round()) ? 0 : idle + 1;
+      }
+    };
+    const openFromLibrary = async (title: string, id: string): Promise<void> => {
+      await fireEvent.press(await screen.findByLabelText(title));
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/patterns/${id}`);
+      });
+      await screen.findByRole('header', { name: title });
+    };
+
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    // A: one round, so the restore is part-way — the first attempt failed and
+    // hopped to row 9 at the bottom of the viewport.
+    await openFromLibrary('Long Blanket A', first);
+    await round();
+    expect(scrollToIndex.mock.calls.map(([params]) => params)).toEqual([
+      { animated: false, index: 150, viewPosition: 0 },
+      { animated: false, index: 9, viewPosition: 1 },
+    ]);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({
+      animated: false,
+      offset: y(9) + ROW_HEIGHT - VIEWPORT_HEIGHT,
+    });
+
+    // Leave by the tab bar, open B on the same route: B lands on its own step,
+    // and nothing of A's restore runs after B opened.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await openFromLibrary('Long Blanket B', second);
+    const callsAtSecond = scrollToIndex.mock.calls.length;
+    await drive();
+    const secondCalls = scrollToIndex.mock.calls
+      .slice(callsAtSecond)
+      .map(([params]) => params);
+    expect(secondCalls.some((params) => params.index === 150)).toBe(false);
+    expect(secondCalls.at(-1)).toEqual({
+      animated: false,
+      index: 200,
+      viewPosition: 0,
+    });
+    expect(scrollToOffset).toHaveBeenLastCalledWith({
+      animated: false,
+      offset: y(200),
+    });
+
+    // And back to A: a fresh mount by key (#91), so it restores from scratch
+    // and lands on its own step.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+    await openFromLibrary('Long Blanket A', first);
+    const callsAtReturn = scrollToIndex.mock.calls.length;
+    await drive();
+    const returnCalls = scrollToIndex.mock.calls
+      .slice(callsAtReturn)
+      .map(([params]) => params);
+    expect(returnCalls[0]).toEqual({
+      animated: false,
+      index: 150,
+      viewPosition: 0,
+    });
+    expect(returnCalls.some((params) => params.index === 200)).toBe(false);
+    expect(returnCalls.at(-1)).toEqual({
+      animated: false,
+      index: 150,
+      viewPosition: 0,
+    });
+    expect(scrollToOffset).toHaveBeenLastCalledWith({
+      animated: false,
+      offset: y(150),
+    });
+
+    scrollToIndex.mockRestore();
+    scrollToOffset.mockRestore();
+  }, 120_000);
+
   it('drops the viewer\'s headings when the editor ungroups back to one section (issue #86)', async () => {
     const database = await createAppDatabase();
     const created = database.repositories.patterns.createPatternWithSections({
