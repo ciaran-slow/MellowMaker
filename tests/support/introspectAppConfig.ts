@@ -42,7 +42,7 @@ export type IntrospectedConfig = {
 };
 
 type XmlAttributes = { $?: Record<string, string> };
-type AndroidManifest = {
+export type AndroidManifest = {
   manifest: {
     'uses-permission'?: XmlAttributes[];
     'uses-permission-sdk-23'?: XmlAttributes[];
@@ -57,6 +57,19 @@ type ModResults = {
   android?: { manifest?: AndroidManifest; strings?: AndroidStrings };
   ios?: { expoPlist?: Record<string, unknown> };
 };
+
+/** `uses-permission` and `uses-permission-sdk-23` entries of a parsed manifest. */
+export function manifestPermissions(
+  manifest: AndroidManifest['manifest'],
+): ManifestPermission[] {
+  return [
+    ...(manifest['uses-permission'] ?? []),
+    ...(manifest['uses-permission-sdk-23'] ?? []),
+  ].map((entry) => ({
+    name: entry.$?.['android:name'] ?? '',
+    toolsNode: entry.$?.['tools:node'],
+  }));
+}
 
 let cached: Promise<IntrospectedConfig> | undefined;
 
@@ -115,13 +128,7 @@ async function introspect(): Promise<IntrospectedConfig> {
     return {
       exp: config.exp as unknown as Record<string, unknown>,
       androidMetaData: metaData,
-      androidPermissions: [
-        ...(manifest['uses-permission'] ?? []),
-        ...(manifest['uses-permission-sdk-23'] ?? []),
-      ].map((entry) => ({
-        name: entry.$?.['android:name'] ?? '',
-        toolsNode: entry.$?.['tools:node'],
-      })),
+      androidPermissions: manifestPermissions(manifest),
       androidApplication: { ...manifest.application?.[0]?.$ },
       androidStrings,
       expoPlist,

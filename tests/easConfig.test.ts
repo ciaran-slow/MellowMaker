@@ -272,11 +272,14 @@ describe('T5: no build-time request headers are committed', () => {
 });
 
 describe('docs pin: OS backup eligibility, as architecture §12 states it', () => {
-  // Not a decision this repository has made: whether to keep or disable OS
-  // backup is a follow-up issue. This pins the statement the docs make about
-  // the install id's storage, so the docs go red if the setting changes.
-  it('generates android:allowBackup="true"', async () => {
+  // The owner decided on #127 (2026-12-10) to keep the phones' own backup and
+  // say so. README, architecture §12 and NFR-13 state that Android's backup can
+  // include the app's data; this pins the generated setting they rest on, so
+  // the docs go red if it changes.
+  it('generates android:allowBackup="true" with no backup rules', async () => {
     const { androidApplication } = await introspectAppConfig();
     expect(androidApplication['android:allowBackup']).toBe('true');
+    expect(androidApplication['android:fullBackupContent']).toBeUndefined();
+    expect(androidApplication['android:dataExtractionRules']).toBeUndefined();
   });
 });

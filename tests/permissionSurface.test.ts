@@ -3,7 +3,10 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
-import { introspectAppConfig } from './support/introspectAppConfig';
+import {
+  introspectAppConfig,
+  manifestPermissions,
+} from './support/introspectAppConfig';
 
 /**
  * Issue #111: the Android permission surface. MellowMaker needs the network
@@ -162,6 +165,22 @@ describe('T6: the Android permission surface', () => {
     expect(removed).toStrictEqual([...blockedPermissions].sort());
   });
 
+  it('(ii) reads both permission forms from a parsed manifest', () => {
+    expect(
+      manifestPermissions({
+        'uses-permission': [
+          { $: { 'android:name': 'android.permission.INTERNET' } },
+        ],
+        'uses-permission-sdk-23': [
+          { $: { 'android:name': 'android.permission.ACCESS_FINE_LOCATION' } },
+        ],
+      }).map(({ name }) => name),
+    ).toStrictEqual([
+      'android.permission.INTERNET',
+      'android.permission.ACCESS_FINE_LOCATION',
+    ]);
+  });
+
   it('(iii) no library declares a permission outside the allowed and blocked sets', () => {
     const offenders = libraryManifests().flatMap(({ name, xml }) =>
       unexpectedLibraryPermissions(xml, blockedPermissions).map(
@@ -183,7 +202,13 @@ describe('T6: the Android permission surface', () => {
 
     // The closure reaches packages linked through other packages, and React
     // Native's own manifest, not only direct dependencies.
-    const walked = new Set(libraryManifests().map(({ name }) => name));
+    const manifests = libraryManifests();
+    // The AndroidManifestNew.xml path is read, not only AndroidManifest.xml.
+    expect(manifests.map(({ name, file }) => `${name}: ${file}`)).toContain(
+      'react-native-webview: ' +
+        path.join('android', 'src', 'main', 'AndroidManifestNew.xml'),
+    );
+    const walked = new Set(manifests.map(({ name }) => name));
     expect([...walked]).toStrictEqual(
       expect.arrayContaining([
         'react-native',
