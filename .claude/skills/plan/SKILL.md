@@ -57,6 +57,14 @@ Read:
 5. `package.json`, the active lockfile, Expo app config, `eas.json`,
    TypeScript/lint/test config, and CI workflows that exist.
 6. The source and tests the issue will change or build upon.
+7. Every open issue that names a file or control the plan changes:
+   `gh issue list --state open --search "<file name> in:body,comments"` per
+   changed source file, and the same for each control's label ("Create
+   pattern"). The plan lists each one as in scope, a non-goal with what it
+   leaves wrong (§4), or what this PR does to it. #98's plan changed
+   `PatternEditorScreen.tsx`'s Save details and Create pattern and did not
+   name #72 (a repeated tap on Create pattern writes twice), whose body names
+   that file. Verify's first blocker was that class on Save details.
 
 The repository may still be early in its setup. Do not invent files,
 commands, test frameworks, architectural rules, or conventions that are not
@@ -650,6 +658,17 @@ input twice (or reaches the same target from two different prior states) and
 pins the result to the argument, not to prior state. Alternating-value sequences
 (true→false→true) do **not** discharge this: a read-modify-write toggle passes
 them while diverging on a repeated tap.
+
+When a change makes a handler **add** rows where it used to only set values
+(an owner answer can do this after the plan: #98's Q1 (b) made Save details add
+the text in its add fields), the handler is no longer idempotent. Name the case
+that activates it twice before a re-render, in the idiom of
+`tests/PastePatternScreen.test.tsx`'s double-tap cases (two `onClick` calls in
+one `act`), and the case that activates it in one `act` with every other control
+on the screen that adds the same text (Add step and Save details). State which
+of those the plan makes write once and which it records as a known limit with
+an owner. #98's plan named neither; verify's first review found the first as a
+blocker and its re-verify found the second.
 
 When the contract is that a guard **must not be derived from data the maker can
 destroy**, the falsifier must include the case that drives the derivation to its
