@@ -118,6 +118,7 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
   const {
     onContentSizeChange: onStepsContentSizeChange,
     onScrollToIndexFailed: onStepsScrollToIndexFailed,
+    onTouchStart: onStepsTouchStart,
     registerList: registerStepList,
   } = usePatternPositionRestore(restoreIndex);
 
@@ -250,12 +251,21 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
             each attempt by one task; attempting inline would read the previous
             batch's metrics and a short pattern would never restore at all.
             `onScrollToIndexFailed` must be present (`VirtualizedList` asserts it
-            when there is no `getItemLayout`) and must scroll nothing: its
-            `averageItemLength × index` is the header-unaware arithmetic #56
-            removed. The policy lives in `usePatternPositionRestore`.
+            when there is no `getItemLayout`) and must never scroll to an
+            estimate: its `averageItemLength × index` is the header-unaware
+            arithmetic #56 removed. It may only name the last MEASURED row, which
+            the hook hops to (bottom of the viewport) so the render window moves
+            down and a step far down a long pattern is reached (issue #100).
+            `onTouchStart` bubbles from every row and the header, so a finger
+            anywhere on the list stops the restore. This list deliberately sets
+            no `getItemLayout`, `initialScrollIndex`, `initialNumToRender`,
+            `maxToRenderPerBatch` or `windowSize`: the reach and the bounded
+            memory both rest on the defaults (architecture §10). The policy
+            lives in `usePatternPositionRestore`.
           */
           onContentSizeChange={onStepsContentSizeChange}
           onScrollToIndexFailed={onStepsScrollToIndexFailed}
+          onTouchStart={onStepsTouchStart}
           ref={registerStepList}
           /*
             The pattern's chrome scrolls WITH the steps (issue #56). It must be
