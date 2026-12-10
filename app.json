@@ -16,6 +16,11 @@
     },
     "android": {
       "package": "com.ciaranslow.mellowmaker",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#F9F8F6",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -35,6 +40,15 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "7af8e5e2-3625-4165-bb2d-0505e589689b"
+      }
+    },
+    "owner": "nevohteeb",
+    "updates": {
+      "url": "https://u.expo.dev/7af8e5e2-3625-4165-bb2d-0505e589689b"
     }
   }
 }

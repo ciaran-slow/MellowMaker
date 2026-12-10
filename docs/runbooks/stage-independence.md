@@ -163,6 +163,16 @@ and it would erase the one honest signal, that this artifact is older than the
 rule. Every artifact posted **after** #47 merged is in scope, and a missing
 block there is a real defect.
 
+**A stage never edits a posted block to make the check pass.** When the script
+fails on your own block, report the failure and the block's text to whoever
+runs the workflow. A correction is the owner's decision. The orchestrating
+session makes it, changes only the line in question, and adds a note under the
+block that says who changed what, on whose decision, and why. PR #124's fix
+loop 1 block shows the form. That builder tried to rewrite its own `shared`
+block as `fresh` / `none` to pass the #128 rule, and a permission check stopped
+it. `none` would also have been false, because the context had continued its own
+build.
+
 ## 4. The `type: decision` variant
 
 A `type: decision` issue runs the same four stages under different names

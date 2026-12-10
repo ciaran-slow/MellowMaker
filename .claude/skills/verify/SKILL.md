@@ -206,6 +206,16 @@ wrong. #81's D-1, D-2 and R-1 were all actions with no event behind them.
 For a call that sites must opt into (build §6), check for the walk guard that
 finds sites by behaviour. Per-site tests alone are a finding (#105).
 
+For a PR that changes `README.md` or `docs/*.md`, run
+`node scripts/absolute-claims.js` on the diff under review: `origin/main...HEAD`,
+or on a re-verify, the loop's range. Check each hit against the test or evidence
+label the PR names for it (build skill §8). A hit with neither is a finding, and
+so is a label that says more than its evidence. For a change to what the
+documents say the app sends, check the claim against the plan's list of every
+request (plan skill §6). Each of #111's three not-ready reviews blocked on
+absolute sentences. The last one was written by a fix loop, and the script lists
+it.
+
 Use a narrowly targeted temporary mutation or scratch test when it materially
 reduces uncertainty about high-risk coverage. Restore it immediately and
 confirm the worktree matches the PR head before reporting. Never leave review
@@ -307,6 +317,21 @@ cite the file/line proving it is actually missing**. If you have not read it,
 state the finding and its failing scenario and stop there — "fix direction is
 the build's call" is a complete finding. Never let an unread remedy become a
 requirement for merge.
+
+**Wording you supply is a claim you make.** Before you write a sentence for the
+build to paste, read the criteria of every issue the PR closes or will close.
+Give each clause its evidence label (build skill §8). #111's second review
+wrote #127's backup sentence before reading #127's criteria. It sent a computer
+backup "into your own Apple or Google account". The build pasted it, and the
+next review blocked on it.
+
+**A ready verdict does not take on another issue's work.** If the PR is ready
+and a finding belongs to another issue, **Next** says: merge at ready, and plan
+that issue on its own. The exception is a sentence this PR adds that is false
+without the other work. #124 was ready at its second review. The README's
+"tracked in #127" was true. #127's backup wording was then added to the PR, and
+every blocker in the next two reviews came from it. Merge waited about 20 hours
+and three more reviews.
 
 **For a heuristic feature (a parser, a classifier, anything that guesses at the
 maker's text), only these are blockers:** text lost from what the maker sees;

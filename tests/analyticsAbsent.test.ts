@@ -3,11 +3,14 @@ import path from 'node:path';
 
 /**
  * Issue #13 (AC4 / PRD0 decision 7): analytics, crash reporting, and telemetry
- * are ABSENT in PRD0 — nothing leaves the device. This guard enforces that
+ * are ABSENT in PRD0 — the app sends no maker content and no usage data (the
+ * update check is the stated exception, architecture §12). This guard enforces that
  * resolved decision at the dependency and Expo-plugin level: no known
  * analytics/telemetry/crash SDK may be declared. The no-egress arm is discharged
- * by the #12 offline suite and the oEmbed pure-request-URL test (only the
- * key-free oEmbed call exists); this file does not re-walk it.
+ * by the #12 offline suite and the oEmbed pure-request-URL test (the key-free
+ * oEmbed lookup is the one request application code builds itself; the
+ * thumbnail and player loads are listed in architecture §12); this file does
+ * not re-walk it.
  */
 
 const repoRoot = path.resolve(__dirname, '..');
