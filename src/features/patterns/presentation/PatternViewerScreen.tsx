@@ -106,8 +106,9 @@ export function PatternViewerScreen({ patternId }: PatternViewerScreenProps) {
     [state],
   );
 
-  // A LIST index, not a step index: the current step's row, or its section's
-  // heading when it is the first step of that section. Exactly one step is ever
+  // A LIST index, not a step index: 0 for the first step of the whole pattern
+  // (whatever headings precede it), else its section's heading when it is the
+  // first step of that section, else its own row. Exactly one step is ever
   // `current` (`resolvePatternProgressView`), and there is none at all when the
   // pattern is empty or fully complete — that is -1, which the hook's `<= 0`
   // guard treats as "nothing to do", as it does 0 (the first row is already in

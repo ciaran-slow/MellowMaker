@@ -2225,6 +2225,14 @@ it is a **structural proxy** for the remount and not the utterance. What proves
 the utterance is the on-device pass, deferred in
 [`runbooks/deferred-smokes/066-issue-66.md`](./runbooks/deferred-smokes/066-issue-66.md).
 
+**`renderRouter` installs Jest's fake timers** (`expo-router/testing-library`
+calls `jest.useFakeTimers()`). In a real-router case, work the app defers with
+`setTimeout` (the viewer's restore attempt) never runs by itself and cannot be
+awaited: run it with `jest.runOnlyPendingTimers()` inside `act`
+(`tests/patternsNavigation.test.tsx`, issue #86). Suites that never call
+`renderRouter` run on real timers unless they opt in (`jest.config.js` sets no
+timer mode).
+
 Node SQLite and that mock prove SQLite schema, query, transaction, foreign-key,
 and migration behavior plus adapter JS wiring. Neither proves the `expo-sqlite`
 native bridge. Maestro covers installed-app behavior on iOS and Android:
