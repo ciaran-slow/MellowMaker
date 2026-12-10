@@ -75,11 +75,12 @@ describe('logging hygiene: no console.* in src/', () => {
  *     name ending in `Error`, and is not a class declared under `src/` with its
  *     own constructor. That includes `cause: new Error(msg)`,
  *     `Promise.reject(new Error(msg))`, `TypeError(msg)` without `new`, and an
- *     error class declared under `src/` with no constructor.
+ *     `…Error`-named class declared under `src/` with no constructor.
  *     Sample: throw new Error(`Could not save ${pattern.title}`);
  * F2. `super(msg)` in a class that extends a name ending in `Error`.
  *     Sample: class BadError extends Error { constructor(t: string) { super(t); } }
- * F3. `throw` of a string, a template or a `+` concatenation.
+ * F3. a string literal, a template or a `+` concatenation, written directly
+ *     after `throw`.
  *     Sample: throw `Could not save ${title}`;
  * F4. any `return` inside `describe` in `src/data/contracts/databaseError.ts`.
  *     Sample: function describe(title: string) { return 'Saving ' + title; }
@@ -97,7 +98,11 @@ describe('logging hygiene: no console.* in src/', () => {
  *   (d) for F1/F2 only, `describe(…)` in `databaseError.ts` (whose returns F4
  *       checks). F3 has no (b)-(d): any thrown string with substitutions is red.
  *
- * Any other route is not claimed. Known routes it does not see: a message set
+ * Any other route is not claimed. Known routes it does not see: a thrown
+ * variable or call (`throw title`, `throw String(title)`, `throw 'x'.concat(t)`);
+ * a template behind parentheses, a conditional or `as` (``throw (`…${t}`)``);
+ * an error class with no constructor whose name does not end in `Error`;
+ * `describe` rewritten as an expression-bodied arrow (no `return`); a message set
  * after `super('constant')` (`this.message = …`, a `message` getter),
  * `error.message = …`, `error.name = …` or `Object.assign(error, …)`; an
  * aliased or parenthesised constructor (`const F = Error; new F(t)`,
