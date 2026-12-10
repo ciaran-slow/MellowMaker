@@ -111,6 +111,48 @@ describe('stage-independence rules', () => {
     expect(problems.every((p) => p.includes('SHARED context'))).toBe(true);
   });
 
+  // Issue #86 retro: the first reviewer re-verifying a fix loop (#87, #101,
+  // #102, #118, #122) is a fresh context that continued its own stage. It
+  // writes its own stage in `prior-stages-in-this-context`; naming another
+  // stage while claiming `fresh` is a shared context mislabelled.
+  const priorStages = (stage: string, prior: string) =>
+    block({
+      stage,
+      context: 'fresh',
+      'prior-stages-in-this-context': prior,
+      model: `model-${stage}`,
+      'model-switched-mid-session': 'no',
+    });
+
+  it('accepts a fresh context that continued only its own stage (a re-verify, a fix loop)', () => {
+    expect(
+      problemsFor([
+        fresh('plan', 'model-a'),
+        priorStages('build', 'build'),
+        fresh('verify', 'model-c'),
+        priorStages('verify', 'verify (the first review of this PR; no plan or build)'),
+        priorStages('verify', 'none (the same verify context as the first review)'),
+        priorStages('record', 'record'),
+      ]),
+    ).toStrictEqual([]);
+  });
+
+  it('fails a fresh context that lists another stage, alias or note notwithstanding', () => {
+    expect(
+      problemsFor([
+        fresh('plan', 'model-a'),
+        fresh('build', 'model-b'),
+        priorStages('verify', 'build'),
+        priorStages('verify', 'verify, frame (the framing)'),
+        priorStages('build', 'plan and build'),
+      ]),
+    ).toStrictEqual([
+      'verify: declares `context: fresh` but lists another stage (build) in `prior-stages-in-this-context` — a context that ran another stage of this issue is `shared`',
+      'verify: declares `context: fresh` but lists another stage (plan) in `prior-stages-in-this-context` — a context that ran another stage of this issue is `shared`',
+      'build: declares `context: fresh` but lists another stage (plan) in `prior-stages-in-this-context` — a context that ran another stage of this issue is `shared`',
+    ]);
+  });
+
   it('fails a model id claimed alongside a mid-session switch', () => {
     const claimed = block({
       stage: 'build',

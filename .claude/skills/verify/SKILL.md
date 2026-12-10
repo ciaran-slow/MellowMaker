@@ -356,6 +356,13 @@ title, and say in the review's **Next** section that it must be filed, or become
 a step in the combined build's device script, before either PR merges
 (`docs/runbooks/smoke-verification.md` §3, "Tag every device-script step").
 
+**A measured worsening of a filed limit goes to the owner before merge.** If the
+PR makes an open issue's limit worse and the owner was not asked about it as a
+numbered question (plan skill §4), the verdict is not ready to merge until they
+are. Put the question in **Next** in maker terms, with your number. #101's review
+measured that headings cut #100's reach and called it non-blocking because the
+plan had disclosed it. The owner was never asked.
+
 Include:
 
 - acceptance-criterion evidence;

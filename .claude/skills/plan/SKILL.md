@@ -193,6 +193,16 @@ non-goals: list it as a numbered open call at the top of the plan, plan the
 narrower scope as the default, and say what the other answer would add, so any
 deferral is granted with the known-wrong behaviour in view.
 
+**A change that makes a filed limit worse is a numbered owner call too, not a
+disclosed risk.** #86's plan put "headings move the limit by at most one item per
+section" under F1 in §7. The owner was asked Q1 and Q3 only; verify then measured
+that one-step sections at the caps roughly halve how far down open-at-current-step
+reaches (#100), and the PR merged with that as a known limit nobody had weighed.
+State the worsening in maker terms with a number ("in a 30-section pattern of
+two-step sections, a current step past step 31 opens at the top; today it reaches
+step 50"), recommend an answer (ship it, or fix the limit first), and number it
+with the other questions.
+
 ### 4.1 Diagnosing a defect this environment cannot reproduce
 
 Most bug issues here are reported from the product owner's physical iPhone, and
@@ -521,6 +531,16 @@ For each changed contract, name cases that would fail under a plausible bug:
 Fixtures for ordering, deduplication, boundaries, and migrations must differ
 under the wrong implementation. Do not derive boundary fixtures from the
 constant they are intended to pin.
+
+**A claim about a position is checked with every member the data allows in that
+position.** When the plan's data can hold an empty or optional member (an empty
+section, a pattern with no steps, a missing pointer), every claim about a
+position or an index ("the first step is row 0", "the last row is a step")
+names a fixture with that member **first**, **last**, **repeated** and as
+**every** member. #86's D3 said the pattern's first step is index 0, so it never
+scrolls. Its fixtures had an empty section only in the middle (U3), and every
+"first step" case (U6, S5, S6) had a non-empty first section. The editor allows
+an empty first section, and verify blocked on exactly that case.
 
 **Trace every negative fixture to the branch it claims to exercise, and name
 that branch in the plan.** A fixture written to pin a *narrowing* rule — "this

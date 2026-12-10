@@ -380,6 +380,11 @@ describe('nowOnStepLabel (issue #86)', () => {
     expect(nowOnStepLabel(7, 'And so on\u2026')).toBe(
       'Now on step 7, in And so on\u2026',
     );
+    // PR #101 re-verify W3: a mark inside the title, not at its end, still
+    // gets the full stop (an unanchored match would drop it).
+    expect(nowOnStepLabel(4, 'No. 2 sleeve')).toBe(
+      'Now on step 4, in No. 2 sleeve.',
+    );
   });
 
   it('is the base wording, byte for byte, without a section', () => {
