@@ -45,6 +45,10 @@ export function PatternsScreen() {
     router.push('/patterns/new');
   }, [router]);
 
+  const openBackup = useCallback(() => {
+    router.push('/backup');
+  }, [router]);
+
   return (
     <View
       accessibilityLabel="Patterns screen"
@@ -72,6 +76,20 @@ export function PatternsScreen() {
             size={tokens.typography.heading.fontSize}
           />
           <Text className="text-label text-surface">New pattern</Text>
+        </CraftPressable>
+        <CraftPressable
+          accessibilityHint="Saves your library to a file, or brings one back"
+          accessibilityLabel="Back up or restore"
+          className="flex-row items-center justify-center gap-2 bg-surface px-6 py-3"
+          onPress={openBackup}
+        >
+          <MaterialCommunityIcons
+            accessibilityElementsHidden
+            color={tokens.colors.ink}
+            name="backup-restore"
+            size={tokens.typography.heading.fontSize}
+          />
+          <Text className="text-label text-ink">Back up or restore</Text>
         </CraftPressable>
         {state.status === 'ready' && state.patterns.length > 0 ? (
           <Text accessibilityLiveRegion="polite" className="text-label text-ink">
