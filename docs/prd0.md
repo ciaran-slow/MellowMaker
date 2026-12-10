@@ -202,7 +202,7 @@ Seed updates must not overwrite maker-created data.
 
 - **NFR-11:** The app shall not commit or bundle private provider credentials, signing secrets, or developer-machine configuration.
 - **NFR-12:** Imported remote text shall never be executed as code or markup.
-- **NFR-13:** Maker-created pattern, note, progress, and guide content shall remain on device in PRD0 unless a later feature explicitly introduces sharing or synchronization. Exception (owner decision, issue #111, 2026-12-08): an installed build's update check, made at each start and again after a crash in the launch window, sends Expo's update service device and install data: the platform, the runtime version, the channel, a persistent per-install identifier, update ids, the headers the phone's network library adds (on iPhone including its preferred languages and a User-Agent that tracks the OS version), and, on both platforms, up to 1,024 characters of a logged fatal error. On Android that error can only be the update library's own startup failure; on iPhone it can also be the app's crash text raised from startup until 10 seconds after the first screen. A read of `src/` found no route for maker content into an app error message, and `tests/loggingHygiene.test.ts` T4 catches the forms `docs/architecture.md` §12 lists; third-party libraries' messages are not established. §12 states what was read from source, what was observed and where, and what is not established. The phones' own backup (owner decision, issue #127, 2026-12-10: keep it and say so): the app leaves operating-system backup on, so Android's device backup and iCloud or computer backups can copy the app's data, maker content included, into the maker's own account under the maker's own settings and may restore it. That is the operating system, not the app, sending; §12 states what it was checked against, and no backup or restore has been observed on a phone.
+- **NFR-13:** Maker-created pattern, note, progress, and guide content shall remain on device in PRD0 unless a later feature explicitly introduces sharing or synchronization. Exception (owner decision, issue #111, 2026-12-08): an installed build's update check, made at each start and again after a crash in the launch window, sends Expo's update service device and install data: the platform, the runtime version, the channel, a persistent per-install identifier, update ids, the headers the phone's network library adds (on iPhone including its preferred languages and a User-Agent that tracks the OS version), and, on both platforms, up to 1,024 characters of a logged fatal error. On Android that error can only be the update library's own startup failure; on iPhone it can also be the app's crash text raised from startup until 10 seconds after the first screen. A read of `src/` found no route for maker content into an app error message, and `tests/loggingHygiene.test.ts` T4 catches the forms `docs/architecture.md` §12 lists; third-party libraries' messages are not established. §12 states what was read from source, what was observed and where, and what is not established. The phones' own backup (owner decision, issue #127, 2026-12-10: keep it and say so): the app leaves operating-system backup on, so Android's device backup and iCloud backup can copy the app's data, maker content included, into the maker's own Google or Apple account, and a computer backup onto the maker's own computer, under the maker's settings or a backup the maker makes, and may restore it. That is the operating system, not the app, copying it; §12 states what it was checked against, and no backup or restore has been observed on a phone.
 
 ### Maintainability and quality
 
@@ -294,9 +294,11 @@ These decisions should be resolved in the issue that first implements them:
    `docs/architecture.md` §9.
 7. ~~Whether analytics or crash reporting is appropriate and what privacy
    disclosure it requires.~~ Resolved (issue #13): **no analytics, crash
-   reporting, or telemetry in PRD0** — no maker content leaves the device; the
-   launch-time update check is the stated exception (`docs/architecture.md` §12;
-   NFR-13).
+   reporting, or telemetry in PRD0** — the app itself sends no maker content
+   anywhere, and its only request carrying device or install data is the
+   launch-time update check; the phone's own backup, under the maker's settings,
+   can copy the app's data to the maker's account or computer
+   (`docs/architecture.md` §12; NFR-13).
    Enforced by `tests/analyticsAbsent.test.ts` (dependency/plugin denylist) and
    the #12 offline no-egress suite. Any future adoption requires a separate
    decision with its own privacy disclosure. See `docs/architecture.md` §12.
