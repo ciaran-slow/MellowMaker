@@ -670,3 +670,226 @@ describe('R8: bounds (I9)', () => {
     expect(elapsed).toBeLessThan(10_000);
   }, 60_000);
 });
+
+/**
+ * Fix loop 1 (verify https://github.com/ciaran-slow/MellowMaker/pull/136#pullrequestreview-6289804131):
+ * B5 item 1 (the digest left `createdAt` and `appVersion` open), B5 item 2 (no
+ * size check inside `prepareRestore`), and the coverage gaps it listed.
+ */
+describe('fix loop 1: the digest covers the whole envelope', () => {
+  it.each([
+    ['createdAt', 0],
+    ['appVersion', '9.9.9'],
+    ['schemaVersion', 3],
+    ['formatVersion', 0],
+  ] as const)('%s edited with the digest kept is damaged, and changes nothing', async (key, value) => {
+    const source = populatedDatabase();
+    const text = await editBackup(
+      await backupText(source.connection),
+      (envelope) => {
+        envelope[key] = value;
+      },
+      { recompute: false },
+    );
+    const target = seededDatabase();
+    const before = dumpDatabase(target.connection);
+    const result = await restore(target, text);
+    expect(result).toStrictEqual({
+      ok: false,
+      reason: key === 'formatVersion' ? 'invalid' : 'damaged',
+    });
+    expect(dumpDatabase(target.connection)).toStrictEqual(before);
+  });
+
+  it('the same edit with the digest recomputed restores, and the date shown is the edited one (the digest is not a signature)', async () => {
+    const source = populatedDatabase();
+    const text = await editBackup(
+      await backupText(source.connection),
+      (envelope) => {
+        envelope.createdAt = 0;
+      },
+      { recompute: true },
+    );
+    const prepared = await backupServiceOver(seededDatabase().connection).prepareRestore(text);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    expect(prepared.staged.summary.createdAt).toBe(0);
+  });
+});
+
+describe('fix loop 1: prepareRestore checks the size itself', () => {
+  it('text one byte over 16 MiB is too-large before any scratch database is opened', async () => {
+    let opened = 0;
+    const target = seededDatabase();
+    const service = createBackupService(
+      {
+        connection: target.connection,
+        transaction: createTransactionRunner(target.connection),
+        now: () => 1,
+        newId: () => 'unused',
+      },
+      {
+        ...testBackupDependencies,
+        openScratchConnection: () => {
+          opened += 1;
+          return testBackupDependencies.openScratchConnection();
+        },
+      },
+    );
+    // Two-byte characters: 16 MiB of bytes is half as many characters.
+    const text = `${'é'.repeat(MAX_BACKUP_BYTES / 2)}x`;
+    expect(await service.prepareRestore(text)).toStrictEqual({ ok: false, reason: 'too-large' });
+    expect(opened).toBe(0);
+  });
+});
+
+describe('fix loop 1: coverage gaps', () => {
+  it('n2: a look-alike host that starts with the YouTube host name is cleared', async () => {
+    const source = populatedDatabase();
+    const text = await editBackup(
+      await backupText(source.connection),
+      (envelope) => {
+        envelope.data.imported_guide![0]!.thumbnail_url = 'https://i.ytimg.com.evil.example/p.png';
+      },
+      { recompute: true },
+    );
+    const target = seededDatabase();
+    const service = backupServiceOver(target.connection);
+    const prepared = await service.prepareRestore(text);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    expect(prepared.staged.summary.thumbnailsCleared).toBe(1);
+  });
+
+  async function stagedFromPopulated(target: { connection: SqliteConnection }) {
+    const service = backupServiceOver(target.connection);
+    const prepared = await service.prepareRestore(
+      await backupText(populatedDatabase().connection),
+    );
+    if (!prepared.ok) throw new Error(prepared.reason);
+    return { service, staged: prepared.staged };
+  }
+
+  it('the commit refuses rows that break a foreign key even where the connection does not enforce them, and changes nothing', async () => {
+    const target = seededDatabase();
+    const { service, staged } = await stagedFromPopulated(target);
+    const counters = staged.tables.find((table) => table.name === 'counter')!;
+    const column = counters.columns.indexOf('pattern_id');
+    const dangling = {
+      ...staged,
+      tables: staged.tables.map((table) =>
+        table === counters
+          ? {
+              ...table,
+              rows: table.rows.map((row, index) =>
+                index === 0 ? row.map((value, at) => (at === column ? 'no-such-pattern' : value)) : row,
+              ),
+            }
+          : table,
+      ),
+    };
+    target.connection.execute('PRAGMA foreign_keys = OFF');
+    const before = dumpDatabase(target.connection);
+    expect(service.commitRestore(dangling)).toStrictEqual({ ok: false, reason: 'write-failed' });
+    expect(dumpDatabase(target.connection)).toStrictEqual(before);
+  });
+
+  it('the commit refuses when a table holds a different number of rows than the summary says, and changes nothing', async () => {
+    const target = seededDatabase();
+    const { service, staged } = await stagedFromPopulated(target);
+    const miscounted = {
+      ...staged,
+      summary: {
+        ...staged.summary,
+        rows: { ...staged.summary.rows, pattern: (staged.summary.rows.pattern ?? 0) + 1 },
+      },
+    };
+    const before = dumpDatabase(target.connection);
+    expect(service.commitRestore(miscounted)).toStrictEqual({ ok: false, reason: 'write-failed' });
+    expect(dumpDatabase(target.connection)).toStrictEqual(before);
+  });
+
+  it('every scratch database opened is closed, on success and on a refusal at the load, the invariants and the migration', async () => {
+    const source = populatedDatabase();
+    const good = await backupText(source.connection);
+    const atLoad = await editBackup(good, (envelope) => {
+      envelope.data.counter![0]!.value = '7';
+    }, { recompute: true });
+    const atInvariants = await editBackup(good, (envelope) => {
+      envelope.data.pattern_step![1]!.position = 9;
+    }, { recompute: true });
+    const atMigration = await editBackup(good, (envelope) => {
+      envelope.data.pattern_step![0]!.instruction = '';
+    }, { recompute: true });
+
+    for (const [text, ok] of [[good, true], [atLoad, false], [atInvariants, false], [atMigration, false]] as const) {
+      let opened = 0;
+      let closed = 0;
+      const target = seededDatabase();
+      const service = createBackupService(
+        {
+          connection: target.connection,
+          transaction: createTransactionRunner(target.connection),
+          now: () => 1,
+          newId: () => 'unused',
+        },
+        {
+          ...testBackupDependencies,
+          openScratchConnection: () => {
+            opened += 1;
+            const scratch = testBackupDependencies.openScratchConnection();
+            return {
+              ...scratch,
+              execute: scratch.execute.bind(scratch),
+              run: scratch.run.bind(scratch),
+              all: scratch.all.bind(scratch),
+              first: scratch.first.bind(scratch),
+              close: () => {
+                closed += 1;
+                scratch.close();
+              },
+            } as SqliteConnection;
+          },
+        },
+      );
+      expect((await service.prepareRestore(text)).ok).toBe(ok);
+      expect([opened, closed]).toStrictEqual([1, 1]);
+    }
+  });
+
+  it('a counts member for a table the data does not hold is damaged', async () => {
+    const source = populatedDatabase();
+    const text = await editBackup(
+      await backupText(source.connection),
+      (envelope) => {
+        envelope.counts.pattern_photo = 0;
+      },
+      { recompute: false },
+    );
+    // Recompute the digest only, so the counts edit reaches the key-set check.
+    const envelope = JSON.parse(text) as Record<string, unknown>;
+    const { digestInput } = jest.requireActual<typeof import('@/data/backup/backupFormat')>('@/data/backup/backupFormat');
+    envelope.sha256 = await testBackupDependencies.sha256(digestInput(envelope));
+    expect(
+      await restore(seededDatabase(), JSON.stringify(envelope, null, 2)),
+    ).toStrictEqual({ ok: false, reason: 'damaged' });
+  });
+
+  it('the export lists every table’s rows by primary key, whatever order they were written in', async () => {
+    const database = seededDatabase();
+    for (const id of ['zz-last', 'aa-first', 'mm-middle']) {
+      database.connection.run(
+        'INSERT INTO pattern (id, title, notes, created_at, updated_at) VALUES (?, ?, NULL, 1, 2)',
+        [id, id],
+      );
+      database.connection.run(
+        "INSERT INTO pattern_section (id, pattern_id, position, title, created_at, updated_at) VALUES (?, ?, 0, 'Steps', 1, 2)",
+        [`${id}-section`, id],
+      );
+    }
+    const text = await backupText(database.connection);
+    const ids = (JSON.parse(text) as { data: { pattern: { id: string }[] } }).data.pattern.map(
+      (row) => row.id,
+    );
+    expect(ids).toStrictEqual([...ids].sort());
+    expect(ids.indexOf('aa-first')).toBeLessThan(ids.indexOf('zz-last'));
+  });
+});

@@ -167,9 +167,42 @@ export function rowCounts(data: BackupData): Record<string, number> {
   return counts;
 }
 
-/** The digest input: the compact JSON of the parsed `data` value. */
-export function digestInput(data: unknown): string {
-  return JSON.stringify(data);
+/**
+ * The digest input: the compact JSON of every envelope member except `sha256`,
+ * in `ENVELOPE_KEYS` order, as an array so the members' key order in the file
+ * does not matter. Fix loop 1 of #123: it covered `data` alone, so an edited
+ * `createdAt` (the date the confirmation shows) or `appVersion` was accepted.
+ * It is a check against damage and hand edits, not a signature: anyone can
+ * recompute it.
+ */
+export function digestInput(envelope: Readonly<Record<string, unknown>>): string {
+  return JSON.stringify(
+    ENVELOPE_KEYS.filter((key) => key !== 'sha256').map((key) => envelope[key]),
+  );
+}
+
+/** UTF-8 byte length, without relying on `TextEncoder`. */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 function pad(value: number): string {

@@ -22,6 +22,8 @@ import {
   type BackupTable,
   backupFileName,
   digestInput,
+  MAX_BACKUP_BYTES,
+  utf8ByteLength,
   ENVELOPE_KEYS,
   existingBackupTables,
   readBackupData,
@@ -149,7 +151,7 @@ async function checkDigest(
   envelope: Record<string, unknown>,
   sha256: (text: string) => Promise<string>,
 ): Promise<void> {
-  const digest = await sha256(digestInput(envelope.data));
+  const digest = await sha256(digestInput(envelope));
   if (digest !== envelope.sha256) {
     refuse('damaged');
   }
@@ -303,6 +305,12 @@ export function createBackupService(
   async function prepareRestore(text: string): Promise<PrepareRestoreResult> {
     let scratch: SqliteConnection | undefined;
     try {
+      // The adapter checks the file's size before reading it, but a document
+      // provider may report no size (Android reports 0), so the text is
+      // measured here too (fix loop 1 of #123).
+      if (utf8ByteLength(text) > MAX_BACKUP_BYTES) {
+        refuse('too-large');
+      }
       const envelope = parse(text);
       const schemaVersion = checkEnvelope(envelope);
       await checkDigest(envelope, sha256);
@@ -368,15 +376,18 @@ export function createBackupService(
         connection.first<{ user_version: number }>('PRAGMA user_version')
           ?.user_version ?? 0,
     }));
-    const text = serializeBackup({
-      format: BACKUP_FORMAT,
+    const unsigned = {
+      format: BACKUP_FORMAT as typeof BACKUP_FORMAT,
       formatVersion: BACKUP_FORMAT_VERSION,
       schemaVersion,
       createdAt,
       appVersion,
       counts: rowCounts(data),
       data,
-      sha256: await sha256(digestInput(data)),
+    };
+    const text = serializeBackup({
+      ...unsigned,
+      sha256: await sha256(digestInput(unsigned)),
     });
     // I8: a library this app cannot restore is never handed over as a backup.
     const check = await prepareRestore(text);

@@ -1,4 +1,5 @@
 import { createBackupService } from '@/data/backup/createBackupService';
+import { digestInput } from '@/data/backup/backupFormat';
 import type { BackupService } from '@/data/contracts/backupService';
 import { applyBundledPatternSeed } from '@/data/seed/patternSeed';
 import { applyBundledStitchSeed } from '@/data/seed/stitchSeed';
@@ -160,7 +161,7 @@ export async function editBackup(
         ]),
       );
     }
-    envelope.sha256 = await nodeSha256(JSON.stringify(envelope.data));
+    envelope.sha256 = await nodeSha256(digestInput(envelope));
   }
   return JSON.stringify(envelope, null, 2);
 }
