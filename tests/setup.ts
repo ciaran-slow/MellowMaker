@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import {
   createExpoSqliteModuleMock,
@@ -15,6 +15,7 @@ import {
 // test first requires the mocked module.
 const mockExpoSqliteModule = createExpoSqliteModuleMock;
 const mockRandomUUID = randomUUID;
+const mockCreateHash = createHash;
 const mockReactNativeSvgModule = reactNativeSvgMockModule;
 const mockYoutubeIframeModule = youtubeIframeMockModule;
 
@@ -22,10 +23,21 @@ const mockYoutubeIframeModule = youtubeIframeMockModule;
 // in-memory database, so gating and initialization failures are observable.
 jest.mock('expo-sqlite', () => mockExpoSqliteModule());
 
-// `expo-crypto` bridges to native; Node supplies the same RFC 4122 v4 contract.
+// `expo-crypto` bridges to native; Node supplies the same RFC 4122 v4 contract,
+// and the same SHA-256 over UTF-8 in lowercase hex (the backup digest, #123).
 jest.mock('expo-crypto', () => ({
   __esModule: true,
   randomUUID: () => mockRandomUUID(),
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  CryptoEncoding: { HEX: 'hex' },
+  digestStringAsync: (algorithm: string, data: string) => {
+    if (algorithm !== 'SHA-256') {
+      throw new Error('The expo-crypto mock only digests SHA-256.');
+    }
+    return Promise.resolve(
+      mockCreateHash('sha256').update(data, 'utf8').digest('hex'),
+    );
+  },
 }));
 
 // The compliant YouTube player renders a WebView-hosted IFrame that cannot run

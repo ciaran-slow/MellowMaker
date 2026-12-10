@@ -18,7 +18,7 @@ import {
   BASELINE,
   insertPopulatedBaseline,
 } from './support/populatedBaseline';
-import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+import { createTestDatabase, type TestDatabase, testBackupDependencies } from './support/sqliteHarness';
 import { firstSectionId } from './support/patternSections';
 
 /**
@@ -109,6 +109,7 @@ describe('SQLite repositories', () => {
         [],
       );
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -127,6 +128,7 @@ describe('SQLite repositories', () => {
 
     it('leaves nothing behind when a step write fails part way', () => {
       const repositories = createRepositories({
+        backup: testBackupDependencies,
         connection: failingAt(database.connection, 'INSERT INTO pattern_step', 3),
         now: database.now,
         newId: database.newId,
@@ -423,6 +425,7 @@ describe('SQLite repositories', () => {
       const [, bStep] = created.steps;
 
       const repositories = createRepositories({
+        backup: testBackupDependencies,
         connection: failingAt(
           database.connection,
           'UPDATE pattern_step SET position',
@@ -482,6 +485,7 @@ describe('SQLite repositories', () => {
         [],
       );
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -634,6 +638,7 @@ describe('SQLite repositories', () => {
         [],
       );
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -859,6 +864,7 @@ describe('SQLite repositories', () => {
       ]);
 
       const failing = createRepositories({
+        backup: testBackupDependencies,
         connection: failingAt(database.connection, 'INSERT INTO pattern_step', 3),
         now: database.now,
         newId: database.newId,
@@ -1234,6 +1240,7 @@ describe('SQLite repositories', () => {
       );
 
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -1330,6 +1337,7 @@ describe('SQLite repositories', () => {
         });
         const before = snapshot();
         const failing = createRepositories({
+          backup: testBackupDependencies,
           connection: failingAt(
             database.connection,
             'UPDATE pattern SET updated_at = ? WHERE id = ?',
@@ -1371,6 +1379,7 @@ describe('SQLite repositories', () => {
 
     function failingRepositories(sqlFragment: string, failOnCall: number) {
       return createRepositories({
+        backup: testBackupDependencies,
         connection: failingAt(database.connection, sqlFragment, failOnCall),
         now: database.now,
         newId: database.newId,
@@ -1619,6 +1628,7 @@ describe('SQLite repositories', () => {
       const before = snapshot(ids.id);
       const counts = tableCounts();
       const failing = createRepositories({
+        backup: testBackupDependencies,
         connection: failingAt(database.connection, 'UPDATE pattern SET title', 1),
         now: database.now,
         newId: database.newId,
@@ -1936,6 +1946,7 @@ describe('SQLite repositories', () => {
       // proving the write autocommitted rather than being cached in memory or
       // held in an open transaction (NFR-02).
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -2186,6 +2197,7 @@ describe('SQLite repositories', () => {
 
       // A second repositories instance over the same connection proxies a reopen.
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -2254,6 +2266,7 @@ describe('SQLite repositories', () => {
 
     it('saves no partial guide when a step write fails', () => {
       const repositories = createRepositories({
+        backup: testBackupDependencies,
         connection: failingAt(database.connection, 'INSERT INTO guide_step', 2),
         now: database.now,
         newId: database.newId,

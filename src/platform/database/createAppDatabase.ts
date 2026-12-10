@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 
 import type { AppDatabase } from '@/data/contracts/appDatabase';
@@ -5,7 +6,17 @@ import { applyBundledPatternSeed } from '@/data/seed/patternSeed';
 import { applyBundledStitchSeed } from '@/data/seed/stitchSeed';
 import { createRepositories } from '@/data/sqlite/createRepositories';
 import { initializeDatabase } from '@/data/sqlite/initializeDatabase';
-import { openExpoSqliteConnection } from '@/platform/database/expoSqliteConnection';
+import {
+  openExpoSqliteConnection,
+  openScratchExpoSqliteConnection,
+} from '@/platform/database/expoSqliteConnection';
+
+/** SHA-256 of the UTF-8 text, lowercase hex, computed natively by `expo-crypto`. */
+function sha256(text: string): Promise<string> {
+  return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text, {
+    encoding: Crypto.CryptoEncoding.HEX,
+  });
+}
 
 /**
  * The only module that knows both Expo and SQL. It opens the database, applies
@@ -29,6 +40,11 @@ export async function createAppDatabase(): Promise<AppDatabase> {
       connection,
       now: Date.now,
       newId: Crypto.randomUUID,
+      backup: {
+        sha256,
+        openScratchConnection: openScratchExpoSqliteConnection,
+        appVersion: Constants.expoConfig?.version ?? 'unknown',
+      },
     });
 
     applyBundledStitchSeed(repositories.stitches);

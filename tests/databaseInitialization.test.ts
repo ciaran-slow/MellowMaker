@@ -19,7 +19,7 @@ import {
   insertPopulatedBaseline,
   insertSeedLedgerBaseline,
 } from './support/populatedBaseline';
-import { createNodeSqliteConnection } from './support/sqliteHarness';
+import { createNodeSqliteConnection, testBackupDependencies } from './support/sqliteHarness';
 
 /** The tables at version 3 — what the migration-3 cases build and keep. */
 const EXPECTED_TABLES_V3 = [
@@ -1275,6 +1275,7 @@ describe('database initialization', () => {
     let instant = 1_800_000_000_000;
     let identifiers = 0;
     const repositories = createRepositories({
+      backup: testBackupDependencies,
       connection,
       now: () => {
         instant += 1_000;

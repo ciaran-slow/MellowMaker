@@ -17,6 +17,12 @@ const SUPPORTED_METHODS = [
 ] as const;
 
 const openDatabases = new Map<string, MockDatabase>();
+let scratchOpens = 0;
+
+/** How many fresh scratch databases have been opened since the last reset. */
+export function scratchDatabaseOpens(): number {
+  return scratchOpens;
+}
 let openFailure: Error | undefined;
 
 type MockDatabase = Record<(typeof SUPPORTED_METHODS)[number], unknown>;
@@ -35,6 +41,7 @@ export function openDatabaseNames(): readonly string[] {
 
 export function resetExpoSqliteMock(): void {
   openFailure = undefined;
+  scratchOpens = 0;
   for (const database of openDatabases.values()) {
     (database.closeSync as () => void)();
   }
@@ -55,7 +62,12 @@ function bind(params: unknown): unknown[] {
   return params;
 }
 
-function createMockDatabase(name: string): MockDatabase {
+function createMockDatabase(
+  name: string,
+  onClose: () => void = () => {
+    openDatabases.delete(name);
+  },
+): MockDatabase {
   // Foreign keys start disabled so the initializer's own enabling step is what
   // makes enforcement work, exactly as on a real device.
   const database = new DatabaseSync(':memory:', {
@@ -81,7 +93,7 @@ function createMockDatabase(name: string): MockDatabase {
       database.prepare(sql).get(...(bind(params) as never[])) ?? null,
     closeSync: () => {
       database.close();
-      openDatabases.delete(name);
+      onClose();
     },
   };
 
@@ -101,9 +113,20 @@ function createMockDatabase(name: string): MockDatabase {
 export function createExpoSqliteModuleMock() {
   return {
     __esModule: true,
-    openDatabaseSync: (databaseName: string) => {
+    openDatabaseSync: (
+      databaseName: string,
+      options?: { useNewConnection?: boolean },
+    ) => {
       if (openFailure !== undefined) {
         throw openFailure;
+      }
+
+      // `':memory:'` with a new connection is a fresh private database on a
+      // phone, so here too: never the cached one (issue #123's scratch
+      // database; a reused one would start a second restore dirty).
+      if (databaseName === ':memory:' && options?.useNewConnection === true) {
+        scratchOpens += 1;
+        return createMockDatabase(`:memory:#${scratchOpens}`, () => undefined);
       }
 
       const existing = openDatabases.get(databaseName);
