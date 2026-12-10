@@ -8,6 +8,21 @@ import { CraftCard } from '@/ui/components/CraftCard';
 
 const PLAYBACK_FAILED_TITLE = 'Video can’t play right now';
 
+/**
+ * The address the in-app player page runs at (issue #133). The page is the
+ * library's own template, built into the app (`useLocalHTML`), so nothing is
+ * downloaded to show it; before #133 it came from the library author's GitHub
+ * Pages site. This address is never requested: the web view only uses it as
+ * the page's origin, so YouTube receives it as the `Referer`. YouTube asks an
+ * embedded player in an app to identify itself that way, as `https://` plus
+ * the app's store id (https://developers.google.com/youtube/terms/required-minimum-functionality,
+ * "API Client Identity and Credentials"). It is `ios.bundleIdentifier` and
+ * `android.package` in `app.json`, which `tests/guidePlayerPage.test.tsx`
+ * checks. No trailing slash, so the library's `startsWith` navigation filter
+ * matches the address with and without one.
+ */
+export const PLAYER_PAGE_BASE_URL = 'https://com.ciaranslow.mellowmaker';
+
 type GuideVideoPlayerProps = {
   player: GuidePlayer;
   videoId: string;
@@ -24,10 +39,13 @@ const MAX_CONTENT_WIDTH = 640;
  * The compliant video surface of the guide working view (issue #11): YouTube's
  * official IFrame player rendered in a WebView (`react-native-youtube-iframe`
  * over `react-native-webview`), keyed to the guide's canonical `videoId`. It
- * plays only the sanctioned embed — no media-URL scraping (AC #5).
+ * plays only the sanctioned embed — no media-URL scraping (AC #5). The page
+ * that holds the player is built into the app at `PLAYER_PAGE_BASE_URL`
+ * (issue #133).
  *
  * States are text-first (FR-GU-06): while `loading` a polite live region says the
- * video is loading; `ready` shows the player; `error` tears the WebView down and
+ * video is loading (for at most `PLAYER_READY_TIMEOUT_MS`, after which
+ * `useGuidePlayer` reports an error); `ready` shows the player; `error` tears the WebView down and
  * falls back to `GuidePlayerPlaceholder` — wrapped in an assertive `alert` region
  * matching the screen's other failure states — with a reason message, a "Try
  * again", and an "Open in YouTube" link-out. When the view is blurred (`!active`)
@@ -98,11 +116,13 @@ export function GuideVideoPlayer({
       <View className="w-full overflow-hidden rounded-medium bg-background">
         <YoutubePlayer
           key={attempt}
+          baseUrlOverride={PLAYER_PAGE_BASE_URL}
           height={playerHeight}
           onError={onError}
           onReady={onReady}
           play={false}
           ref={registerPlayer}
+          useLocalHTML
           videoId={videoId}
           webViewProps={{ allowsInlineMediaPlayback: true }}
         />

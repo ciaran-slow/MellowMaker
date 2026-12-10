@@ -7,6 +7,13 @@ import {
   type GuidePlaybackStatus,
 } from '@/features/guides/presentation/guidePlayback';
 
+/**
+ * How long the player may stay `loading` before the card falls through to the
+ * error card with Try again and Open in YouTube (issue #133, owner decision
+ * Q3 a). Offline, nothing else ends the wait.
+ */
+export const PLAYER_READY_TIMEOUT_MS = 20_000;
+
 export interface GuidePlayer {
   /** `loading` | `ready` | `error` — the text status machine (FR-GU-06). */
   readonly status: GuidePlaybackStatus;
@@ -66,6 +73,9 @@ export interface GuidePlayer {
  * - `retry()` returns the machine to `loading` and bumps the remount key only; it
  *   reads and writes **no** repository, so recovery can never duplicate or mutate
  *   local guide data (AC #3).
+ * - While focused and `loading`, a timer moves the machine to `error` after
+ *   `PLAYER_READY_TIMEOUT_MS` with the connectivity message (issue #133); it is
+ *   cleared on ready, error, blur, unmount and each new attempt.
  */
 export function useGuidePlayer(videoId: string): GuidePlayer {
   const [status, setStatus] = useState<GuidePlaybackStatus>('loading');
@@ -111,13 +121,33 @@ export function useGuidePlayer(videoId: string): GuidePlayer {
     setErrorMessage(undefined);
   }, []);
 
-  const onError = useCallback((reason: string) => {
+  const onError = useCallback((reason: string | undefined) => {
     if (!live.current) {
       return;
     }
     setStatus('error');
     setErrorMessage(playbackErrorMessage(reason));
   }, []);
+
+  // The ready limit (issue #133, owner decision Q3 a). Offline, the in-app page
+  // loads but YouTube's script does not, and no player event ever arrives. One
+  // timer per loading attempt while the view is focused; the cleanup clears it
+  // on ready, error, blur (`release`), unmount and retry/resume (a new
+  // `attempt`), so each of those cancels it and retry/resume start a full 20 s.
+  // Firing goes through `onError(undefined)`, which keeps the `live` guard and
+  // shows the existing connectivity message.
+  useEffect(() => {
+    if (!active || status !== 'loading') {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      onError(undefined);
+    }, PLAYER_READY_TIMEOUT_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [active, status, attempt, onError]);
 
   const seekToMs = useCallback(
     (ms: number) => {

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useEffect } from 'react';
 
 import { GuideVideoPlayer } from '@/features/guides/presentation/GuideVideoPlayer';
@@ -142,6 +142,102 @@ describe('GuideVideoPlayer error states', () => {
       player().seekToMs(65000);
     });
     expect(mockSeekTo).toHaveBeenCalledWith(65, true);
+  });
+});
+
+// Issue #133, owner decision Q3 (a): the in-app page loads offline, YouTube's
+// script then fails silently, and no player event ever arrives. After 20 s
+// without `onReady` the card falls through to the existing error card. The
+// figure is written as a literal here, not read from the source constant, so a
+// change to the constant shows up as a failure.
+describe('GuideVideoPlayer ready limit (issue #133)', () => {
+  const LIMIT_MS = 20_000;
+  const CONNECTION_TEXT = /a connection may be required/;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  async function advance(ms: number): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
+
+  function expectLoading(): void {
+    expect(screen.getByText('Loading video…')).toBeOnTheScreen();
+    expect(screen.queryByText('Video can’t play right now')).toBeNull();
+  }
+
+  function expectErrorCard(): void {
+    expect(screen.queryByText('Loading video…')).toBeNull();
+    expect(screen.getByRole('alert')).toBeOnTheScreen();
+    expect(screen.getByText('Video can’t play right now')).toBeOnTheScreen();
+    expect(screen.getByText(CONNECTION_TEXT)).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Try again to load the video' }),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Open in YouTube' }),
+    ).toBeOnTheScreen();
+  }
+
+  it('U1: with no ready event, shows the error card at 20 000 ms and not at 19 999', async () => {
+    await render(<Harness />);
+
+    await advance(LIMIT_MS - 1);
+    expectLoading();
+
+    await advance(1);
+    expectErrorCard();
+  });
+
+  it('U2: a ready event at 19 999 ms cancels the limit (nothing changes at 20 000 or 40 000)', async () => {
+    await render(<Harness />);
+
+    await advance(LIMIT_MS - 1);
+    await fireReady();
+    expect(screen.queryByText('Loading video…')).toBeNull();
+
+    await advance(1);
+    expect(screen.queryByText('Video can’t play right now')).toBeNull();
+    await advance(LIMIT_MS);
+    expect(screen.queryByText('Video can’t play right now')).toBeNull();
+    expect(screen.queryByText('Loading video…')).toBeNull();
+  });
+
+  it('U3: Try again after a timeout starts a fresh 20 s', async () => {
+    await render(<Harness />);
+
+    await advance(LIMIT_MS);
+    expectErrorCard();
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Try again to load the video' }),
+    );
+    expectLoading();
+
+    // Measured from the first mount: the retry ran at 20 000.
+    await advance(LIMIT_MS - 1);
+    expectLoading();
+    await advance(1);
+    expectErrorCard();
+  });
+
+  it('U4: a player error before the limit keeps its own text after 20 000 ms', async () => {
+    await render(<Harness />);
+
+    await advance(5_000);
+    await fireError('video_not_found');
+    expect(screen.getByText(/unavailable/)).toBeOnTheScreen();
+
+    await advance(LIMIT_MS);
+    expect(screen.getByText(/unavailable/)).toBeOnTheScreen();
+    expect(screen.queryByText(CONNECTION_TEXT)).toBeNull();
   });
 });
 
