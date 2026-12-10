@@ -779,8 +779,8 @@ describe('fix loop 1: coverage gaps', () => {
         table === counters
           ? {
               ...table,
-              rows: table.rows.map((row, index) =>
-                index === 0 ? row.map((value, at) => (at === column ? 'no-such-pattern' : value)) : row,
+              rows: table.rows.map((row) =>
+                row[column] === null ? row : row.map((value, at) => (at === column ? 'no-such-pattern' : value)),
               ),
             }
           : table,
