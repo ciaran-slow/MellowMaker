@@ -332,10 +332,16 @@ JSON, two-space indent, `format` first:
 `{ format: "mellowmaker-backup", formatVersion: 1, schemaVersion, createdAt,
 appVersion, counts, data, sha256 }`. `schemaVersion` is the database's
 `user_version` when the file was made. `data` maps each backed-up table to its
-rows, columns in `PRAGMA table_info` order, rows by primary key. `sha256` is the
-lowercase hex SHA-256 of `JSON.stringify(data)` (`expo-crypto` on a phone,
-`node:crypto` in Jest). The digest refuses accidental damage and hand edits
-that forget it; it is not a signature, so every rule below stands on its own.
+rows, columns in `PRAGMA table_info` order, rows by primary key
+(`tests/backupService.test.ts`, "the export lists every table's rows by primary
+key"). `sha256` is the lowercase hex SHA-256 of the compact JSON of every other
+envelope member, in the order above (`digestInput`; `expo-crypto` on a phone,
+`node:crypto` in Jest). So a file damaged, cut short, or edited without
+recomputing the digest is refused as `damaged`, including an edited `createdAt`
+(the date the confirmation shows) or `appVersion` (fix loop 1 of #123; before
+it the digest covered `data` alone). The digest is not a signature: anyone can
+recompute it, and a file edited that way restores if it passes the checks
+below, as the library it then describes. The rules below do not rely on it.
 
 **What is in it.** `BACKUP_TABLES`: `pattern`, `pattern_section`,
 `pattern_step`, `pattern_progress`, `pattern_step_progress`,
@@ -345,10 +351,16 @@ that forget it; it is not a signature, so every rule below stands on its own.
 a table is in neither list, so a new table (for example #97's `pattern_photo`)
 must be classified before it merges.
 
-**Restore runs in two steps.** `prepareRestore(text)` never touches the library:
+**Restore runs in two steps.** `prepareRestore(text)` writes nothing to the
+library (every refusal case in `tests/backupService.test.ts` compares a full
+dump before and after):
 
-1. Size: over 16 MiB (`MAX_BACKUP_BYTES`) is refused before the file is read
-   (`too-large`). One leading byte-order mark is removed (n1).
+1. Size: text over 16 MiB (`MAX_BACKUP_BYTES`) of UTF-8 is refused
+   (`too-large`) before it is parsed. The file adapter also refuses a file the
+   provider reports as larger before reading it; Android reports `0` when the
+   provider gives no size, so that check alone does not hold there (**read**:
+   `expo-file-system` 57.0.2 `SAFDocumentFile.kt:89-91`), and the text check
+   is the one that always runs. One leading byte-order mark is removed (n1).
 2. `JSON.parse`, then a closed envelope key set. A newer `formatVersion` or
    `schemaVersion` is refused (`newer`) before any database is opened.
 3. Digest and `counts` (`damaged`).
@@ -367,10 +379,15 @@ must be classified before it merges.
 7. n2: a guide thumbnail not on `https://i.ytimg.com/` is set to null and
    counted; the maker is told a refresh brings the picture back.
 
-The scratch database is closed on every path. `commitRestore(staged)` then
-deletes every backed-up table child-first and inserts parent-first in **one**
-`BEGIN IMMEDIATE` transaction, checks foreign keys and the counts, and rolls
-back on any failure (`write-failed`, library unchanged).
+The scratch database is closed in a `finally` (`tests/backupService.test.ts`
+covers success and a refusal at the load, the invariants and the migration).
+`commitRestore(staged)` then deletes the backed-up tables child-first and
+inserts parent-first in **one** `BEGIN IMMEDIATE` transaction, checks foreign
+keys and each table's count, and rolls back on a failure inside it
+(`write-failed`, library unchanged: R4, and the foreign-key and recount cases).
+If `COMMIT` itself throws, the shared transaction runner issues no `ROLLBACK`
+(`src/data/sqlite/transaction.ts`, unchanged since #18; no reachable trigger
+found; `docs/runbooks/test-debt.md`).
 
 **Export checks itself.** `createBackup` reads in one transaction and runs
 `prepareRestore` on its own output; a library that would not restore is not
@@ -381,10 +398,19 @@ saved (`self-check-failed`).
 draft, a hidden tab's list), and shows a one-shot notice on the backup screen.
 There is no navigation.
 
-**Files.** `src/platform/backup/expoBackupFiles.ts` uses `expo-file-system`
-57.0.2 only: `Directory.pickDirectoryAsync` and `createFile` to save (never
-overwriting: a second try uses ` (2)`, and a write whose size does not match is
-deleted), `File.pickFileAsync` to read. The module is imported lazily, so a
+**Files.** `src/platform/backup/expoBackupFiles.ts` is the one file that uses
+`expo-file-system` 57.0.2: `Directory.pickDirectoryAsync` and `createFile` to
+save, `File.pickFileAsync` to read (`tests/offlineColdStart.test.tsx` O2 walks
+the backup modules). A name that is taken is retried once as ` (2)`, and a
+write whose size does not match is deleted (`tests/expoBackupFiles.test.ts`).
+On iPhone `createFile` refuses an existing name (**read**:
+`ios/FileSystemPath.swift:26-30`); on Android what a provider does with a taken
+name is its own behaviour (**not established**: the module only calls
+`DocumentFile.createFile`). The iPhone picker hands the app a copy of the
+picked file inside its own storage (`asCopy: true`, **read**:
+`ios/FilePickingUtils.swift:71-86`), which the app does not delete; Android
+keeps a persistable read permission for each picked file and folder (**read**:
+`FilePickerContract.kt:45-49`), which the app does not release. The module is imported lazily, so a
 build without it shows "Backup isn't available in this version of the app."
 The share sheet is a later issue.
 
@@ -2335,7 +2361,7 @@ Log technical context in development without recording pattern text, notes, tran
 
 **Logging hygiene (NFR-12).** Production source under `src/` uses **no direct `console.*`** call. Any future diagnostic logging must go through a code/context-only seam that records error codes, ids, and versions — never pattern text, notes, transcript excerpts, or other maker content — mirroring the `DatabaseError` stance (§7.6). `tests/loggingHygiene.test.ts` walks `src/` and enforces the no-`console.*` invariant (with a synthetic-offender non-tautology arm).
 
-**Untrusted backup files (issue #123).** A file picked for restore is untrusted input: it may be damaged, cut short, hand-edited without its digest, edited so that a rule in §6.2 breaks, from a newer app, or not a backup. Every one of those is refused with its own message and "Nothing on this phone was changed." (§6.2). The refusal and its message carry no text from the file (the refusal is a fixed reason code; `tests/loggingHygiene.test.ts` T4 walks all of `src/`, the backup code included). A backup file holds maker content in plain JSON; where it goes after the app writes it is the maker's choice of folder. If that folder is synced (iCloud Drive, a Google Drive folder offered by the Android picker), the provider copies it under the maker's settings; the app makes no request (`tests/offlineColdStart.test.tsx` O1/O2).
+**Untrusted backup files (issue #123).** A file picked for restore is untrusted input: it may be damaged, cut short, edited without recomputing its digest, edited so that a rule in §6.2 breaks, from a newer app, or not a backup. Each of those is refused with its own message and "Nothing on this phone was changed." (§6.2; `tests/backupService.test.ts`, `tests/backupProperties.test.ts`). A file edited with its digest recomputed and still valid is restored as the library it describes (§6.2). The refusal and its message carry no text from the file (the refusal is a fixed reason code; `tests/loggingHygiene.test.ts` T4 walks all of `src/`, the backup code included). A backup file holds maker content in plain JSON; where it goes after the app writes it is the maker's choice of folder. If that folder is synced, for example iCloud Drive, its provider may copy the file elsewhere under the maker's settings (provider behaviour, **not established** here; whether Android's folder picker offers a Google Drive folder at all is device step 10). The backup screen's code makes no request (`tests/offlineColdStart.test.tsx` O1/O2).
 
 **Untrusted provider content (FR-GU-07).** Remote oEmbed title/creator/thumbnail/author-url fields are display-only untrusted data. `mapOembedResponse` (architecture §9.1) hardens them at the platform boundary (issue #13): `title`/`creator` are kept **verbatim** only within `MAX_METADATA_TEXT_LENGTH` (500) and otherwise coerced to `undefined` (not truncated — a partial hostile string still misleads); `thumbnailUrl`/`creatorUrl` are kept only when they parse as absolute `http(s)` URLs, so a `javascript:`/`data:`/relative value can never reach an `<Image>` or a link-out. Free text is never stripped/escaped at the boundary because React Native `<Text>` renders it literally, never as markup; `tests/guideRemoteContentSafeRender.test.tsx` pins that a hostile title renders as inert literal text and nothing executes.
 
@@ -2345,11 +2371,11 @@ EAS configuration must retain distinct development, preview, and production conc
 
 `eas.json` carries two profiles. **`preview`** builds an Android APK with internal distribution, so a tester installs it from a link with no store account, and it listens on the `preview` update channel. **`production`** builds a store artifact (`.aab` on Android) on the `production` channel with a remotely managed, auto-incremented build number. A `development` profile is not committed yet: it needs `expo-dev-client`, and daily development runs in Expo Go; it belongs to issue #15 with the store-signing and minimum-OS-version work. No signing material is committed — EAS generates and holds the Android keystore.
 
-Over-the-air updates use `expo-updates` (pinned to the SDK's bundled version) with `runtimeVersion: { policy: "appVersion" }`: an update is delivered only to builds whose `version` in `app.json` matches the one it was published from. An update can change JavaScript and assets only. **Any change to native code — adding or upgrading a native module, an Expo SDK bump, a config-plugin change — requires bumping `version` and shipping a new build**, or older installs would be handed JavaScript their binary cannot run. Since #123, `tests/nativeModuleSurface.test.ts` (N1) enforces that rule for the **autolinked native module set** (a module added, removed or at another version), keyed by `version`. A config-plugin change or other native configuration change merged without a bump is still not caught (#94, #97).
+Over-the-air updates use `expo-updates` (pinned to the SDK's bundled version) with `runtimeVersion: { policy: "appVersion" }`: an update is delivered only to builds whose `version` in `app.json` matches the one it was published from. An update can change JavaScript and assets only. **Any change to native code — adding or upgrading a native module, an Expo SDK bump, a config-plugin change — requires bumping `version` and shipping a new build**, or older installs would be handed JavaScript their binary cannot run. Since #123, `tests/nativeModuleSurface.test.ts` (N1) enforces that rule for the modules **Expo autolinking** resolves (a module added, removed or at another version), keyed by `version`. It cannot see React Native libraries linked by the community CLI (`react-native-webview`, `react-native-svg` and the rest; pinned by exact versions in `package.json` instead), and a config-plugin change or other native configuration change merged without a bump is still not caught (#94, #97).
 
 The EAS project link is committed to `app.json` (owner decision, #111, 2026-12-08): `extra.eas.projectId`, `owner`, and `updates.url`, which is `https://u.expo.dev/<project id>`. All three are identifiers, not credentials; publishing a build or an update still needs an authenticated Expo account with access to the project. A clean clone or a fork can run the app, tests, typecheck and lint without them, but `eas build` and `eas update` against the committed link need an account with access to the maintainer's project; what eas-cli shows anyone else is not established (README, "From a clean clone or a fork"). `android.blockedPermissions` is committed too, and removes `SYSTEM_ALERT_WINDOW`, `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE` from the build. The generated app manifest then requests only `INTERNET` and `VIBRATE`; the build also merges `ACCESS_NETWORK_STATE`, which `expo-updates` declares in its own manifest (`expo-updates/android/src/main/AndroidManifest.xml`). `updates.requestHeaders` is deliberately **not** committed: whether an EAS build's profile channel overrides a committed `expo-channel-name` header cannot be established from installed source (the build worker that writes it is not installed), and if it does not, a `production` build would follow `preview`; any non-EAS build of `main` would too. The locally built iPhone app gets its channel header from a local, never-committed edit (`docs/runbooks/smoke-verification.md` §1). Pins: `tests/easConfig.test.ts` T1 (a UUID id, a non-empty owner, and an `https` URL on host `u.expo.dev`, without userinfo, query or fragment, whose path is the id), T2 (the runtime version every platform generates is `version`), T3 (updates enabled, the check set to `ALWAYS`, launch wait `0`) and T5 (no request headers, raw or generated), and `tests/permissionSurface.test.ts` T6 (the blocked set exactly; the generated app manifest keeps only `INTERNET` and `VIBRATE`, in both `uses-permission` forms; and a walk of the source manifests of every package in the runtime-dependency closure, React Native's included and debug-only manifests excluded, which allows only those two, `ACCESS_NETWORK_STATE` and the blocked set). T1 pins that the id and the URL agree and are well formed and that an owner is present, not which project or account they name; [AC 4] checked the real values against the service once (#111). T2, T3, T5 and T6 read the native configuration a build would generate (`tests/support/introspectAppConfig.ts`, the code path of `expo config --type introspect`), not only the JSON. That Gradle's manifest merger honours the removal for a permission a library declares is Android behaviour that Jest cannot check, and T6 cannot see permissions inside prebuilt Maven AARs.
 
-**`expo-file-system` (issue #123).** The package is pinned to exactly `57.0.2` in `package.json` (`tests/easConfig.test.ts` L1). That is the version `expo` 57 already depended on, so the module was already autolinked in the installed 1.0.0 builds; the pin only lets app code import it, and adds no native code. `tests/nativeModuleSurface.test.ts` (N1) runs `expo-modules-autolinking resolve` for Android and Apple and fails if the native module set differs from the list recorded for the current `version`, `1.0.0`, which matches what the installed builds were made with. Its config plugin is **not** listed in `app.json`: it would add storage permissions (`tests/permissionSurface.test.ts` T7 (iv)); the pickers need no permission. The generated iOS settings carry no usage description, file-sharing or iCloud key (T7 (v)).
+**`expo-file-system` (issue #123).** The package is pinned to `57.0.2` in `package.json` (`tests/easConfig.test.ts` L1). That is the version `expo` 57 already depended on, and `expo-modules-autolinking` resolves it on both platforms with or without the pin, so the module is in the installed 1.0.0 builds (**inferred** from the lockfile, which has carried 57.0.2 since the bootstrap commit, and from autolinking; not read off a phone). The pin lets app code import it. `tests/nativeModuleSurface.test.ts` (N1) runs `expo-modules-autolinking resolve` for Android and Apple and fails if the Expo-autolinked module set differs from the list recorded for the current `version`, `1.0.0`. Its config plugin is already applied automatically, with no options, whenever the module is autolinked (`@expo/prebuild-config`'s legacy auto-plugins); its two storage permissions are removed by `blockedPermissions` (`tests/permissionSurface.test.ts` T6 (ii)). It is not listed in `app.json`, where it would add nothing without options and the iOS file-sharing keys with them (T7 (iv)); the pickers need no permission. The generated iOS settings carry no usage description, file-sharing or iCloud key (T7 (v)).
 
 The application id is `com.ciaranslow.mellowmaker` on both platforms and must not change once a build has been shared, because a different id installs as a different app with an empty database. `tests/easConfig.test.ts` pins these contracts.
 
@@ -2535,7 +2561,10 @@ Every release candidate should exercise, on both platforms where applicable:
 
 - User accounts, cloud backup, or cross-device synchronization. A backup file
   the maker saves to a folder they pick and restores by hand (§6.2, issue #123)
-  is not cloud backup: the app uploads nothing and syncs nothing
+  is not cloud backup: the backup feature's code makes no request
+  (`tests/offlineColdStart.test.tsx` O1/O2) and writes the file into the folder
+  the maker picks (the verify of PR #136 **read** no other file write in
+  `src/`; on iPhone the picker also leaves a copy of a restored file, §6.2)
 - Social/community features or a pattern marketplace
 - Offline downloading of YouTube video
 - Fetching transcripts, captions, chapters, or descriptions from YouTube (§9.2:
