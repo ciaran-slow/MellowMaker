@@ -20,6 +20,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Repositories } from '@/data/contracts/appDatabase';
 import type { PatternProgress } from '@/data/contracts/progressRepository';
 import { applyBundledPatternSeed } from '@/data/seed/patternSeed';
+import { parsePastedPattern } from '@/domain/patterns/pastedPattern';
+import {
+  toCreateInput,
+  toReviewDraft,
+} from '@/domain/patterns/pastedPatternDraft';
 import type { StepView } from '@/domain/patterns/patternProgress';
 import { PatternViewerScreen } from '@/features/patterns/presentation/PatternViewerScreen';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
@@ -42,6 +47,12 @@ jest.mock('expo-router', () => ({
   }),
   useFocusEffect: () => {},
 }));
+
+/** Issue #100's 300-step paste, also the owner's device-check text. */
+const PASTE_FIXTURE_PATH = path.join(
+  __dirname,
+  'fixtures/pasted/long-test-blanket-300.txt',
+);
 
 const safeAreaMetrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -565,6 +576,13 @@ describe('PatternViewerScreen', () => {
       // counter card, hiding the title without reaching the step.
       expect(list.props.getItemLayout).toBeUndefined();
       expect(list.props.initialScrollIndex).toBeUndefined();
+
+      // Issue #100 (T9 [AC5]): the restore's reach rests on the default render
+      // window and batch, and its bounded memory on not mounting every row up
+      // to the target. Any of these set would change one or the other.
+      expect(list.props.windowSize).toBeUndefined();
+      expect(list.props.initialNumToRender).toBeUndefined();
+      expect(list.props.maxToRenderPerBatch).toBeUndefined();
     });
 
     it('holds the durable current step far down a long pattern, independently of any scroll', async () => {
@@ -1502,10 +1520,10 @@ describe('PatternViewerScreen', () => {
 
     it('never turns the scroll-to-index failure payload into an offset', async () => {
       // The only falsifiable form this contract has here. The failure payload
-      // in this harness reads `{ averageItemLength: 0, … }`, so an
-      // offset-scroll driven by it is behaviourally IDENTICAL to not scrolling
-      // and no runtime assertion could tell the two apart. The source can. Same
-      // idiom as `accessibilityContrast.test.ts`'s walk.
+      // in this harness reads `{ averageItemLength: 0, … }` until a cell is
+      // measured, so an offset-scroll driven by it is often behaviourally
+      // IDENTICAL to not scrolling. The source can tell. Same idiom as
+      // `accessibilityContrast.test.ts`'s walk.
       const source = readFileSync(
         path.join(
           __dirname,
@@ -1515,20 +1533,36 @@ describe('PatternViewerScreen', () => {
         'utf8',
       );
 
-      // The payload's two numeric fields, and the API that would turn either of
-      // them into a scroll. `averageItemLength × index` is header-unaware — it
-      // is precisely the arithmetic #56 removed, and here it is literally 0.
+      // The payload's average, the API that would turn a number into a scroll
+      // directly, and the list's metrics internals that would let the hook
+      // compute an offset itself. `averageItemLength × index` is header-unaware:
+      // it is precisely the arithmetic #56 removed.
+      //
+      // Changed by issue #100 (plan T11): `highestMeasuredFrameIndex` left this
+      // list. It is a measured row's INDEX, not an offset, and the hook hops to
+      // it through `scrollToIndex`, which reads that row's own measured frame.
+      // The behavioural half — every scroll lands on a measured row's offset —
+      // is T6 in the issue #100 block below.
       for (const forbidden of [
         'averageItemLength',
-        'highestMeasuredFrameIndex',
         'scrollToOffset',
+        'getAverageCellLength',
+        '_listMetrics',
       ]) {
         expect(source).not.toContain(forbidden);
       }
 
-      // The handler really is parameterless, so the payload is not even in
-      // scope to be used.
-      expect(source).toContain('onScrollToIndexFailed = useCallback((): void');
+      // The failure handler's parameter type names that one field and nothing
+      // else, so the average is not even in scope to be used.
+      expect(source).toContain(
+        'onScrollToIndexFailed = useCallback(\n    (info: ScrollToIndexFailure): void',
+      );
+      const failureType = /interface ScrollToIndexFailure \{([^}]*)\}/.exec(
+        source,
+      );
+      expect(failureType?.[1]?.trim()).toBe(
+        'readonly highestMeasuredFrameIndex: number;',
+      );
     });
 
     // The three cases below feed real cell layouts, so they reach the branch the
@@ -1591,22 +1625,62 @@ describe('PatternViewerScreen', () => {
       // metrics has no later fire to be rescued by: the maker opens at the title
       // and stays there.
       const long = createPatternOfLength(20, 14);
-      const list = await openLongBlanket(long, 'restore-final-batch');
+      await openLongBlanket(long, 'restore-final-batch');
+
+      // Rewritten by issue #100 (plan §6), in the one-`act` shape (#92): the
+      // content-size change, the list's layout and every cell's layout in one
+      // JS entry, then the deferred task.
+      const fireBatchInOneAct = async (): Promise<number> => {
+        const listNow = screen.getByTestId('pattern-steps');
+        const cells = findCells();
+        await act(() => {
+          listNow.props.onContentSizeChange(390, 3000);
+          listNow.props.onLayout({
+            nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
+          });
+          for (const [index, cell] of cells.entries()) {
+            cell.props.onLayout({
+              nativeEvent: {
+                layout: {
+                  x: 0,
+                  y: HEADER_HEIGHT + index * ROW_HEIGHT,
+                  width: 390,
+                  height: ROW_HEIGHT,
+                },
+              },
+            });
+          }
+        });
+        await flushDeferredAttempt(0);
+
+        return cells.length;
+      };
 
       // Batch one: rows 0-9. Index 14 is genuinely unmeasured, so this attempt
-      // must fail and must not settle.
-      expect(await fireFillBatch(list)).toBe(10);
-      expect(scrollToOffset).not.toHaveBeenCalled();
-      expect(scrollToIndex).toHaveBeenCalledTimes(1);
+      // must fail and must not settle. Since #100 it also HOPS: row 9, the last
+      // measured, goes to the bottom of the viewport — 200 + 9×80 + 80 − 844.
+      expect(await fireBatchInOneAct()).toBe(10);
+      expect(scrollToIndex).toHaveBeenCalledTimes(2);
+      expect(scrollToIndex).toHaveBeenNthCalledWith(1, SCROLL_TO_CURRENT(14));
+      expect(scrollToIndex).toHaveBeenNthCalledWith(2, {
+        animated: false,
+        index: 9,
+        viewPosition: 1,
+      });
+      expect(scrollToOffset).toHaveBeenCalledTimes(1);
+      expect(scrollToOffset).toHaveBeenLastCalledWith({
+        animated: false,
+        offset: 156,
+      });
 
       // Batch two: rows 10-19, the last one.
       await waitForRenderedCells(20);
-      expect(await fireFillBatch(list)).toBe(20);
+      expect(await fireBatchInOneAct()).toBe(20);
 
-      expect(scrollToIndex).toHaveBeenCalledTimes(2);
+      expect(scrollToIndex).toHaveBeenCalledTimes(3);
       expect(scrollToIndex).toHaveBeenLastCalledWith(SCROLL_TO_CURRENT(14));
-      expect(scrollToOffset).toHaveBeenCalledTimes(1);
-      expect(scrollToOffset).toHaveBeenCalledWith({
+      expect(scrollToOffset).toHaveBeenCalledTimes(2);
+      expect(scrollToOffset).toHaveBeenLastCalledWith({
         animated: false,
         offset: HEADER_HEIGHT + 14 * ROW_HEIGHT,
       });
@@ -1654,6 +1728,776 @@ describe('PatternViewerScreen', () => {
       await flushDeferredAttempt(FILL_BATCH_PERIOD_MS);
 
       expect(scrollToIndex).toHaveBeenCalledTimes(beforeUnmount);
+    });
+  });
+
+  // Issue #100 — the restore reaches a current step anywhere in a long pattern.
+  // Before it, an unmeasured target simply waited for the next content-size
+  // change, five times at most, and nothing ever scrolled on the way: so the
+  // window never moved past about eleven screen-heights from the top and a step
+  // past roughly row 50 never restored. Now a failed attempt HOPS to the last
+  // measured row (bottom of the viewport), the window follows the hop's scroll
+  // event, and the next attempt tries again (plan D1).
+  //
+  // The harness (plan §6), used by every case here:
+  // - One fill batch is ONE `act`: the content container's `onLayout` (which
+  //   is `onContentSizeChange`), the list's own `onLayout`, then every rendered
+  //   cell's `onLayout`, and only then the deferred task (Fabric's pre-order,
+  //   O1; the deterministic shape the #86 probe found, #92).
+  // - A cell's LIST index comes from its content — a step's instruction or a
+  //   heading's title, unique in every fixture — never from document order:
+  //   once the window slides, the first rendered cell is not index 0.
+  // - Heights come from a table here, and they vary: header 200, heading 40,
+  //   step 80, and every seventh step 160 (a wrapped instruction). So
+  //   `averageItemLength × index` differs from the real offsets and the
+  //   measured-only check cannot pass vacuously.
+  // - Emitter order for a hop (O2): after a batch, if `scrollToOffset` (a
+  //   recording no-op) was asked for a new offset, the list's `onScroll` is
+  //   fired with that offset, then the rendered cells are polled for growth
+  //   (`waitFor`, never a fixed sleep), then the next batch. A case that skipped
+  //   the scroll event would plateau at the window's first reach under ANY
+  //   implementation.
+  // Expected offsets are computed from the height table, never from the hook
+  // or from `VirtualizedList`.
+  describe('reaches a current step anywhere in a long pattern (issue #100)', () => {
+    const HEADER_HEIGHT = 200;
+    const HEADING_HEIGHT = 40;
+    const STEP_HEIGHT = 80;
+    const WRAPPED_STEP_HEIGHT = 160;
+    const VIEWPORT_HEIGHT = 844;
+    /**
+     * How long a round waits for the window to grow before calling itself idle.
+     * Growth after a hop is synchronous (a high-priority window update); only a
+     * low-priority update waits on `VirtualizedList`'s 50ms batching timer, so
+     * this is generous headroom under CPU load, and only idle rounds spend it.
+     */
+    const GROWTH_TIMEOUT_MS = 1000;
+    /** Far above the ~35 rounds a 330-row list needs; a runaway drive fails. */
+    const MAX_ROUNDS = 120;
+    /** A long drive under load: 30 s (the suite default) is not enough. */
+    const LONG_CASE_MS = 120_000;
+
+    type Node = ReturnType<typeof screen.getByTestId>;
+    type Item =
+      | { readonly kind: 'section'; readonly title: string }
+      | { readonly kind: 'step'; readonly instruction: string };
+    type IndexCall = {
+      readonly animated?: boolean;
+      readonly index: number;
+      readonly viewPosition?: number;
+    };
+
+    interface Fixture {
+      readonly data: readonly Item[];
+      /** Each row's height, from the table. */
+      readonly heights: readonly number[];
+      /** Each row's content-container-relative `y`: the header is above row 0. */
+      readonly ys: readonly number[];
+      /** Instruction or title → list index. */
+      readonly indexOf: ReadonlyMap<string, number>;
+    }
+
+    const flatSteps = (count: number): string[] =>
+      Array.from({ length: count }, (_, index) => `Row ${index + 1}`);
+
+    const createFlat = (title: string, currentIndex: number): string => {
+      const created = repositories.patterns.createPattern({
+        title,
+        steps: flatSteps(300),
+      });
+      repositories.progress.setActiveStep(
+        created.pattern.id,
+        created.steps[currentIndex]?.id ?? null,
+      );
+
+      return created.pattern.id;
+    };
+
+    const createSectioned = (
+      title: string,
+      sections: readonly { title: string; steps: string[] }[],
+      currentStepNumber: number,
+    ): string => {
+      const created = repositories.patterns.createPatternWithSections({
+        title,
+        sections,
+      });
+      // `created.steps` is in section order, then position: the step order.
+      repositories.progress.setActiveStep(
+        created.pattern.id,
+        created.steps[currentStepNumber - 1]?.id ?? null,
+      );
+
+      return created.pattern.id;
+    };
+
+    /** `count` parts of ten steps each, numbered across the whole pattern. */
+    const parts = (
+      first: number,
+      count: number,
+      firstStep: number,
+    ): { title: string; steps: string[] }[] =>
+      Array.from({ length: count }, (_, offset) => ({
+        title: `Part ${first + offset}`,
+        steps: Array.from(
+          { length: 10 },
+          (__, step) => `Row ${firstStep + offset * 10 + step}`,
+        ),
+      }));
+
+    const open = async (id: string, title: string, mountKey: string): Promise<Fixture> => {
+      await render(tree(repositories, id, mountKey));
+      await screen.findByRole('header', { name: title });
+
+      const data = screen.getByTestId('pattern-steps').props
+        .data as readonly Item[];
+      let stepNumber = 0;
+      const heights = data.map((item) => {
+        if (item.kind === 'section') {
+          return HEADING_HEIGHT;
+        }
+        stepNumber += 1;
+
+        return stepNumber % 7 === 0 ? WRAPPED_STEP_HEIGHT : STEP_HEIGHT;
+      });
+      const ys: number[] = [];
+      let y = HEADER_HEIGHT;
+      for (const height of heights) {
+        ys.push(y);
+        y += height;
+      }
+      const indexOf = new Map<string, number>();
+      for (const [index, item] of data.entries()) {
+        const label = item.kind === 'section' ? item.title : item.instruction;
+        expect(indexOf.has(label)).toBe(false);
+        indexOf.set(label, index);
+      }
+
+      return { data, heights, ys, indexOf };
+    };
+
+    const textsIn = (node: Node, into: string[] = []): string[] => {
+      for (const child of node.children) {
+        if (typeof child === 'string') {
+          into.push(child);
+        } else {
+          textsIn(child, into);
+        }
+      }
+
+      return into;
+    };
+
+    /** The mounted cells, each with its list index read from its content. */
+    const renderedCells = (
+      fixture: Fixture,
+    ): { readonly cell: Node; readonly index: number }[] => {
+      const cells: { cell: Node; index: number }[] = [];
+      const collect = (node: Node): void => {
+        if (
+          node.type === 'View' &&
+          typeof node.props.onLayout === 'function' &&
+          typeof node.props.onFocusCapture === 'function'
+        ) {
+          const index = textsIn(node)
+            .map((text) => fixture.indexOf.get(text))
+            .find((found) => found !== undefined);
+          if (index === undefined) {
+            throw new Error('A rendered cell carries no fixture label');
+          }
+          cells.push({ cell: node, index });
+
+          return;
+        }
+        for (const child of node.children) {
+          if (typeof child !== 'string') {
+            collect(child);
+          }
+        }
+      };
+      collect(screen.getByTestId('pattern-steps'));
+
+      return cells;
+    };
+
+    const highestRendered = (fixture: Fixture): number =>
+      Math.max(-1, ...renderedCells(fixture).map(({ index }) => index));
+
+    const contentLength = (fixture: Fixture): number => {
+      const last = highestRendered(fixture);
+
+      return last < 0
+        ? HEADER_HEIGHT
+        : (fixture.ys[last] ?? 0) + (fixture.heights[last] ?? 0);
+    };
+
+    /** One fill batch as one JS entry, then the deferred task (O1). */
+    const fireBatch = async (fixture: Fixture): Promise<void> => {
+      const list = screen.getByTestId('pattern-steps');
+      const cells = renderedCells(fixture);
+      const length = contentLength(fixture);
+      await act(() => {
+        list.props.onContentSizeChange(390, length);
+        list.props.onLayout({
+          nativeEvent: {
+            layout: { x: 0, y: 0, width: 390, height: VIEWPORT_HEIGHT },
+          },
+        });
+        for (const { cell, index } of cells) {
+          cell.props.onLayout({
+            nativeEvent: {
+              layout: {
+                x: 0,
+                y: fixture.ys[index],
+                width: 390,
+                height: fixture.heights[index],
+              },
+            },
+          });
+        }
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    /** A content-size change with no new cell laid out: a stalled attempt. */
+    const fireContentSizeOnly = async (fixture: Fixture): Promise<void> => {
+      const list = screen.getByTestId('pattern-steps');
+      const length = contentLength(fixture);
+      await act(() => {
+        list.props.onContentSizeChange(390, length);
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    let scrollTimeStamp = 0;
+
+    /** The native scroll event a programmatic scroll emits (O2). */
+    const fireScroll = async (fixture: Fixture, offset: number): Promise<void> => {
+      const list = screen.getByTestId('pattern-steps');
+      const length = contentLength(fixture);
+      scrollTimeStamp += 16;
+      await act(() => {
+        list.props.onScroll({
+          nativeEvent: {
+            contentInset: { top: 0, left: 0, bottom: 0, right: 0 },
+            contentOffset: { x: 0, y: offset },
+            contentSize: { width: 390, height: length },
+            layoutMeasurement: { width: 390, height: VIEWPORT_HEIGHT },
+            zoomScale: 1,
+          },
+          timeStamp: scrollTimeStamp,
+        });
+      });
+    };
+
+    const waitForGrowth = async (
+      fixture: Fixture,
+      before: number,
+    ): Promise<boolean> => {
+      try {
+        await waitFor(
+          () => {
+            expect(highestRendered(fixture)).toBeGreaterThan(before);
+          },
+          { timeout: GROWTH_TIMEOUT_MS },
+        );
+
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const spyScrolls = () => {
+      const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+      // The average a payload would carry at each call, read in the TEST from
+      // `VirtualizedList`'s own metrics — the hook never sees it.
+      const averages: number[] = [];
+      const original = VirtualizedList.prototype.scrollToIndex;
+      jest
+        .spyOn(VirtualizedList.prototype, 'scrollToIndex')
+        .mockImplementation(function (
+          this: InstanceType<typeof VirtualizedList>,
+          params: Parameters<typeof original>[0],
+        ) {
+          const metrics = (
+            this as unknown as {
+              readonly _listMetrics: { getAverageCellLength(): number };
+            }
+          )._listMetrics;
+          averages.push(metrics.getAverageCellLength());
+          original.call(this, params);
+        });
+      const scrollToOffset = jest
+        .spyOn(VirtualizedList.prototype, 'scrollToOffset')
+        .mockImplementation(() => {});
+
+      return { averages, scrollToIndex, scrollToOffset };
+    };
+
+    type Spies = ReturnType<typeof spyScrolls>;
+
+    const offsetsAskedFor = (spies: Spies): number[] =>
+      spies.scrollToOffset.mock.calls.map(([params]) => params.offset ?? NaN);
+
+    /**
+     * One round: a batch; the scroll event for any new scroll it asked for;
+     * then the window's growth, polled.
+     */
+    const round = async (fixture: Fixture, spies: Spies): Promise<boolean> => {
+      const before = highestRendered(fixture);
+      const scrollsBefore = spies.scrollToOffset.mock.calls.length;
+      await fireBatch(fixture);
+      const scrolled = spies.scrollToOffset.mock.calls.length > scrollsBefore;
+      if (scrolled) {
+        await fireScroll(fixture, offsetsAskedFor(spies).at(-1) ?? 0);
+      }
+      const grew = await waitForGrowth(fixture, before);
+
+      return scrolled || grew;
+    };
+
+    /** Rounds until two in a row bring no new cell and no new scroll. */
+    const drive = async (fixture: Fixture, spies: Spies): Promise<void> => {
+      let idle = 0;
+      let rounds = 0;
+      while (idle < 2) {
+        rounds += 1;
+        expect(rounds).toBeLessThanOrEqual(MAX_ROUNDS);
+        idle = (await round(fixture, spies)) ? 0 : idle + 1;
+      }
+    };
+
+    const indexCalls = (spies: Spies): IndexCall[] =>
+      spies.scrollToIndex.mock.calls.map(([params]) => params as IndexCall);
+
+    /**
+     * T6 [AC3]: every scroll is to a measured row. Each `scrollToIndex` is the
+     * target (`viewPosition` 0) or a hop (`viewPosition` 1); hops strictly
+     * increase, are above 0 and below the target; each hop's offset is
+     * `y(h) + len(h) − viewport` and the landing is `y(target)`, the last
+     * scroll; and at least one hop is somewhere `200 + average × h` is not.
+     */
+    const expectLandedMeasuredOnly = (
+      fixture: Fixture,
+      spies: Spies,
+      target: number,
+    ): void => {
+      const calls = indexCalls(spies);
+      const hops: number[] = [];
+      for (const call of calls) {
+        expect(call.animated).toBe(false);
+        if (call.viewPosition === 1) {
+          hops.push(call.index);
+        } else {
+          expect(call).toEqual({ animated: false, index: target, viewPosition: 0 });
+        }
+      }
+      expect(hops.length).toBeGreaterThan(0);
+      for (const [position, hop] of hops.entries()) {
+        expect(hop).toBeGreaterThan(position === 0 ? 0 : (hops[position - 1] ?? 0));
+        expect(hop).toBeLessThan(target);
+      }
+
+      const expected = [
+        ...hops.map((hop) =>
+          Math.max(
+            0,
+            (fixture.ys[hop] ?? 0) + (fixture.heights[hop] ?? 0) - VIEWPORT_HEIGHT,
+          ),
+        ),
+        fixture.ys[target],
+      ];
+      expect(spies.scrollToOffset.mock.calls.map(([params]) => params)).toEqual(
+        expected.map((offset) => ({ animated: false, offset })),
+      );
+
+      // Not vacuous: the estimate the failure payload offers would have put at
+      // least one hop's row somewhere else.
+      const estimateDiffers = calls.some(
+        (call, position) =>
+          call.viewPosition === 1 &&
+          fixture.ys[call.index] !==
+            HEADER_HEIGHT + (spies.averages[position] ?? 0) * call.index,
+      );
+      expect(estimateDiffers).toBe(true);
+    };
+
+    it(
+      'T1: lands on step 61 of a flat 300-step pattern, past the old reach',
+      async () => {
+        const spies = spyScrolls();
+        const fixture = await open(createFlat('Long Blanket', 60), 'Long Blanket', 't1');
+
+        await drive(fixture, spies);
+
+        expectLandedMeasuredOnly(fixture, spies, 60);
+      },
+      LONG_CASE_MS,
+    );
+
+    it(
+      'T2/T10: lands on step 151 of a flat 300-step pattern, then never scrolls again',
+      async () => {
+        const spies = spyScrolls();
+        const fixture = await open(createFlat('Long Blanket', 150), 'Long Blanket', 't2-150');
+
+        await drive(fixture, spies);
+        expectLandedMeasuredOnly(fixture, spies, 150);
+
+        // T10 [AC6]: once per mount. Three content-size changes, as a
+        // completion produces, and one more batch: nothing moves the list.
+        const indexCallsAtLanding = spies.scrollToIndex.mock.calls.length;
+        const offsetCallsAtLanding = spies.scrollToOffset.mock.calls.length;
+        for (let fire = 0; fire < 3; fire += 1) {
+          await fireContentSizeOnly(fixture);
+        }
+        await fireBatch(fixture);
+        expect(spies.scrollToIndex).toHaveBeenCalledTimes(indexCallsAtLanding);
+        expect(spies.scrollToOffset).toHaveBeenCalledTimes(offsetCallsAtLanding);
+      },
+      LONG_CASE_MS,
+    );
+
+    it(
+      'T2/T9: lands on step 291 of a flat 300-step pattern with the mounted rows bounded',
+      async () => {
+        const spies = spyScrolls();
+        const fixture = await open(createFlat('Long Blanket', 290), 'Long Blanket', 't2-290');
+
+        await drive(fixture, spies);
+        expectLandedMeasuredOnly(fixture, spies, 290);
+
+        // T9 [AC5]: rows far behind the landing are virtualized away, so what
+        // is mounted does not grow with the step number. Rendering every row up
+        // to the target (`initialNumToRender` = target + 1) or a widened window
+        // would keep row 100 and nearly all 300 mounted.
+        const mounted = renderedCells(fixture).map(({ index }) => index);
+        expect(mounted).toContain(290);
+        expect(mounted).not.toContain(100);
+        expect(mounted.length).toBeLessThan(300);
+      },
+      LONG_CASE_MS,
+    );
+
+    it(
+      'T3: lands on the last step of a flat 300-step pattern, which has no later batch',
+      async () => {
+        const spies = spyScrolls();
+        const fixture = await open(createFlat('Long Blanket', 299), 'Long Blanket', 't3');
+
+        await drive(fixture, spies);
+
+        expectLandedMeasuredOnly(fixture, spies, 299);
+      },
+      LONG_CASE_MS,
+    );
+
+    describe('T4: the committed 300-step paste fixture (30 parts of 10)', () => {
+      const createFromPaste = (currentStepNumber: number): string => {
+        const parsed = parsePastedPattern(
+          readFileSync(PASTE_FIXTURE_PATH, 'utf8'),
+        );
+        if (!parsed.ok) {
+          throw new Error(`The paste fixture did not parse: ${parsed.reason}`);
+        }
+        const mapped = toCreateInput(toReviewDraft(parsed.draft));
+        if (!mapped.ok) {
+          throw new Error(mapped.message);
+        }
+        const created = repositories.patterns.createPatternWithSections(
+          mapped.input,
+        );
+        repositories.progress.setActiveStep(
+          created.pattern.id,
+          created.steps[currentStepNumber - 1]?.id ?? null,
+        );
+
+        return created.pattern.id;
+      };
+
+      it(
+        "step 291, the first of Part 30, lands on Part 30's heading, row 319",
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFromPaste(291), 'Long Test Blanket', 't4-291');
+          expect(fixture.indexOf.get('Part 30')).toBe(319);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, 319);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        'step 300 lands on its own row, 329, the last',
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFromPaste(300), 'Long Test Blanket', 't4-300');
+          expect(fixture.data).toHaveLength(330);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, 329);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        'step 155, mid-part, lands on its own row, 170',
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFromPaste(155), 'Long Test Blanket', 't4-155');
+          expect(
+            fixture.indexOf.get('Row 155: sc in each st across (40)'),
+          ).toBe(170);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, 170);
+        },
+        LONG_CASE_MS,
+      );
+    });
+
+    // T5: every member the data allows in a position, empty sections included
+    // (plan skill §6), each far past the old reach.
+    describe('T5: empty sections in every position', () => {
+      it(
+        "(a) an empty FIRST section: step 281 lands on Part 29's heading",
+        async () => {
+          const spies = spyScrolls();
+          const id = createSectioned(
+            'Lead Empty',
+            [{ title: 'Notes first', steps: [] }, ...parts(1, 29, 1)],
+            281,
+          );
+          const fixture = await open(id, 'Lead Empty', 't5a');
+          const target = fixture.indexOf.get('Part 29') ?? -1;
+          expect(target).toBe(309);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, target);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        '(b) an empty LAST section, the final row: step 290 lands on its own row',
+        async () => {
+          const spies = spyScrolls();
+          const id = createSectioned(
+            'Trail Empty',
+            [...parts(1, 29, 1), { title: 'Notes last', steps: [] }],
+            290,
+          );
+          const fixture = await open(id, 'Trail Empty', 't5b');
+          const target = fixture.indexOf.get('Row 290') ?? -1;
+          expect(target).toBe(318);
+          expect(fixture.indexOf.get('Notes last')).toBe(319);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, target);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        '(c) ten empty sections back to back above the current section: its first step lands on its heading',
+        async () => {
+          const spies = spyScrolls();
+          const gaps = Array.from({ length: 10 }, (_, gap) => ({
+            title: `Gap ${gap + 1}`,
+            steps: [] as string[],
+          }));
+          const id = createSectioned(
+            'Gap Blanket',
+            [...parts(1, 15, 1), ...gaps, ...parts(16, 5, 151)],
+            151,
+          );
+          const fixture = await open(id, 'Gap Blanket', 't5c');
+          const target = fixture.indexOf.get('Part 16') ?? -1;
+          // Ten heading rows lie between step 150 and Part 16's heading.
+          expect(fixture.indexOf.get('Row 150')).toBe(164);
+          expect(target).toBe(175);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, target);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        '(d) every section but the last empty: step 150 of the last lands on its own row',
+        async () => {
+          const spies = spyScrolls();
+          const empties = Array.from({ length: 28 }, (_, gap) => ({
+            title: `Empty ${gap + 1}`,
+            steps: [] as string[],
+          }));
+          const id = createSectioned(
+            'Late Start',
+            [...empties, { title: 'Main', steps: flatSteps(200) }],
+            150,
+          );
+          const fixture = await open(id, 'Late Start', 't5d');
+          const target = fixture.indexOf.get('Row 150') ?? -1;
+          expect(target).toBe(178);
+
+          await drive(fixture, spies);
+
+          expectLandedMeasuredOnly(fixture, spies, target);
+        },
+        LONG_CASE_MS,
+      );
+    });
+
+    describe('T7 [AC4]: a touch on the list stops the restore', () => {
+      it(
+        'a touch after a hop: nothing more scrolls and the target never lands',
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFlat('Long Blanket', 150), 'Long Blanket', 't7-after');
+
+          // One round: the first attempt fails and hops.
+          await round(fixture, spies);
+          expect(indexCalls(spies).some((call) => call.viewPosition === 1)).toBe(
+            true,
+          );
+
+          await act(() => {
+            fireEvent(screen.getByTestId('pattern-steps'), 'touchStart');
+          });
+          const indexCallsAtTouch = spies.scrollToIndex.mock.calls.length;
+          const offsetCallsAtTouch = spies.scrollToOffset.mock.calls.length;
+
+          for (let rounds = 0; rounds < 6; rounds += 1) {
+            await round(fixture, spies);
+          }
+
+          expect(spies.scrollToIndex).toHaveBeenCalledTimes(indexCallsAtTouch);
+          expect(spies.scrollToOffset).toHaveBeenCalledTimes(offsetCallsAtTouch);
+          expect(offsetsAskedFor(spies)).not.toContain(fixture.ys[150]);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        'a touch before the first content-size change: no scroll at all',
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFlat('Long Blanket', 150), 'Long Blanket', 't7-before');
+
+          await act(() => {
+            fireEvent(screen.getByTestId('pattern-steps'), 'touchStart');
+          });
+          for (let rounds = 0; rounds < 3; rounds += 1) {
+            await round(fixture, spies);
+          }
+
+          expect(spies.scrollToIndex).not.toHaveBeenCalled();
+          expect(spies.scrollToOffset).not.toHaveBeenCalled();
+        },
+        LONG_CASE_MS,
+      );
+    });
+
+    describe('T8 [D3]: the stop counts stalled attempts in a row, not in total', () => {
+      const hopIndices = (spies: Spies): number[] =>
+        indexCalls(spies)
+          .filter((call) => call.viewPosition === 1)
+          .map((call) => call.index);
+
+      it(
+        'four stalls, a hop, four more stalls, and it still hops: eight in total',
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFlat('Long Blanket', 150), 'Long Blanket', 't8-reset');
+
+          await round(fixture, spies);
+          expect(hopIndices(spies)).toHaveLength(1);
+
+          for (let group = 0; group < 2; group += 1) {
+            for (let stall = 0; stall < 4; stall += 1) {
+              await fireContentSizeOnly(fixture);
+            }
+            expect(hopIndices(spies)).toHaveLength(1 + group);
+            // A real batch with new rows: a further hop, and the count resets.
+            await round(fixture, spies);
+            expect(hopIndices(spies)).toHaveLength(2 + group);
+          }
+
+          const hops = hopIndices(spies);
+          expect([...hops].sort((a, b) => a - b)).toEqual(hops);
+          expect(new Set(hops).size).toBe(hops.length);
+        },
+        LONG_CASE_MS,
+      );
+
+      it(
+        'five stalls in a row, then a real batch: nothing more',
+        async () => {
+          const spies = spyScrolls();
+          const fixture = await open(createFlat('Long Blanket', 150), 'Long Blanket', 't8-stop');
+
+          await round(fixture, spies);
+          expect(hopIndices(spies)).toHaveLength(1);
+          const indexCallsAfterHop = spies.scrollToIndex.mock.calls.length;
+
+          for (let stall = 0; stall < 5; stall += 1) {
+            await fireContentSizeOnly(fixture);
+          }
+          // Each stalled attempt still tried the target once.
+          expect(spies.scrollToIndex).toHaveBeenCalledTimes(indexCallsAfterHop + 5);
+          const offsetCalls = spies.scrollToOffset.mock.calls.length;
+
+          await round(fixture, spies);
+          await round(fixture, spies);
+
+          expect(spies.scrollToIndex).toHaveBeenCalledTimes(indexCallsAfterHop + 5);
+          expect(spies.scrollToOffset).toHaveBeenCalledTimes(offsetCalls);
+        },
+        LONG_CASE_MS,
+      );
+    });
+
+    it('T12: the paste fixture is Long Test Blanket, 30 parts, 300 steps, and the device entry carries it byte for byte', () => {
+      const text = readFileSync(PASTE_FIXTURE_PATH, 'utf8');
+      const parsed = parsePastedPattern(text);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) {
+        return;
+      }
+      expect(parsed.draft.title).toBe('Long Test Blanket');
+      expect(parsed.draft.notes).toBeUndefined();
+      expect(parsed.draft.sections.map((section) => section.name)).toEqual(
+        Array.from({ length: 30 }, (_, part) => `Part ${part + 1}`),
+      );
+      expect(
+        parsed.draft.sections.reduce(
+          (total, section) => total + section.steps.length,
+          0,
+        ),
+      ).toBe(300);
+
+      const entry = readFileSync(
+        path.join(
+          __dirname,
+          '..',
+          'docs/runbooks/deferred-smokes/100-issue-100.md',
+        ),
+        'utf8',
+      );
+      const fenced = /```text\n([\s\S]*?)```/.exec(entry);
+      expect(fenced?.[1]).toBe(text);
     });
   });
 });

@@ -168,6 +168,14 @@ loop 5 did this twice — two prescribed table-reading rules each misread pinned
 generated tables — and the eventual answer was a different, narrower rule. A
 prescribed rule that is wrong and pushed costs a whole review round.
 
+**The same goes for wording a review supplies.** Before you paste it, check
+each clause against its evidence (§8) and against the criteria of every issue
+the PR closes. If a clause is wrong, say so in the loop's section and write
+your own version. #111's second review supplied a backup sentence for #127,
+before it had read #127's criteria. The build pasted it as written. The third
+review found that it put a computer backup "into your own Apple or Google
+account".
+
 **A fix that adds a mechanism driven by an event writes plan §4.3's action →
 event table in the PR body's fix section.** A fix loop has no plan stage to do
 it. #84's fix for D-2 followed *Add step* from `onContentSizeChange`, and the
@@ -535,6 +543,17 @@ covered until a human deliberately classifies it out.
   about a position ("the first step is row 0") counts, and its test puts each
   empty or optional member first and last (plan skill §6). #86's "does not
   scroll" named tests whose first section was never empty.
+- [ ] **Run `node scripts/absolute-claims.js` on your own diff before the PR,
+  and again on each fix loop's diff** (`origin/main...HEAD`; then `<last
+  reviewed head>..HEAD`). It lists every added line in `README.md` and
+  `docs/*.md` with a word from its closed list (`only`, `never`, `nothing`,
+  `exactly`, `single` and more). For each hit, the PR body (or the loop's
+  section) names the test or the evidence label (§8), or the sentence is
+  narrowed. For a claim about what a library or the platform does, the label is
+  the evidence. Search for what the new sentence claims, not only for the
+  phrase it replaces. #111's fix loop 3 searched for the old "leaves the device"
+  wording and wrote "its only request carrying device or install data", which
+  the fourth review found false. The script lists that line.
 - [ ] **So does every "checked by Jest", "machine-checked" or "pinned" claim, and
   for a constant the named test fails when the code that consumes it ignores
   it.** Mutate the consumer, not only the constant. #80's language document said
@@ -669,6 +688,19 @@ when the changed contract makes it stale or the plan requires it. Follow the
 repository's established decision-record convention; do not create an ADR
 system solely because the older skills expected one.
 
+**A claim with no test behind it carries one of these evidence labels**, in
+words a reader can see next to the claim. #111's §12 used them, and later
+reviews checked each statement against its label:
+
+- **read**: in the installed source, with the package version and `file:line`;
+- **read upstream**: in source that is not installed, with the tag or commit;
+- **observed**: seen running, and where (`observed on macOS, not an iPhone`);
+- **documented**: the vendor's page says so, named, and the code was not read;
+- **not established**: nobody here has checked it.
+
+A label never says more than its evidence. Observed on a Mac is not observed on
+a phone, and documented is not read.
+
 Remove temporary fixtures, generated credentials, scratch files, and debug
 logging after the smoke test.
 
@@ -685,6 +717,9 @@ id is worse than an honest `unverifiable`, because it makes the next stage
 believe an independence check passed. On a `type: decision` issue this stage is
 the **record**, so write `stage: record` — `scripts/check-stage-provenance.js`
 accepts it as the alias for `build` (`docs/runbooks/stage-independence.md` §4).
+Never edit a block you have already posted to make
+`check-stage-provenance.js` pass. Report the failure instead
+(`stage-independence.md` §3, #111 retro).
 
 ```sh
 git push -u origin issue-<n>-<short-slug>

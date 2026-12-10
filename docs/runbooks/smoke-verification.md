@@ -135,7 +135,7 @@ an AC through a merge gate, the conditions are fixed. **All five must hold:**
    threshold is recorded as **UNMEASURED**, never "roughly met", "expected to
    pass", or a figure carried over from a similar change.
 
-### Condition 3 stays per-issue, even when the owner's reason is standing
+### Condition 3 stays per-issue, even when the owner's reason is standing (screen readers excepted since 2026-12-11)
 
 **Resolved by the #51 retro.** The owner's deferral on #51 said it "extended this
 same deferral to the remaining issues in the current loop", which raises the
@@ -168,6 +168,36 @@ only an off-issue standing deferral does what #51's build did: record the
 criterion as **unmet**, say so in the PR body and the deferred-smokes entry, and
 ask the owner to post it — then update the wording once it exists. That cost one
 follow-up commit on #51 and is the whole mechanism working.
+
+**The one exception: screen-reader passes, by the owner's standing decision of
+2026-12-11** (<https://github.com/ciaran-slow/MellowMaker/issues/16#issuecomment-7602518160>,
+asked on #100). The owner chose, in these words: *"Screen-reader checks for this
+fix and every later feature wait for the release check (#16) unless I flag one as
+risky. I record this as a standing decision so it isn't asked each time."* So:
+
+- **For the VoiceOver and TalkBack half only**, condition 3 is met by linking
+  that comment. No per-issue owner comment is needed. The phrase in condition 4
+  links it: "provisionally met — the VoiceOver and TalkBack pass (entry steps
+  <n>) deferred to #16 by owner decision
+  https://github.com/ciaran-slow/MellowMaker/issues/16#issuecomment-7602518160".
+- **Condition 2 still holds.** The entry writes the screen-reader steps #16 will
+  run. The recording on #16 says so too.
+- **"Unless I flag one as risky."** The owner decides what is risky. If the
+  owner flags a feature, its screen-reader half is asked as a run-or-defer
+  question on its own issue, as before. #16's recording adds that a stage or the
+  orchestrating session that flags one asks the owner. That narrows the deferral,
+  so follow it too.
+- **Every other device-only half stays per-issue**: Android system back,
+  keyboard, a platform, a system setting. The three reasons above still apply to
+  them. Earlier per-feature deferrals (2026-12-08's six, #98's, #123's) stand as
+  recorded.
+
+**A decision cited as the reason not to ask is cited by URL.** #100's first
+owner-answers comment said the screen-reader question was "not asked again: the
+owner's standing decision of 2026-12-08". There was no such decision, only six
+per-feature deferrals, and the comment gave no link. Verify found it, and the
+owner had to be asked the next day. If you cannot paste the decision's URL, it
+was not made: ask the question.
 
 If any of the five is missing, the criterion is **unmet**, and the PR does not
 merge on it. Two things this state is explicitly *not*: it is not a way to defer a
@@ -228,6 +258,15 @@ things **in the same exchange, before posting**:
   step is asked by number. The 2026-12-08 question paraphrased the batch's
   scripts. It dropped #91's `[AC2]` step 2 and #86's `[AC1]` step 3, so "Passed
   on both phones" covered neither, and both had to be asked again the next day.
+- [ ] **Write the result comment from the template.** Run
+  `node scripts/device-question.js --result-template <the same entries>` and
+  fill in every `<…>`. It quotes the question as printed and has a line for the
+  build, each phone's model and OS version, one answer per asked step, the steps
+  not asked, each device-only half with its decision's URL (the screen-reader
+  half may link the standing decision above), and **Records now stale**. A line
+  still holding `<…>` is not finished. #100's comment was written by hand. It
+  had no phone model, no iOS version and no Records now stale list, so the
+  re-verify ran before the records were updated.
 - [ ] **A `data-safety` fix is asked about on its own.** Ask the owner as soon as
   a build with the fix is on the phones. Run `scripts/device-question.js` with
   that issue's entry alone; do not hold the question for, or merge it into, a
@@ -345,6 +384,12 @@ build or entry writes:
   taps in one frame, #72) were `[info]`, so the script never printed them, while
   its eight `[AC3]` steps, each already proved in Jest on the same code, were all
   asked.
+- **What the owner must prepare before step 1 goes in a `*Setup:*` paragraph**
+  directly above the steps, written so it can be done on the phone alone (where
+  to copy any text from, by URL). `scripts/device-question.js` prints it ahead of
+  the required steps. #100's steps began "In Long Test Blanket…", and the
+  question printed from them never said how to make that pattern (verify of
+  PR #134, finding 3).
 - **Put the `[AC]` steps first and keep them short**, so an overall answer can
   honestly be read as covering them. Ask the owner for an overall pass on the
   `[AC]` steps by number, and for any failure by step number.
@@ -382,6 +427,21 @@ build or entry writes:
   you are publishing (`grep 'LATEST_SCHEMA_VERSION =' src/data/sqlite/migrations.ts`)
   with `origin/main`'s and with the last build published to that channel. Never
   publish a lower one.
+- **A PR's build may reach the phones before its verify verdict only if nothing
+  in it can damage saved data.** All of these must hold:
+  - it changes JavaScript only: no native module, no `app.json` or `eas.json`
+    change;
+  - `LATEST_SCHEMA_VERSION` is unchanged;
+  - the plan's persistence section says it writes nothing (#100's §4: "None");
+  - the diff adds or changes no call to a repository's create, update, delete,
+    import or restore method;
+  - it is not labelled `data-safety`.
+
+  The update is published from the PR head, and the question names that commit.
+  #100 changed only where the list scrolls. Its question went out before verify
+  finished and saved a round. PR #136 (backup and restore) fails these checks, so
+  it waits for verify. If verify later changes a step's wording, the result says
+  which answers were given on the old wording, as #100's step 4 does.
 - **The upgrade step needs a phone with older data.** See the plan skill's §4.2:
   which phone holds data from the previous version is settled before the build is
   installed, not discovered in the result.

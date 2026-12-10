@@ -1445,18 +1445,71 @@ aiming at. FR-PV-05's restored position is durable state
 step), never a persisted scroll offset, so only the approximate visual jump was
 lost. **Issue #63 put that jump back in a form the header cannot break**: a
 mount-time `scrollToIndex({ animated: false, index, viewPosition: 0 })` driven by
-the list's `onContentSizeChange`, capped at five attempts, owned by
-`usePatternPositionRestore`. It is correct where `getItemLayout` was not because
+the list's `onContentSizeChange`, owned by `usePatternPositionRestore`. It is correct where `getItemLayout` was not because
 the two read offsets from different places — with no `getItemLayout` on the list,
 `scrollToIndex` can only reach a real scroll offset for a **measured** cell, and a
 measured offset comes from that cell's own `onLayout` relative to the *content
 container*, which contains the header cell, so the header is already in it
 (`@react-native/virtualized-lists/Lists/ListMetricsAggregator.js`). An unmeasured
 index cannot land anywhere wrong: `VirtualizedList` calls `onScrollToIndexFailed`
-and returns before scrolling. That handler therefore **must not scroll** — the
-payload it is given offers an average row length to multiply by the index, which
-is the same header-unaware arithmetic removed above; the attempt simply waits for
-the next content-size change, which the list itself provokes. **Each attempt is
+and returns before scrolling. That handler therefore **must not scroll to an
+estimate; it may hop to the measured row it names** — the payload it is given
+offers an average row length to multiply by the index, which is the same
+header-unaware arithmetic removed above, and the hook's handler is typed to read
+only `highestMeasuredFrameIndex`.
+
+**Reach (issue #100).** Waiting for the target to be measured has two limits,
+both from the installed sources. (1) With no `initialNumToRender`,
+`maxToRenderPerBatch` or `windowSize` on the list, the defaults 10 / 10 / 21
+apply (`VirtualizedListProps.js`): each window update renders at most ten new
+rows in one commit, so one content-size change, and #63's five attempts saw rows
+measured up to index 9, 19, … 49 — a step past about row 50 never restored. (2)
+The render window is computed around the scroll offset — `overscanEnd =
+visibleEnd + 0.5 × (windowSize − 1) × visibleLength` (`VirtualizeUtils.js`) — so
+with nothing scrolling it stops about eleven screen-heights from the top (about
+row 72 flat on a 390 × 844 phone, fewer with section headings or larger text);
+rows past it are never rendered or measured, and without `getItemLayout` the
+content simply ends at the last measured row (`VirtualizedList.js`), so raising
+the cap alone cannot reach them. **The remedy is a hop.** When an attempt fails,
+the hook reads `highestMeasuredFrameIndex`, row *h*, measured by definition; if
+*h* is further down than any row hopped to before, it calls
+`scrollToIndex({ animated: false, index: h, viewPosition: 1 })`. That lands
+(*h* is not above the highest measured index) at *h*'s own measured frame, with
+the row at the **bottom** of the viewport so the offset is always inside the
+content and iOS and Android behave alike. The hop's native scroll event moves the
+render window (`_onScroll` is the only writer of the offset the window is
+computed from; a hop changes no layout), the next rows render and lay out, a
+content-size change fires, and the deferred attempt tries the target again.
+Hops only go forward and index 0 is never one. **It stops** when an attempt
+lands; when the maker touches the list (`onTouchStart`, a bubbling touch event
+on every host view, so the header and every row reach it; a hop already
+dispatched may still complete); or after `MAX_STALLED_ATTEMPTS` (5)
+**consecutive** failing attempts that found no new row to hop to — a hop resets
+the count. Only the **reach** depends on the hop's scroll event arriving (on a
+device, iOS `scrollToOffset:animated:` forces the next scroll event and Android's
+`scrollTo` → `onScrollChanged` emits one whenever the position changed); safety
+depends on no ordering, because the only offsets ever scrolled to are the
+target's own measured one and a measured row's. If reach failed, the list would
+rest part-way down on a real row rather than at the top. Rows far behind the
+viewport unmount into a spacer sized from their measured frames, so offsets do
+not shift and memory stays bounded. Cost, where *T* is the target's list index:
+
+| | 200 rows (T ≈ 199) | 1,000 rows (T ≈ 999) |
+|---|---|---|
+| Window updates (≤ 10 new rows each) to reach T | ⌈(T − 9)/10⌉ ≈ 19 | ≈ 99 |
+| Restore attempts | ≈ updates + ≤ 5 | ≈ 100 + ≤ 5 |
+| Rows mounted when it lands | ≤ ~21 screen-heights of rows + the 10 retained; independent of T | same |
+| Largest single JS task | one window update: ≤ 10 rows | same |
+| Time to land | UNMEASURED (owner's device check, ≤ 3 s on the 300-step test pattern) | UNMEASURED |
+
+The 1,000-row column is arithmetic only: the paste cap is 300 steps in 30
+sections. `getItemLayout`, `initialScrollIndex`, a larger `initialNumToRender` and
+an estimated offset were each rejected (issue #100's plan, D2): the first two
+take estimated offsets, the third mounts every row up to the target for the life
+of the list, and the last cannot reach past the content's measured end.
+`tests/PatternViewerScreen.test.tsx` pins the list props absent.
+
+**Each attempt is
 deferred by one task, and that deferral is what makes the mechanism work at all.**
 `onContentSizeChange` is not a native content-size event: it is the JS `onLayout`
 of the ScrollView's *content container*
@@ -2360,7 +2413,11 @@ calls `jest.useFakeTimers()`). In a real-router case, work the app defers with
 awaited: run it with `jest.runOnlyPendingTimers()` inside `act`
 (`tests/patternsNavigation.test.tsx`, issue #86). Suites that never call
 `renderRouter` run on real timers unless they opt in (`jest.config.js` sets no
-timer mode).
+timer mode). Nothing scrolls in Jest either: `scrollToOffset` reaches a mocked
+native command and no `onScroll` arrives unless the test fires it, so a case that
+drives the viewer's restore past its first hop must fire the list's `onScroll`
+with the offset the hop asked for before the next fill batch (issue #100), or the
+render window never moves and every implementation plateaus at the same row.
 
 Node SQLite and that mock prove SQLite schema, query, transaction, foreign-key,
 and migration behavior plus adapter JS wiring. Neither proves the `expo-sqlite`

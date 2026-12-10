@@ -152,6 +152,19 @@ deferred-smokes entry as a named scenario with its expected result and the fix
 direction if it fails, so the #16 device pass inherits it. Say in the review
 that you did so.
 
+**If the owner's device check of this head is due before merge, grade the
+derived failure "blocks only if a phone shows it".** Do not ask for a code
+change before the phones answer. Do ask, before the question goes out, for the
+scenario in the entry and for its step to ask *where* things rest on each phone
+(which row is at the top, is the step visible), not only pass or fail. #100's
+first review used this grade, and it was right. Its finding 1 predicted, from the
+Android sources and a Jest probe, that required step 2 would fail. The owner's
+Android 14 phone passed it, and no code was changed for a failure that did not
+appear. One passing phone does not retire the scenario: record it as one sample
+(the row, the phone, its OS version) and leave the scenario open. This grade is
+only for predictions about device behaviour. A sentence in a doc or the PR body
+that is false is still a blocker (§6).
+
 ## 3. Check every acceptance criterion
 
 For each criterion, record:
@@ -205,6 +218,16 @@ wrong. #81's D-1, D-2 and R-1 were all actions with no event behind them.
 
 For a call that sites must opt into (build §6), check for the walk guard that
 finds sites by behaviour. Per-site tests alone are a finding (#105).
+
+For a PR that changes `README.md` or `docs/*.md`, run
+`node scripts/absolute-claims.js` on the diff under review: `origin/main...HEAD`,
+or on a re-verify, the loop's range. Check each hit against the test or evidence
+label the PR names for it (build skill §8). A hit with neither is a finding, and
+so is a label that says more than its evidence. For a change to what the
+documents say the app sends, check the claim against the plan's list of every
+request (plan skill §6). Each of #111's three not-ready reviews blocked on
+absolute sentences. The last one was written by a fix loop, and the script lists
+it.
 
 Use a narrowly targeted temporary mutation or scratch test when it materially
 reduces uncertainty about high-risk coverage. Restore it immediately and
@@ -307,6 +330,21 @@ cite the file/line proving it is actually missing**. If you have not read it,
 state the finding and its failing scenario and stop there — "fix direction is
 the build's call" is a complete finding. Never let an unread remedy become a
 requirement for merge.
+
+**Wording you supply is a claim you make.** Before you write a sentence for the
+build to paste, read the criteria of every issue the PR closes or will close.
+Give each clause its evidence label (build skill §8). #111's second review
+wrote #127's backup sentence before reading #127's criteria. It sent a computer
+backup "into your own Apple or Google account". The build pasted it, and the
+next review blocked on it.
+
+**A ready verdict does not take on another issue's work.** If the PR is ready
+and a finding belongs to another issue, **Next** says: merge at ready, and plan
+that issue on its own. The exception is a sentence this PR adds that is false
+without the other work. #124 was ready at its second review. The README's
+"tracked in #127" was true. #127's backup wording was then added to the PR, and
+every blocker in the next two reviews came from it. Merge waited about 20 hours
+and three more reviews.
 
 **For a heuristic feature (a parser, a classifier, anything that guesses at the
 maker's text), only these are blockers:** text lost from what the maker sees;
