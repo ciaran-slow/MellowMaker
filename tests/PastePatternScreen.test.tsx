@@ -113,6 +113,20 @@ describe('PastePatternScreen', () => {
     });
   });
 
+  it("says MellowMaker doesn't send the paste, in both phases (issue #132)", async () => {
+    const privacyLine =
+      "MellowMaker reads this text on your phone and doesn't send it anywhere. Only what you keep is saved.";
+    await renderScreen();
+
+    expect(screen.getByText(privacyLine)).toBeOnTheScreen();
+    expect(screen.queryByText(/Nothing is sent anywhere/)).toBeNull();
+
+    await pasteAndReview(F1);
+
+    expect(await screen.findByRole('header', { name: 'Section 1 of 3: Body' })).toBeOnTheScreen();
+    expect(screen.getByText(privacyLine)).toBeOnTheScreen();
+  });
+
   it('saves the reviewed, edited draft as exactly the mapped input and opens it', async () => {
     await renderScreen();
     await pasteAndReview(F1);
