@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import eslintConfigRaw from '../eslint.config';
@@ -58,6 +59,32 @@ describe('repository gate configuration', () => {
     // At the 5 s default, one cold overrun leaves an `act()` open and reddens
     // every later case in its file.
     expect(jestConfig.testTimeout).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('refuses to run on a Node outside package.json engines, before any suite loads (issue #91 retro)', () => {
+    expect(jestConfig.globalSetup).toBe('<rootDir>/tests/nodeVersionGate.js');
+    const { engines } = jest.requireActual<{ engines: { node: string } }>(
+      '../package.json',
+    );
+    const { satisfiesEngines } = jest.requireActual<{
+      satisfiesEngines: (version: string, range: string) => boolean;
+    }>('./nodeVersionGate');
+
+    // A fresh shell's Node 20 loads no `node:sqlite` suite: refused.
+    expect(satisfiesEngines('v20.19.0', engines.node)).toBe(false);
+    expect(satisfiesEngines('v22.12.0', engines.node)).toBe(false);
+    expect(satisfiesEngines('v22.13.0', engines.node)).toBe(true);
+    expect(satisfiesEngines('v23.11.0', engines.node)).toBe(false);
+    expect(satisfiesEngines('v24.22.1', engines.node)).toBe(true);
+    expect(satisfiesEngines('v25.0.0', engines.node)).toBe(true);
+    // The runtime running this suite passed the gate, so it must satisfy it.
+    expect(satisfiesEngines(process.version, engines.node)).toBe(true);
+    // `.nvmrc` names a major the range accepts (CI's, `.github/workflows/ci.yml`).
+    const nvmrc = readFileSync(path.join(repoRoot, '.nvmrc'), 'utf8').trim();
+    expect(satisfiesEngines(`v${nvmrc}.99.0`, engines.node)).toBe(true);
+    expect(() => satisfiesEngines('v24.0.0', '~24.1.0')).toThrow(
+      'unsupported engines clause',
+    );
   });
 
   it('keeps agent worktrees out of the ESLint run', () => {

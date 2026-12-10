@@ -15,6 +15,10 @@ module.exports = {
   // case still fails, just later (issue #73 retro).
   testTimeout: 30_000,
   setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],
+  // Stops a run on a Node outside package.json's `engines` with one clear line,
+  // instead of every `node:sqlite` suite failing to load (issue #91 retro;
+  // `tests/jestConfig.test.ts` pins it).
+  globalSetup: '<rootDir>/tests/nodeVersionGate.js',
   moduleNameMapper: {
     '\\.css$': '<rootDir>/tests/styleMock.js',
     '^@/(.*)$': '<rootDir>/src/$1',
