@@ -26,10 +26,27 @@ import {
  */
 
 let mockPickedText = '';
+/** When set, the folder and file pickers wait for the case to answer them. */
+let mockPickGate: Promise<void> | undefined;
+/** When set, the file picker answers this instead of the picked text. */
+let mockPickRefusal: 'unreadable' | undefined;
 const mockFiles: BackupFiles = {
-  saveBackup: async (fileName) => ({ ok: true, folderName: 'MellowMaker', fileName }),
-  pickBackupText: async () => ({ ok: true, text: mockPickedText }),
+  saveBackup: async (fileName) => {
+    await mockPickGate;
+    return { ok: true, folderName: 'MellowMaker', fileName };
+  },
+  pickBackupText: async () => {
+    await mockPickGate;
+    return mockPickRefusal === undefined
+      ? { ok: true, text: mockPickedText }
+      : { ok: false, reason: mockPickRefusal };
+  },
 };
+
+afterEach(() => {
+  mockPickGate = undefined;
+  mockPickRefusal = undefined;
+});
 
 jest.mock('@/platform/backup/expoBackupFiles', () => ({
   createExpoBackupFiles: () => mockFiles,
@@ -250,5 +267,82 @@ describe('back up or restore on the real router (issue #123)', () => {
       patterns: 6,
       guides: 0,
     });
+  });
+
+  it('backup: a file picked after the maker left is not staged, and no dialog waits on return', async () => {
+    const database = await createAppDatabase();
+    mockPickedText = await backupText(populatedDatabase().connection);
+    let answer: () => void = () => undefined;
+    mockPickGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await openBackup(result);
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await act(async () => {
+      answer();
+    });
+
+    await openBackup(result);
+    await act(async () => undefined);
+    expect(screen.queryByText('Replace everything on this phone?')).not.toBeOnTheScreen();
+    expect(database.repositories.backup.libraryCounts()).toStrictEqual({
+      patterns: 6,
+      guides: 0,
+    });
+  });
+
+  it('backup: a picker refusal that arrives after the maker left shows nothing on return', async () => {
+    mockPickRefusal = 'unreadable';
+    let answer: () => void = () => undefined;
+    mockPickGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await openBackup(result);
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await act(async () => {
+      answer();
+    });
+
+    await openBackup(result);
+    await act(async () => undefined);
+    expect(screen.queryByText(/We couldn't read that file/)).not.toBeOnTheScreen();
+  });
+
+  it('backup: a save that finishes after the maker left shows nothing on return', async () => {
+    let answer: () => void = () => undefined;
+    mockPickGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+
+    await openBackup(result);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back up now' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await act(async () => {
+      answer();
+    });
+
+    await openBackup(result);
+    await act(async () => undefined);
+    expect(screen.queryByText(/^Saved /)).not.toBeOnTheScreen();
+    expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
   });
 });
