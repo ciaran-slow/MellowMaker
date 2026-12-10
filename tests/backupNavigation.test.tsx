@@ -421,4 +421,28 @@ describe('back up or restore on the real router (issue #123)', () => {
     await act(async () => undefined);
     expect(mockSaveCalls).toBe(0);
   });
+
+  it('backup: returning while a save is still running shows the busy view, then the outcome (fix loop 1)', async () => {
+    let answer: () => void = () => undefined;
+    mockPickGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    await openBackup(result);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back up now' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+
+    await openBackup(result);
+    expect(
+      await screen.findByRole('progressbar', { name: 'Saving your backup' }),
+    ).toBeOnTheScreen();
+    await act(async () => {
+      answer();
+    });
+    expect(await screen.findByText(/^Saved /)).toBeOnTheScreen();
+  });
 });
