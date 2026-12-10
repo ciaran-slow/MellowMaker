@@ -93,8 +93,9 @@ export interface PatternPositionRestore {
  *
  * `targetIndex` is a **list index**, not a step index: since issue #86 the list
  * holds section headings as ordinary cells beside the steps, and the screen
- * passes `restoreTargetIndex(items)` — the current step's row, or its section's
- * heading when it is the first step of that section. A heading is measured by
+ * passes `restoreTargetIndex(items)` — `0` for the first step of the whole
+ * pattern, else its section's heading when it is the first step of that
+ * section, else the current step's row. A heading is measured by
  * its own `onLayout` like any other cell, so nothing here distinguishes them.
  */
 export function usePatternPositionRestore(
