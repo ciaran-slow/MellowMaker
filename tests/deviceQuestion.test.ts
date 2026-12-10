@@ -5,9 +5,10 @@ type Step = { number: number; tag: string; text: string };
 
 // A CommonJS repo script, like `check-stage-provenance.js`, not app source.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { acSteps, question } = require('../scripts/device-question.js') as {
+const { acSteps, askSteps, question } = require('../scripts/device-question.js') as {
   acSteps: (markdown: string) => Step[];
-  question: (entries: { name: string; steps: Step[] }[]) => string;
+  askSteps: (markdown: string) => Step[];
+  question: (entries: { name: string; steps: Step[]; asks?: Step[] }[]) => string;
 };
 
 /**
@@ -53,6 +54,48 @@ describe('scripts/device-question.js', () => {
     expect(steps).toStrictEqual([
       { number: 1, tag: 'AC1', text: 'Open A, then B.' },
       { number: 3, tag: 'AC2', text: 'Last step.' },
+    ]);
+  });
+
+  /**
+   * Issue #98 retro: the question asked eight `[AC3]` steps and none of the
+   * device-only observations open issues were waiting on (steps 11 and 13,
+   * `[info]` then). An `[ask #<n>]` step is printed under its own heading.
+   */
+  it('finds [ask #<n>] steps apart from [AC] steps, and prints them under their own heading', () => {
+    const markdown = [
+      '1. `[AC1]` Required.',
+      '2. `[info]` A control.',
+      '3. `[ask #72]` Tap both buttons',
+      '   in one go.',
+      '4. `[AC1]` Required too.',
+    ].join('\n');
+
+    expect(acSteps(markdown).map((step) => step.number)).toStrictEqual([1, 4]);
+    expect(askSteps(markdown)).toStrictEqual([
+      { number: 3, tag: 'ask #72', text: 'Tap both buttons in one go.' },
+    ]);
+
+    const text = question([
+      { name: 'x', steps: acSteps(markdown), asks: askSteps(markdown) },
+    ]);
+    expect(text).toContain('x — required steps 1, 4:');
+    expect(text).toContain('x — also asked, steps 3 (each answer decides the open issue named');
+    expect(text).toContain('  3. [ask #72] Tap both buttons in one go.');
+    expect(text).not.toContain('2. [info]');
+    expect(text).toContain('For each "also asked" step');
+  });
+
+  it("#98's entry asks steps 11 (#105) and 13 (#72) after its eight [AC3] steps", () => {
+    const entry98 = readFileSync(
+      path.join(__dirname, '../docs/runbooks/deferred-smokes/098-issue-98.md'),
+      'utf8',
+    );
+
+    expect(acSteps(entry98).map((step) => step.number)).toStrictEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(askSteps(entry98).map((step) => [step.number, step.tag])).toStrictEqual([
+      [11, 'ask #105'],
+      [13, 'ask #72'],
     ]);
   });
 
