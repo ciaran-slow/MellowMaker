@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useEffect } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { GuideVideoPlayer } from '@/features/guides/presentation/GuideVideoPlayer';
 import {
@@ -160,6 +161,7 @@ describe('GuideVideoPlayer ready limit (issue #133)', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   async function advance(ms: number): Promise<void> {
@@ -238,6 +240,36 @@ describe('GuideVideoPlayer ready limit (issue #133)', () => {
     await advance(LIMIT_MS);
     expect(screen.getByText(/unavailable/)).toBeOnTheScreen();
     expect(screen.queryByText(CONNECTION_TEXT)).toBeNull();
+  });
+
+  // Added by the build's mutation pass: the limit must not fail a player the
+  // maker has left. Off screen the card renders nothing, but the iOS
+  // announcement still runs, so a failure there would be spoken on another tab.
+  it('U6: a released (blurred) player is not failed by the limit or announced, and resume starts a fresh 20 s', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const announce = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    // The preset's stub may already hold calls from earlier cases.
+    announce.mockClear();
+    await render(<Harness />);
+
+    await advance(10_000);
+    await act(async () => {
+      player().release();
+    });
+    await advance(LIMIT_MS * 2);
+    expect(player().status).toBe('loading');
+    expect(announce).not.toHaveBeenCalled();
+
+    await act(async () => {
+      player().resume();
+    });
+    await advance(LIMIT_MS - 1);
+    expectLoading();
+    await advance(1);
+    expectErrorCard();
+    expect(announce).toHaveBeenCalledTimes(1);
   });
 });
 
