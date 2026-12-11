@@ -339,7 +339,13 @@ envelope member, in the order above (`digestInput`; `expo-crypto` on a phone,
 `node:crypto` in Jest). So a file damaged, cut short, or edited without
 recomputing the digest is refused as `damaged`, including an edited `createdAt`
 (the date the confirmation shows) or `appVersion` (fix loop 1 of #123; before
-it the digest covered `data` alone). The digest is not a signature: anyone can
+it the digest covered `data` alone). The digest input is built from the
+parsed envelope, not from the file's bytes, so "edited" means a value
+changed: a file re-indented, compacted, given CRLF line endings or with its
+top-level members reordered restores the same library as the original, while
+the members of a row reordered (which changes the compact JSON) is `damaged`
+(`tests/backupService.test.ts`, "fix loop 2: what the digest does not see").
+The digest is not a signature: anyone can
 recompute it, and a file edited that way restores if it passes the checks
 below, as the library it then describes. The rules below do not rely on it.
 
@@ -391,7 +397,12 @@ found; `docs/runbooks/test-debt.md`).
 
 **Export checks itself.** `createBackup` reads in one transaction and runs
 `prepareRestore` on its own output; a library that would not restore is not
-saved (`self-check-failed`).
+saved (`self-check-failed`). That includes size: a library whose backup text
+would be over 16 MiB fails step 1 of its own check, so Back up now says
+"Something in your library can't be backed up yet." and no file is written
+(`tests/backupService.test.ts`, "a library whose backup would be over 16 MiB
+is self-check-failed"). Before fix loop 1 of #123 such a library saved a file
+that could not be restored.
 
 **After a restore** `DatabaseGate` remounts the whole navigator by a keyed
 `Fragment`, so no screen keeps state read from the old library (an editor
@@ -2361,7 +2372,7 @@ Log technical context in development without recording pattern text, notes, tran
 
 **Logging hygiene (NFR-12).** Production source under `src/` uses **no direct `console.*`** call. Any future diagnostic logging must go through a code/context-only seam that records error codes, ids, and versions — never pattern text, notes, transcript excerpts, or other maker content — mirroring the `DatabaseError` stance (§7.6). `tests/loggingHygiene.test.ts` walks `src/` and enforces the no-`console.*` invariant (with a synthetic-offender non-tautology arm).
 
-**Untrusted backup files (issue #123).** A file picked for restore is untrusted input: it may be damaged, cut short, edited without recomputing its digest, edited so that a rule in §6.2 breaks, from a newer app, or not a backup. Each of those is refused with its own message and "Nothing on this phone was changed." (§6.2; `tests/backupService.test.ts`, `tests/backupProperties.test.ts`). A file edited with its digest recomputed and still valid is restored as the library it describes (§6.2). The refusal and its message carry no text from the file (the refusal is a fixed reason code; `tests/loggingHygiene.test.ts` T4 walks all of `src/`, the backup code included). A backup file holds maker content in plain JSON; where it goes after the app writes it is the maker's choice of folder. If that folder is synced, for example iCloud Drive, its provider may copy the file elsewhere under the maker's settings (provider behaviour, **not established** here; whether Android's folder picker offers a Google Drive folder at all is device step 10). The backup screen's code makes no request (`tests/offlineColdStart.test.tsx` O1/O2).
+**Untrusted backup files (issue #123).** A file picked for restore is untrusted input: it may be damaged, cut short, edited without recomputing its digest, edited so that a rule in §6.2 breaks, from a newer app, or not a backup. Each of those is refused with its own message and "Nothing on this phone was changed." (§6.2; `tests/backupService.test.ts`, `tests/backupProperties.test.ts`). A file edited with its digest recomputed and still valid is restored as the library it describes (§6.2). A change to layout alone (indentation, line endings, top-level member order) is not an edit to the digest, which is computed over the parsed content: such a file restores the same library (§6.2). The refusal and its message carry no text from the file (the refusal is a fixed reason code; `tests/loggingHygiene.test.ts` T4 walks all of `src/`, the backup code included). A backup file holds maker content in plain JSON; where it goes after the app writes it is the maker's choice of folder. If that folder is synced, for example iCloud Drive, its provider may copy the file elsewhere under the maker's settings (provider behaviour, **not established** here; whether Android's folder picker offers a Google Drive folder at all is device step 10). The backup screen's code makes no request (`tests/offlineColdStart.test.tsx` O1/O2).
 
 **Untrusted provider content (FR-GU-07).** Remote oEmbed title/creator/thumbnail/author-url fields are display-only untrusted data. `mapOembedResponse` (architecture §9.1) hardens them at the platform boundary (issue #13): `title`/`creator` are kept **verbatim** only within `MAX_METADATA_TEXT_LENGTH` (500) and otherwise coerced to `undefined` (not truncated — a partial hostile string still misleads); `thumbnailUrl`/`creatorUrl` are kept only when they parse as absolute `http(s)` URLs, so a `javascript:`/`data:`/relative value can never reach an `<Image>` or a link-out. Free text is never stripped/escaped at the boundary because React Native `<Text>` renders it literally, never as markup; `tests/guideRemoteContentSafeRender.test.tsx` pins that a hostile title renders as inert literal text and nothing executes.
 

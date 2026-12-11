@@ -893,3 +893,58 @@ describe('fix loop 1: coverage gaps', () => {
     expect(ids.indexOf('aa-first')).toBeLessThan(ids.indexOf('zz-last'));
   });
 });
+
+/**
+ * Fix loop 2 (re-verify of 60db5dd, non-blocking findings 1 and 2): the two
+ * document sentences this loop adds, pinned.
+ */
+describe('fix loop 2: what the digest does not see, and the export size limit', () => {
+  it('a file re-indented, compacted, with CRLF line endings or its top-level members reordered restores the same library', async () => {
+    const source = populatedDatabase();
+    const text = await backupText(source.connection);
+    const envelope = JSON.parse(text) as Record<string, unknown>;
+    const reordered = Object.fromEntries(Object.entries(envelope).reverse());
+    const variants = [
+      JSON.stringify(envelope),
+      JSON.stringify(envelope, null, 4),
+      text.replace(/\n/g, '\r\n'),
+      JSON.stringify(reordered, null, 2),
+    ];
+
+    const reference = seededDatabase();
+    expect((await restore(reference, text)).ok).toBe(true);
+    const expected = libraryDump(reference.connection);
+    for (const variant of variants) {
+      expect(variant).not.toBe(text);
+      const target = seededDatabase();
+      expect((await restore(target, variant)).ok).toBe(true);
+      expect(libraryDump(target.connection)).toStrictEqual(expected);
+    }
+  });
+
+  it('a row with its members reordered is damaged: the digest covers the parsed content in its order, not the bytes', async () => {
+    const source = populatedDatabase();
+    const text = await editBackup(
+      await backupText(source.connection),
+      (envelope) => {
+        const patterns = envelope.data.pattern!;
+        patterns[0] = Object.fromEntries(Object.entries(patterns[0]!).reverse());
+      },
+      { recompute: false },
+    );
+    const target = seededDatabase();
+    const before = dumpDatabase(target.connection);
+    expect(await restore(target, text)).toStrictEqual({ ok: false, reason: 'damaged' });
+    expect(dumpDatabase(target.connection)).toStrictEqual(before);
+  });
+
+  it('a library whose backup would be over 16 MiB is self-check-failed, so no file is saved', async () => {
+    const source = populatedDatabase();
+    source.connection.run(
+      'UPDATE pattern SET notes = ? WHERE id = (SELECT MIN(id) FROM pattern)',
+      ['n'.repeat(MAX_BACKUP_BYTES)],
+    );
+    const result = await backupServiceOver(source.connection).createBackup();
+    expect(result).toStrictEqual({ ok: false, reason: 'self-check-failed' });
+  });
+});
