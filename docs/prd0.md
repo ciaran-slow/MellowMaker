@@ -295,7 +295,10 @@ These decisions should be resolved in the issue that first implements them:
 7. ~~Whether analytics or crash reporting is appropriate and what privacy
    disclosure it requires.~~ Resolved (issue #13): **no analytics, crash
    reporting, or telemetry in PRD0**, and the app sends none of the maker's
-   patterns, notes, steps or progress anywhere. Two services still learn
+   patterns, notes or progress, and no step's text, anywhere. When the maker
+   taps a step's time badge, that time, in seconds, is handed to YouTube's
+   player in the page to seek to; what the player sends on is not established
+   (architecture §12's seek row). Two services still learn
    something from ordinary use: Expo's update service, from the launch-time
    update check, and YouTube, which sees each title lookup and each time a
    guide's video player opens, so it can tell which video, from which IP

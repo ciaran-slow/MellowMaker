@@ -3,8 +3,11 @@ import path from 'node:path';
 
 /**
  * Issue #13 (AC4 / PRD0 decision 7): analytics, crash reporting, and telemetry
- * are ABSENT in PRD0, and the app sends none of the maker's patterns, notes,
- * steps or progress anywhere. Two services still learn something from ordinary
+ * are ABSENT in PRD0, and the app sends none of the maker's patterns, notes or
+ * progress, and no step's text, anywhere. When the maker taps a step's time
+ * badge, that time, in seconds, is handed to YouTube's player in the page to
+ * seek to; what the player sends on is not established (architecture §12's
+ * seek row; this file does not test it). Two services still learn something from ordinary
  * use: Expo's update service, from the launch-time update check, and YouTube,
  * which sees each title lookup and each time a guide's video player opens, so
  * it can tell which video, from which IP address, and that it was in

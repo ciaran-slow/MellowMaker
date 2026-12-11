@@ -10,7 +10,7 @@ import {
 /**
  * How long the player may stay `loading` before the card falls through to the
  * error card with Try again and Open in YouTube (issue #133, owner decision
- * Q3 a). Offline, nothing else ends the wait.
+ * Q3 a). Offline, nothing else ends the wait (read; not observed on a phone).
  */
 export const PLAYER_READY_TIMEOUT_MS = 20_000;
 
@@ -130,7 +130,8 @@ export function useGuidePlayer(videoId: string): GuidePlayer {
   }, []);
 
   // The ready limit (issue #133, owner decision Q3 a). Offline, the in-app page
-  // loads but YouTube's script does not, and no player event ever arrives. One
+  // loads but YouTube's script does not, and no player event ever arrives (read;
+  // not observed on a phone). One
   // timer per loading attempt while the view is focused; the cleanup clears it
   // on ready, error, blur (`release`), unmount and retry/resume (a new
   // `attempt`), so each of those cancels it and retry/resume start a full 20 s.
@@ -154,6 +155,9 @@ export function useGuidePlayer(videoId: string): GuidePlayer {
       if (!live.current || status !== 'ready' || playerRef.current === null) {
         return;
       }
+      // The library injects `player.seekTo(<seconds>, true)` into the page, so
+      // the step's time reaches YouTube's player; what the player sends on after
+      // a seek is not established (architecture §12's seek row).
       playerRef.current.seekTo(videoOffsetMsToSeconds(ms), true);
     },
     [status],
