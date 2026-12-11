@@ -7,6 +7,7 @@ import {
   waitFor,
 } from 'expo-router/testing-library';
 
+import type { Repositories } from '@/data/contracts/appDatabase';
 import type { BackupFiles } from '@/data/contracts/backupFiles';
 import { createAppDatabase } from '@/platform/database/createAppDatabase';
 
@@ -29,11 +30,13 @@ let mockPickedText = '';
 /** When set, the folder and file pickers wait for the case to answer them. */
 let mockPickGate: Promise<void> | undefined;
 /** When set, the file picker answers this instead of the picked text. */
-let mockPickRefusal: 'unreadable' | undefined;
+let mockPickRefusal: 'unreadable' | 'cancelled' | undefined;
 /** When set, the folder picker's save answers this refusal. */
-let mockSaveRefusal: 'write-failed' | undefined;
+let mockSaveRefusal: 'write-failed' | 'cancelled' | undefined;
 /** How many times the folder picker was opened. */
 let mockSaveCalls = 0;
+/** How many times the file picker was opened. */
+let mockPickCalls = 0;
 const mockFiles: BackupFiles = {
   saveBackup: async (fileName) => {
     mockSaveCalls += 1;
@@ -43,6 +46,7 @@ const mockFiles: BackupFiles = {
       : { ok: false, reason: mockSaveRefusal };
   },
   pickBackupText: async () => {
+    mockPickCalls += 1;
     await mockPickGate;
     return mockPickRefusal === undefined
       ? { ok: true, text: mockPickedText }
@@ -50,12 +54,49 @@ const mockFiles: BackupFiles = {
   },
 };
 
+/** The repositories the app's database gate made last (fix loop 2: a failing commit). */
+let mockAppRepositories: Repositories | undefined;
+jest.mock('@/data/sqlite/createRepositories', () => {
+  const actual = jest.requireActual('@/data/sqlite/createRepositories');
+  return {
+    ...actual,
+    createRepositories: (...args: unknown[]) => {
+      const made = actual.createRepositories(...args);
+      mockAppRepositories = made;
+      return made;
+    },
+  };
+});
+
+/** When set, every SHA-256 (making and checking a backup) waits for it. */
+let digestGate: Promise<void> | undefined;
+const crypto = jest.requireMock('expo-crypto') as {
+  digestStringAsync: (...args: unknown[]) => Promise<string>;
+};
+const realDigest = crypto.digestStringAsync;
+crypto.digestStringAsync = async (...args: unknown[]) => {
+  await digestGate;
+  return realDigest(...args);
+};
+
 afterEach(() => {
   mockPickGate = undefined;
   mockPickRefusal = undefined;
   mockSaveRefusal = undefined;
   mockSaveCalls = 0;
+  mockPickCalls = 0;
+  digestGate = undefined;
+  jest.restoreAllMocks();
 });
+
+/** A gate the case opens itself. */
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
 
 jest.mock('@/platform/backup/expoBackupFiles', () => ({
   createExpoBackupFiles: () => mockFiles,
@@ -444,5 +485,187 @@ describe('back up or restore on the real router (issue #123)', () => {
       answer();
     });
     expect(await screen.findByText(/^Saved /)).toBeOnTheScreen();
+  });
+
+  /** Leaves for Guides and comes back by the Patterns tab and the button. */
+  async function leaveAndReturn(result: ReturnType<typeof renderRouter>) {
+    await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await openBackup(result);
+  }
+
+  /** No busy view, both actions usable. */
+  async function expectUsable() {
+    await act(async () => undefined);
+    expect(screen.queryByRole('progressbar')).not.toBeOnTheScreen();
+    for (const name of ['Back up now', 'Restore from a backup']) {
+      expect(screen.getByRole('button', { name }).props.accessibilityState).toMatchObject({
+        disabled: false,
+      });
+    }
+  }
+
+  describe('an action that ends after the maker left and came back clears its busy view (fix loop 2, B2)', () => {
+    it('Restore from a backup: the pick answers a valid backup after the return', async () => {
+      const database = await createAppDatabase();
+      mockPickedText = await backupText(populatedDatabase().connection);
+      const pick = gate();
+      mockPickGate = pick.promise;
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+      await openBackup(result);
+      await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+
+      await leaveAndReturn(result);
+      expect(
+        await screen.findByRole('progressbar', { name: 'Restoring your backup' }),
+      ).toBeOnTheScreen();
+      await act(async () => {
+        pick.open();
+      });
+
+      await expectUsable();
+      expect(screen.queryByText('Replace everything on this phone?')).not.toBeOnTheScreen();
+      // The button works again: a second press opens the picker and stages.
+      await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+      expect(await screen.findByText('Replace everything on this phone?')).toBeOnTheScreen();
+      expect(mockPickCalls).toBe(2);
+      expect(database.repositories.backup.libraryCounts()).toStrictEqual({
+        patterns: 6,
+        guides: 0,
+      });
+    });
+
+    it('Restore from a backup: the pick is cancelled after the return', async () => {
+      mockPickRefusal = 'cancelled';
+      const pick = gate();
+      mockPickGate = pick.promise;
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+      await openBackup(result);
+      await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+      await leaveAndReturn(result);
+      await act(async () => {
+        pick.open();
+      });
+      await expectUsable();
+    });
+
+    it('Restore from a backup: a picker refusal after the return shows nothing and leaves both usable', async () => {
+      mockPickRefusal = 'unreadable';
+      const pick = gate();
+      mockPickGate = pick.promise;
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+      await openBackup(result);
+      await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+      await leaveAndReturn(result);
+      await act(async () => {
+        pick.open();
+      });
+      await expectUsable();
+      expect(screen.queryByText(/We couldn't read that file/)).not.toBeOnTheScreen();
+    });
+
+    it('Restore from a backup: the file check finishes after the return', async () => {
+      mockPickedText = await backupText(populatedDatabase().connection);
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+      await openBackup(result);
+      const check = gate();
+      digestGate = check.promise;
+      await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+      await leaveAndReturn(result);
+      expect(
+        await screen.findByRole('progressbar', { name: 'Restoring your backup' }),
+      ).toBeOnTheScreen();
+      await act(async () => {
+        check.open();
+      });
+      await expectUsable();
+      expect(screen.queryByText('Replace everything on this phone?')).not.toBeOnTheScreen();
+    });
+
+    it('Back up now: the folder picker is cancelled after the return', async () => {
+      mockSaveRefusal = 'cancelled';
+      const save = gate();
+      mockPickGate = save.promise;
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+      await openBackup(result);
+      await fireEvent.press(screen.getByRole('button', { name: 'Back up now' }));
+      await leaveAndReturn(result);
+      expect(
+        await screen.findByRole('progressbar', { name: 'Saving your backup' }),
+      ).toBeOnTheScreen();
+      await act(async () => {
+        save.open();
+      });
+      await expectUsable();
+      expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+    });
+
+    it('Back up now: the backup is made after the return, and no folder picker opens', async () => {
+      const result = renderRouter(routes, { initialUrl: '/patterns' });
+      await result;
+      await openBackup(result);
+      const make = gate();
+      digestGate = make.promise;
+      await fireEvent.press(screen.getByRole('button', { name: 'Back up now' }));
+      await leaveAndReturn(result);
+      expect(
+        await screen.findByRole('progressbar', { name: 'Saving your backup' }),
+      ).toBeOnTheScreen();
+      await act(async () => {
+        make.open();
+      });
+      await expectUsable();
+      expect(mockSaveCalls).toBe(0);
+      // And Back up now works again.
+      await fireEvent.press(screen.getByRole('button', { name: 'Back up now' }));
+      expect(await screen.findByText(/^Saved /)).toBeOnTheScreen();
+      expect(mockSaveCalls).toBe(1);
+    });
+  });
+
+  it('backup: a restore that fails to commit after the maker left is shown on return (fix loop 2)', async () => {
+    const database = await createAppDatabase();
+    const result = renderRouter(routes, { initialUrl: '/patterns' });
+    await result;
+    // The gate's own repositories, before any fixture makes others.
+    const app = mockAppRepositories!;
+    await openBackup(result);
+    mockPickedText = await backupText(populatedDatabase().connection);
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore from a backup' }));
+    await screen.findByText('Replace everything on this phone?');
+    const commit = jest
+      .spyOn(app.backup, 'commitRestore')
+      .mockReturnValue({ ok: false, reason: 'write-failed' });
+
+    const restore = screen.getByRole('button', { name: 'Restore' });
+    const guides = screen.getByRole('tab', { name: 'Guides' });
+    await act(async () => {
+      restore.props.onClick({ nativeEvent: {} });
+      guides.props.onClick({ nativeEvent: {} });
+    });
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/guides');
+    });
+    await waitFor(() => {
+      expect(commit).toHaveBeenCalledTimes(1);
+    });
+
+    await openBackup(result);
+    expect(
+      await screen.findByRole('alert', {
+        name: "We couldn't restore it. Nothing on this phone was changed.",
+      }),
+    ).toBeOnTheScreen();
+    expect(database.repositories.backup.libraryCounts()).toStrictEqual({
+      patterns: 6,
+      guides: 0,
+    });
   });
 });

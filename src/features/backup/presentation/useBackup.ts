@@ -42,6 +42,10 @@ export type BackupStatus =
  *   shown on their next visit, once (owner decision on #123, fix loop 1:
  *   "Show it when I come back"). It lives in this screen's state, so the
  *   remount after a restore drops it with everything else.
+ * - An action that ends with nothing to show (a cancel, a result dropped
+ *   because the maker left) returns the screen to idle, whatever visit it
+ *   started on: a maker who came back while it ran sees the busy view
+ *   (`enter`), and it must not outlive the action (fix loop 2, B2).
  */
 export function useBackup() {
   const { backup } = useRepositories();
@@ -111,9 +115,12 @@ export function useBackup() {
     staged.current = undefined;
     const started = visit.current;
     setStatus({ kind: 'working', action: 'save' });
+    /** Set by every path that shows (or keeps) an outcome; any other end is idle. */
+    let reported = false;
     try {
       if (files === undefined) {
         finish({ kind: 'refused', message: backupFailureMessage('unavailable') });
+        reported = true;
         return;
       }
       const created = await backup.createBackup();
@@ -123,18 +130,22 @@ export function useBackup() {
       }
       if (!created.ok) {
         finish({ kind: 'refused', message: backupFailureMessage(created.reason) });
+        reported = true;
         return;
       }
       const saved = await files.saveBackup(created.fileName, created.text);
       if (saved.ok) {
         deliver({ kind: 'done', message: savedMessage(saved.folderName, saved.fileName) }, started);
+        reported = true;
       } else if (saved.reason !== 'cancelled') {
         deliver({ kind: 'refused', message: backupFailureMessage(saved.reason) }, started);
-      } else if (visit.current === started) {
-        setStatus({ kind: 'idle' });
+        reported = true;
       }
     } finally {
       running.current = undefined;
+      if (!reported) {
+        setStatus({ kind: 'idle' });
+      }
     }
   }, [backup, deliver, files, finish]);
 
@@ -146,9 +157,12 @@ export function useBackup() {
     staged.current = undefined;
     const started = visit.current;
     setStatus({ kind: 'working', action: 'restore' });
+    /** Set by every path that shows an outcome or the confirmation; any other end is idle. */
+    let reported = false;
     try {
       if (files === undefined) {
         finish({ kind: 'refused', message: restoreRefusalMessage('unavailable') });
+        reported = true;
         return;
       }
       const picked = await files.pickBackupText();
@@ -156,10 +170,9 @@ export function useBackup() {
         return;
       }
       if (!picked.ok) {
-        if (picked.reason === 'cancelled') {
-          setStatus({ kind: 'idle' });
-        } else {
+        if (picked.reason !== 'cancelled') {
           finish({ kind: 'refused', message: restoreRefusalMessage(picked.reason) });
+          reported = true;
         }
         return;
       }
@@ -169,6 +182,7 @@ export function useBackup() {
       }
       if (!prepared.ok) {
         finish({ kind: 'refused', message: restoreRefusalMessage(prepared.reason) });
+        reported = true;
         return;
       }
       staged.current = prepared.staged;
@@ -177,8 +191,12 @@ export function useBackup() {
         staged: prepared.staged,
         phone: backup.libraryCounts(),
       });
+      reported = true;
     } finally {
       running.current = undefined;
+      if (!reported) {
+        setStatus({ kind: 'idle' });
+      }
     }
   }, [backup, files, finish]);
 
@@ -196,6 +214,7 @@ export function useBackup() {
     // starts on the next task, after the busy view is rendered. The press
     // handler itself returns at once.
     setTimeout(() => {
+      let reported = false;
       try {
         const committed = backup.commitRestore(ready);
         if (committed.ok) {
@@ -204,8 +223,13 @@ export function useBackup() {
         } else {
           deliver({ kind: 'refused', message: restoreRefusalMessage(committed.reason) }, started);
         }
+        reported = true;
       } finally {
         running.current = undefined;
+        if (!reported) {
+          // Only a throw gets here (#141): end the busy view rather than keep it.
+          setStatus({ kind: 'idle' });
+        }
       }
     }, 0);
   }, [backup, deliver, session]);
