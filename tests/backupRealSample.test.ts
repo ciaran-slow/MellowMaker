@@ -14,7 +14,7 @@ import {
  * Every other backup fixture is written by this repository's own code, so it
  * cannot show that a file a real phone wrote restores. Fix loop 1: the sample
  * is the iPhone's own backup of its throwaway library (device script step 1 in
- * `docs/runbooks/deferred-smokes/123-issue-123.md`, asked as step 7), so no
+ * `docs/runbooks/deferred-smokes/123-issue-123.md`, asked as step 8), so no
  * phone is cleared to make it. The owner's Q8 answer named Android; the change
  * is put to the owner. It is committed at `REAL_SAMPLE`. The repository is
  * public: the sample must hold nothing private.
