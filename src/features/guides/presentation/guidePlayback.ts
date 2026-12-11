@@ -24,10 +24,12 @@ export function videoOffsetMsToSeconds(ms: number): number {
  * Maps a `react-native-youtube-iframe` `onError` reason to display text
  * (FR-GU-06). The reason is one of
  * `'invalid_parameter' | 'HTML5_error' | 'video_not_found' | 'embed_not_allowed'`;
- * unknown/absent reasons (including a WebView load failure when offline) fall
- * through to the connectivity message, so offline is reported honestly without a
- * NetInfo dependency. Returned strings are display-only and never rendered as
- * markup.
+ * unknown/absent reasons fall through to the connectivity message, so offline is
+ * reported honestly without a NetInfo dependency. Offline reaches it as an
+ * absent reason: the library does not pass the web view's own load errors on,
+ * and the in-app page loads offline while YouTube's script does not, so
+ * `useGuidePlayer`'s 20 s ready limit reports it (issue #133). Returned strings
+ * are display-only and never rendered as markup.
  */
 export function playbackErrorMessage(reason: string | undefined): string {
   switch (reason) {
@@ -36,7 +38,7 @@ export function playbackErrorMessage(reason: string | undefined): string {
     case 'embed_not_allowed':
       return "This video's owner doesn't allow it to play here. Open it in YouTube; your saved steps below still work.";
     default:
-      // 'invalid_parameter', 'HTML5_error', an offline WebView load failure, or
+      // 'invalid_parameter', 'HTML5_error', the ready limit's absent reason, or
       // anything else: a connection may be required, but the steps work offline.
       return 'The video couldn’t load — a connection may be required. Your saved steps below work offline.';
   }

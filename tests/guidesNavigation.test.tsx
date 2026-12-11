@@ -11,6 +11,7 @@ import { createAppDatabase } from '@/platform/database/createAppDatabase';
 import {
   getLastYoutubeProps,
   mockSeekTo,
+  resetYoutubeIframeMock,
   youtubePlayerLiveCount,
 } from './support/youtubeIframeMock';
 
@@ -459,6 +460,108 @@ describe('guides navigation', () => {
     expect(
       await screen.findByRole('header', { name: 'Amigurumi Basics' }),
     ).toBeOnTheScreen();
+  });
+
+  // Issue #133, Q3 (a): the 20 s ready limit is a focus-scoped timer. Leaving by
+  // the tab bar must cancel it (the view stays mounted, only blurred), and
+  // returning must start a fresh 20 s. Fake timers: `findBy`/`waitFor` advance
+  // the clock in small steps while they poll, so the figures below keep a
+  // margin of a second either side rather than counting exact milliseconds.
+  describe('the player ready limit across leaving by the tab bar (issue #133)', () => {
+    const LIMIT_MS = 20_000;
+
+    beforeEach(() => {
+      // The previous case's router tree is unmounted after the shared reset
+      // in tests/setup.ts, which can leave the live count at -1 (seen here
+      // after the resume case above).
+      resetYoutubeIframeMock();
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    async function advance(ms: number): Promise<void> {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    }
+
+    async function openGuide() {
+      const database = await createAppDatabase();
+      const created = database.repositories.guides.saveImportedGuide({
+        guide: {
+          videoId: 'dQw4w9WgXcQ',
+          sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          title: 'Amigurumi Basics',
+          creator: 'Yarn Co',
+        },
+        steps: [{ instruction: 'Make a magic ring', origin: 'user' }],
+      });
+      const result = renderRouter(routes, {
+        initialUrl: `/guides/${created.guide.id}`,
+      });
+      await result;
+      await screen.findByRole('header', { name: 'Amigurumi Basics' });
+      expect(screen.getByText('Loading video…')).toBeOnTheScreen();
+
+      return { result, guideId: created.guide.id };
+    }
+
+    async function leaveByTabBar(): Promise<void> {
+      await fireEvent.press(screen.getByRole('tab', { name: 'Patterns' }));
+      await waitFor(() => {
+        expect(youtubePlayerLiveCount()).toBe(0);
+      });
+    }
+
+    async function returnToGuide(result: { getPathname(): string }, guideId: string) {
+      await fireEvent.press(screen.getByRole('tab', { name: 'Guides' }));
+      await fireEvent.press(
+        await screen.findByLabelText('Amigurumi Basics. By Yarn Co'),
+      );
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(`/guides/${guideId}`);
+      });
+      await waitFor(() => {
+        expect(youtubePlayerLiveCount()).toBeGreaterThan(0);
+      });
+    }
+
+    it('U5: leaving at 10 s and returning 20 s later shows Loading, then a fresh 20 s runs', async () => {
+      const { result, guideId } = await openGuide();
+
+      await advance(10_000);
+      await leaveByTabBar();
+      await advance(LIMIT_MS);
+      await returnToGuide(result, guideId);
+
+      expect(screen.getByText('Loading video…')).toBeOnTheScreen();
+      expect(screen.queryByText('Video can’t play right now')).toBeNull();
+
+      await advance(LIMIT_MS - 1_000);
+      expect(screen.getByText('Loading video…')).toBeOnTheScreen();
+      await advance(2_000);
+      expect(screen.getByText('Video can’t play right now')).toBeOnTheScreen();
+    });
+
+    it('U5b: leaving at 10 s and returning 5 s later, the first visit\'s timer does not fire on the second', async () => {
+      const { result, guideId } = await openGuide();
+
+      await advance(10_000);
+      await leaveByTabBar();
+      await advance(5_000);
+      await returnToGuide(result, guideId);
+
+      // The first visit's timer, had it survived the blur, would fire about
+      // 5 s from here.
+      await advance(LIMIT_MS - 1_000);
+      expect(screen.getByText('Loading video…')).toBeOnTheScreen();
+      expect(screen.queryByText('Video can’t play right now')).toBeNull();
+      await advance(2_000);
+      expect(screen.getByText('Video can’t play right now')).toBeOnTheScreen();
+    });
   });
 
   // Issue #73 — every back control navigates to its route's parent, from every

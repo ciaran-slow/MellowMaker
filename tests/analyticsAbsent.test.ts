@@ -3,14 +3,21 @@ import path from 'node:path';
 
 /**
  * Issue #13 (AC4 / PRD0 decision 7): analytics, crash reporting, and telemetry
- * are ABSENT in PRD0 — the app sends no maker content and no usage data (the
- * update check is the stated exception, architecture §12). This guard enforces that
+ * are ABSENT in PRD0, and the app sends none of the maker's patterns, notes or
+ * progress, and no step's text, anywhere. When the maker taps a step's time
+ * badge, that time, in seconds, is handed to YouTube's player in the page to
+ * seek to; what the player sends on is not established (architecture §12's
+ * seek row; this file does not test it). Two services still learn something from ordinary
+ * use: Expo's update service, from the launch-time update check, and YouTube,
+ * which sees each title lookup and each time a guide's video player opens, so
+ * it can tell which video, from which IP address, and that it was in
+ * MellowMaker (architecture §12; wording by owner decision on #133). This guard enforces that
  * resolved decision at the dependency and Expo-plugin level: no known
  * analytics/telemetry/crash SDK may be declared. The no-egress arm is discharged
  * by the #12 offline suite and the oEmbed pure-request-URL test (the key-free
  * oEmbed lookup is the one request application code builds itself; the
- * thumbnail and player loads are listed in architecture §12); this file does
- * not re-walk it.
+ * thumbnail and player loads are listed in architecture §12 and
+ * `tests/hostInventory.test.ts`); this file does not re-walk it.
  */
 
 const repoRoot = path.resolve(__dirname, '..');

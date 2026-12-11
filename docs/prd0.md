@@ -294,8 +294,15 @@ These decisions should be resolved in the issue that first implements them:
    `docs/architecture.md` §9.
 7. ~~Whether analytics or crash reporting is appropriate and what privacy
    disclosure it requires.~~ Resolved (issue #13): **no analytics, crash
-   reporting, or telemetry in PRD0** — the app itself sends no maker content
-   anywhere, and no usage data except the launch-time update check; the
+   reporting, or telemetry in PRD0**, and the app sends none of the maker's
+   patterns, notes or progress, and no step's text, anywhere. When the maker
+   taps a step's time badge, that time, in seconds, is handed to YouTube's
+   player in the page to seek to; what the player sends on is not established
+   (architecture §12's seek row). Two services still learn
+   something from ordinary use: Expo's update service, from the launch-time
+   update check, and YouTube, which sees each title lookup and each time a
+   guide's video player opens, so it can tell which video, from which IP
+   address, and that it was in MellowMaker (owner decision on #133). The
    phone's own backup, under the maker's settings,
    can copy the app's data to the maker's account or computer
    (`docs/architecture.md` §12; NFR-13).

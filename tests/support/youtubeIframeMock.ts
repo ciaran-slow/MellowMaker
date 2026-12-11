@@ -14,6 +14,9 @@ type CapturedProps = {
   onError?: (reason: string) => void;
   videoId?: string;
   height?: number;
+  useLocalHTML?: boolean;
+  baseUrlOverride?: string;
+  webViewProps?: Record<string, unknown>;
 };
 
 /** Imperative seek spy exposed through the player ref. */
