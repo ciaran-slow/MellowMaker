@@ -1742,7 +1742,7 @@ describe('PatternViewerScreen', () => {
       // change and the unmount share one outer `act`: the inner act is nested,
       // so React resolves it without a task hop and commits the unmount before
       // the outer act first yields. The attempt is therefore ALWAYS pending at
-      // unmount. With an awaited `fireEvent` before `unmount()` it could run
+      // unmount. With an awaited `fireEvent` ahead of the unmount it could run
       // early, and then a missing cleanup left this case green (#92).
       await act(async () => {
         list.props.onContentSizeChange(390, 3000);
