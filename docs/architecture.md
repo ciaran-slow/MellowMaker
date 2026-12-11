@@ -2338,6 +2338,24 @@ drives the viewer's restore past its first hop must fire the list's `onScroll`
 with the offset the hop asked for before the next fill batch (issue #100), or the
 render window never moves and every implementation plateaus at the same row.
 
+**On real timers, every awaited RNTL `act` or `fireEvent` is a task boundary.**
+RNTL 14.0.1 runs every handler inside React's async `act` (`fire-event.js:92`,
+`act.js:68-69`), and React 19.2.3 ends each outermost async `act` with
+`enqueueTask`, which is `require('timers').setImmediate`
+(`react.development.js:526-547`, `:806-880`) (read, installed source). A
+pending `setTimeout(…, 0)`, such as the viewer's deferred restore attempt, runs
+in that hop whenever 1 ms has passed since it was armed, which is likelier under
+CPU load. Issue #92's flakes were this: the attempt ran between two awaited
+events that one native commit delivers in one JS entry. So in a suite on real
+timers, fire the events one commit delivers in **one** `act` (call the props
+directly), then flush the deferred task explicitly, as
+`tests/PatternViewerScreen.test.tsx`'s `fireBatchInOneAct` does.
+`FORCE_ACT_YIELD=1 npx jest --runInBand tests/PatternViewerScreen.test.tsx`
+turns that hop into a 2 ms timer, so a pending attempt runs at every awaited
+`act`, and a case that assumes it did not goes red on every run (pinned by the
+switch's own canary case, defined only when the switch is set). Use it to check
+a new case in that file for this race.
+
 Node SQLite and that mock prove SQLite schema, query, transaction, foreign-key,
 and migration behavior plus adapter JS wiring. Neither proves the `expo-sqlite`
 native bridge. Maestro covers installed-app behavior on iOS and Android:
