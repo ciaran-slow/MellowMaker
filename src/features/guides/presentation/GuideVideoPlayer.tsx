@@ -12,8 +12,12 @@ const PLAYBACK_FAILED_TITLE = 'Video can’t play right now';
  * The address the in-app player page runs at (issue #133). The page is the
  * library's own template, built into the app (`useLocalHTML`), so nothing is
  * downloaded to show it; before #133 it came from the library author's GitHub
- * Pages site. This address is never requested: the web view only uses it as
- * the page's origin, so YouTube receives it as the `Referer`. YouTube asks an
+ * Pages site. The app and its libraries make no request to this address
+ * (read: `react-native-webview` hands it to the platform as the page's base,
+ * `loadHTMLString:baseURL:` / `loadDataWithBaseURL`); whether the platform web
+ * views or YouTube's script in the page ever contact it is not established,
+ * and nothing found does (architecture §12). As the page's origin it is what
+ * YouTube is documented to receive as the `Referer`. YouTube asks an
  * embedded player in an app to identify itself that way, as `https://` plus
  * the app's store id (https://developers.google.com/youtube/terms/required-minimum-functionality,
  * "API Client Identity and Credentials"). It is `ios.bundleIdentifier` and

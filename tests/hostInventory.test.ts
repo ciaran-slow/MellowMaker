@@ -32,6 +32,19 @@ import { parseSource, syntaxErrors } from './support/parseSource';
  * none of which contains `://`, a `require()` of one of the C4 modules, a call
  * through an alias (`const get = fetch; get(u)`), or a request a dependency
  * makes on its own (the update check, YouTube's player: §12 lists those).
+ * Also not claimed (#133 verify, each planted and not reported): `Linking`
+ * reached through a namespace or default import of `react-native`
+ * (`import * as RN …; RN.Linking.openURL(u)`); a re-export or dynamic import of
+ * a C4 module (`export { WebView } from 'react-native-webview'`,
+ * `import('react-native-webview')`, `import W = require(…)`); a `source` whose
+ * `uri` arrives through a variable or an array (`source={s}`,
+ * `source={[{ uri: u }]}`); `<Image src={u} />`; `Image.getSize(u, …)`;
+ * `navigator.sendBeacon(u)`; an expo-router `router.push(u)` of an outside URL;
+ * and `<SvgUri uri={u} />`. None of these is in `src/` today (the reviewer's
+ * grep). And what the app hands to the page by `injectJavaScript` (a tapped
+ * step's time, through the library's `seekTo`) is not a carrier here; §12's
+ * table has a row for it, naming `useGuidePlayer.ts` without its `src/` path so
+ * T6's file match stays the list of files that make or cause a request.
  *
  * The inventory is matched by file, carrier and text, not by line, so an edit
  * nearby does not churn it (plan D4). A new site is red until it is classified
@@ -124,7 +137,7 @@ export const INVENTORY: readonly InventoryRow[] = [
     carrier: 'C1',
     text: 'https://com.ciaranslow.mellowmaker',
     requests: false,
-    role: "the in-app page's base address: its origin and Referer, never requested",
+    role: "the in-app page's base address, its origin and Referer: the app and its libraries make no request to it (read); whether the platform web views do is not established",
   },
   {
     file: 'src/features/guides/presentation/useGuidePlayer.ts',
