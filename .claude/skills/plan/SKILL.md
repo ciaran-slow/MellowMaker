@@ -84,7 +84,11 @@ architecture decision and produces a recorded decision plus doc edits — not a
 feature PR. Follow `docs/runbooks/decision-issues.md` instead of the code-plan
 flow below (research and frame the options, escalate the product/compliance
 call to the user, then record the approved decision docs-only). The `labels`
-field is already in the `gh issue view` call above; read it.
+field is already in the `gh issue view` call above; read it. **If the owner's
+decision is already posted on the issue and what is left is a code change**,
+plan it as a feature (`stage: plan`), say so in the plan's first lines, and ask
+the orchestrator to remove the label so verify reviews a feature PR. #132's plan
+did this, and its verify read the label's removal as the reason.
 
 Three points that decide whether the framing is any use, all from that runbook:
 **you may add, split, or reject options the issue did not list** — research that
@@ -430,7 +434,13 @@ Use this structure:
 4. **Persistence and offline behavior** — schema/migration work, transaction
    boundaries, restart behavior, and network-loss behavior when applicable.
 5. **UI and accessibility** — screens/components, loading/empty/error states,
-   accessibility labels/roles, touch behavior, motion, and vision tokens.
+   accessibility labels/roles, touch behavior, motion, and vision tokens. What a
+   screen reader or the OS does with an element is a claim about a library or
+   the platform: give it an evidence label (build skill §8) or leave it out. The
+   build copies this section into records. #132's plan said the paste screen's
+   line was "never focusable or announced on its own". The build copied it into
+   the deferred-smoke entry and the PR body, and the review found React Native's
+   `Text.js` makes it a VoiceOver stop on iOS.
 6. **Tests and verification** — concrete automated cases and an end-to-end
    smoke scenario using commands that actually exist in the repository.
 7. **Decisions and risks** — resolved trade-offs, dependency/EAS impact, and
