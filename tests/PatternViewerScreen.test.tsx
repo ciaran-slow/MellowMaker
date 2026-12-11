@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import timers from 'node:timers';
 
 import {
   act,
@@ -30,6 +31,43 @@ import { PatternViewerScreen } from '@/features/patterns/presentation/PatternVie
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+
+// Opt-in forced yield (issue #92). Every awaited RNTL `act`/`fireEvent` ends
+// with React's `enqueueTask`, a `setImmediate` read from Node's `timers` module
+// at React's first `act` in this file. Under real timers a pending 0 ms timer
+// (the viewer's deferred restore attempt) runs in that hop whenever 1 ms has
+// passed, which depends on load. `FORCE_ACT_YIELD=1` turns the hop into a 2 ms
+// timer, so the pending attempt runs at EVERY awaited `act`: a case that assumes
+// it did not goes red on every run instead of at random. Off by default, so
+// normal runs and CI see neither the patch nor the canary. The default import
+// is the module object React reads; `import * as` would be a copy.
+const FORCE_ACT_YIELD = process.env.FORCE_ACT_YIELD === '1';
+
+if (FORCE_ACT_YIELD) {
+  const realSetImmediate = timers.setImmediate;
+  const realSetTimeout = timers.setTimeout;
+  timers.setImmediate = ((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
+    realSetTimeout(callback, 2, ...args)) as unknown as typeof timers.setImmediate;
+  // `--runInBand` shares one process (and this module) across test files.
+  afterAll(() => {
+    timers.setImmediate = realSetImmediate;
+  });
+
+  describe('FORCE_ACT_YIELD canary (issue #92)', () => {
+    it('runs a 0 ms timer armed inside an act before that act resolves', async () => {
+      // If React stops reading `timers.setImmediate`, the switch would silently
+      // do nothing; this goes red instead.
+      let fired = false;
+      await act(() => {
+        setTimeout(() => {
+          fired = true;
+        }, 0);
+      });
+
+      expect(fired).toBe(true);
+    });
+  });
+}
 
 // The isolated screen renders outside a navigator, so router focus and
 // navigation are stubbed; the navigation suite exercises the real router.
