@@ -773,9 +773,9 @@ chapters, and descriptions are never retrieved by MellowMaker — no API, no
 scraping, no `timedtext`. What changes is only that the app will *accept* such
 text when **the maker** selects it in YouTube's own UI, on a page they are
 lawfully viewing, and pastes it into their own local guide. The app performs no
-access, no automation, and no reproduction of its own, and the text never leaves
-the device (NFR-13). This is materially the same content FR-GU-03 already lets a
-maker type by hand; accepting a paste changes the ergonomics, not what is stored.
+access, no automation, and no reproduction of its own, and the app sends none of
+the text anywhere (NFR-13). This is materially the same content FR-GU-03
+already lets a maker type by hand; accepting a paste changes the ergonomics, not what is stored.
 
 **Description chapters are the primary source; transcript cues are the fallback.**
 Both are accepted behind **one auto-detecting paste field** — the maker is never
@@ -1016,9 +1016,10 @@ wrote, or one kept in a notes app or on a web page — by pasting it into one
 field. It is the pattern-side sibling of §9.2's guide paste, under the same
 contract: **the app fetches nothing and runs no model.** The text arrives through
 the OS paste menu into a plain `TextInput` (no `expo-clipboard`, for §9.2's iOS
-"Allow Paste" reason), is parsed on the phone by a pure function, and never
-leaves the device (NFR-13). §15's "model-assisted cleanup" non-goal is unchanged:
-the parser is closed-list heuristics, and the review is the correction surface.
+"Allow Paste" reason), is parsed on the phone by a pure function, and the app
+sends none of it anywhere (NFR-13). §15's "model-assisted cleanup" non-goal is
+unchanged: the parser is closed-list heuristics, and the review is the
+correction surface.
 
 **Flow.** "Paste a pattern" sits on the New pattern form only (owner decision 4,
 A) and pushes the hidden route `/patterns/paste` (`PastePatternScreen`,

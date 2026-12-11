@@ -99,8 +99,8 @@ export function PastePatternScreen() {
         Paste a pattern
       </Text>
       <Text className="text-label text-ink opacity-70">
-        MellowMaker reads this text on your phone. Nothing is sent anywhere, and
-        only what you keep is saved.
+        MellowMaker reads this text on your phone and doesn&apos;t send it
+        anywhere. Only what you keep is saved.
       </Text>
 
       {/*

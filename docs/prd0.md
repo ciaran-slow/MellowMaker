@@ -308,8 +308,9 @@ These decisions should be resolved in the issue that first implements them:
    of YouTube and derives timestamped steps from it — **description chapters as
    the primary source, transcript cues as the fallback, behind one auto-detecting
    paste field** — storing only the text that becomes a step and never the raw
-   paste; **the app still fetches nothing and nothing leaves the device**
-   (NFR-13). A guide converts to a pattern as a **notes-only snapshot**: the steps
+   paste; **the app still fetches no transcript, caption, chapter or
+   description, and sends none of the pasted text anywhere** (NFR-13). A guide
+   converts to a pattern as a **notes-only snapshot**: the steps
    are copied in order, the source link is recorded in `pattern.notes`, there is
    **no** foreign key and **no** migration, and deleting the guide leaves the
    pattern untouched. **Model-assisted (LLM) cleanup is deferred with no backend
