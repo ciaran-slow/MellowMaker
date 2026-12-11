@@ -8,10 +8,11 @@ type Hit = { file: string; line: number; words: string[]; text: string };
 
 // A CommonJS repo script, like `check-stage-provenance.js`, not app source.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { ABSOLUTE_WORDS, absoluteClaims, inScope } = require('../scripts/absolute-claims.js') as {
+const { ABSOLUTE_WORDS, absoluteClaims, inScope, sourceProse } = require('../scripts/absolute-claims.js') as {
   ABSOLUTE_WORDS: string[];
   absoluteClaims: (diffText: string) => Hit[];
   inScope: (file: string) => boolean;
+  sourceProse: (text: string) => string[];
 };
 
 function diffOf(file: string, hunkHeader: string, lines: string[]): string {
@@ -109,20 +110,25 @@ describe('scripts/absolute-claims.js', () => {
     ]);
   });
 
-  it('scans README.md and top-level docs only: runbooks, smoke entries, skills and code are out of scope', () => {
-    expect(['README.md', 'docs/architecture.md', 'docs/prd0.md', 'docs/vision.md'].map(inScope)).toStrictEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
+  it('scans README.md, top-level docs, deferred-smoke entries and src/ source; not other runbooks, skills or tests', () => {
+    expect(
+      [
+        'README.md',
+        'docs/architecture.md',
+        'docs/prd0.md',
+        'docs/vision.md',
+        'docs/runbooks/deferred-smokes/111-issue-111.md',
+        'src/app/index.tsx',
+        'src/features/patterns/presentation/patternPasteLabels.ts',
+      ].map(inScope),
+    ).toStrictEqual([true, true, true, true, true, true, true]);
     expect(
       [
         'docs/runbooks/test-debt.md',
-        'docs/runbooks/deferred-smokes/111-issue-111.md',
+        'docs/runbooks/smoke-verification.md',
         '.claude/skills/build/SKILL.md',
-        'src/app/index.tsx',
         'tests/analyticsAbsent.test.ts',
+        'src/assets/readme.md',
         'notes/README.md',
       ].map(inScope),
     ).toStrictEqual([false, false, false, false, false, false]);
@@ -131,6 +137,101 @@ describe('scripts/absolute-claims.js', () => {
       diffOf('docs/runbooks/test-debt.md', '@@ -1,0 +1 @@', ['+Never merge without this.']),
     );
     expect(outOfScope).toStrictEqual([]);
+  });
+
+  /**
+   * Issue #132 retro. PR #138's plan said the paste screen's line was "never
+   * focusable or announced on its own"; the build copied it into the entry with
+   * no evidence label, and the first review found React Native's `Text.js` makes
+   * a `<Text>` a VoiceOver element on iOS. The entry was out of scope, so the
+   * build's own run of this script listed nothing.
+   */
+  it("lists PR #138's false screen-reader sentence from its deferred-smoke entry", () => {
+    // Commit d6b1356, `docs/runbooks/deferred-smokes/132-issue-132.md` lines 26-27, verbatim.
+    const diff = diffOf('docs/runbooks/deferred-smokes/132-issue-132.md', '@@ -0,0 +26,2 @@', [
+      '+- **Screen reader:** the line is static text, never focusable or announced on its',
+      '+  own, and no role or label changes, so there is no VoiceOver or TalkBack step.',
+    ]);
+
+    expect(absoluteClaims(diff)).toStrictEqual([
+      {
+        file: 'docs/runbooks/deferred-smokes/132-issue-132.md',
+        line: 26,
+        words: ['never'],
+        text: '- **Screen reader:** the line is static text, never focusable or announced on its',
+      },
+    ]);
+  });
+
+  /**
+   * Issue #132 retro. Both reviews of PR #138 found that a second sentence
+   * beside the narrowed line (`<Text>Nothing ever leaves your phone.</Text>`,
+   * the first review's V5) kept every test green and was listed by nothing.
+   */
+  it("lists the paste screen's line from PR #138's own diff, and a planted sentence beside it", () => {
+    // Commit 3ff1807's hunk of `PastePatternScreen.tsx`, verbatim, plus V5 (line 105).
+    const diff = diffOf(
+      'src/features/patterns/presentation/PastePatternScreen.tsx',
+      '@@ -99,8 +99,9 @@ export function PastePatternScreen() {',
+      [
+        '         Paste a pattern',
+        '       </Text>',
+        '       <Text className="text-label text-ink opacity-70">',
+        '-        MellowMaker reads this text on your phone. Nothing is sent anywhere, and',
+        '-        only what you keep is saved.',
+        '+        MellowMaker reads this text on your phone and doesn&apos;t send it',
+        '+        anywhere. Only what you keep is saved.',
+        '       </Text>',
+        '+      <Text>Nothing ever leaves your phone.</Text>',
+        ' ',
+        '       {/*',
+      ],
+    );
+
+    expect(absoluteClaims(diff).map((hit) => [hit.line, hit.words, hit.text])).toStrictEqual([
+      [103, ['only'], 'anywhere. Only what you keep is saved.'],
+      [105, ['nothing'], '<Text>Nothing ever leaves your phone.</Text>'],
+    ]);
+  });
+
+  it("reads a source line's strings, JSX text and lines of text, not its code", () => {
+    expect(sourceProse("  title: 'Only the steps you keep',")).toStrictEqual(['Only the steps you keep']);
+    expect(sourceProse(`    : "We couldn't save that pattern. Nothing was saved.";`)).toStrictEqual([
+      "We couldn't save that pattern. Nothing was saved.",
+    ]);
+    expect(sourceProse('        Tap "Save" to keep only these steps.')).toStrictEqual([
+      'Tap Save to keep only these steps.',
+    ]);
+    for (const code of [
+      '  return items.every((item) => item.done);',
+      '  | never',
+      '      pointerEvents="none"',
+      "  kind: 'none',",
+      "  case 'none':",
+      '  const only = steps.length === 1;',
+      '  // only the first section is shown',
+      '   * never called twice',
+      '  if (isReady) {',
+    ]) {
+      expect([code, sourceProse(code)]).toStrictEqual([code, []]);
+    }
+  });
+
+  it('skips block comments in source, including one opened on an unchanged line', () => {
+    const diff = diffOf('src/features/patterns/presentation/PatternViewerScreen.tsx', '@@ -10,4 +10,7 @@', [
+      '       {/*',
+      '         The policy lives in the hook.',
+      '+        It may only name the last measured row, and',
+      '+        every row reaches it. */}',
+      '+      <Text>Your pattern is saved on this device. Nothing was changed.</Text>',
+      '+      /* never inline */ <Text>Only this line counts.</Text>',
+      '       </View>',
+    ]);
+
+    expect(absoluteClaims(diff).map((hit) => [hit.line, hit.words])).toStrictEqual([
+      [14, ['nothing']],
+      [15, ['only']],
+    ]);
   });
 
   it('exits 2 with a usage line when no range is given', () => {

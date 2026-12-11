@@ -219,8 +219,8 @@ wrong. #81's D-1, D-2 and R-1 were all actions with no event behind them.
 For a call that sites must opt into (build §6), check for the walk guard that
 finds sites by behaviour. Per-site tests alone are a finding (#105).
 
-For a PR that changes `README.md` or `docs/*.md`, run
-`node scripts/absolute-claims.js` on the diff under review: `origin/main...HEAD`,
+For a PR that changes `README.md`, `docs/*.md`, a deferred-smoke entry or text
+under `src/`, run `node scripts/absolute-claims.js` on the diff under review: `origin/main...HEAD`,
 or on a re-verify, the loop's range. Check each hit against the test or evidence
 label the PR names for it (build skill §8). A hit with neither is a finding, and
 so is a label that says more than its evidence. For a change to what the
@@ -336,7 +336,11 @@ build to paste, read the criteria of every issue the PR closes or will close.
 Give each clause its evidence label (build skill §8). #111's second review
 wrote #127's backup sentence before reading #127's criteria. It sent a computer
 backup "into your own Apple or Google account". The build pasted it, and the
-next review blocked on it.
+next review blocked on it. A fact you offer as advice ("for whoever records the
+result") is wording too: a fix loop will copy it into a record. PR #138's first
+review said the iPhone's Larger Text slider "goes further" with Larger
+Accessibility Sizes on, with no label. The fix loop wrote it into the entry
+unlabelled, and the records check had to flag its own suggestion.
 
 **A ready verdict does not take on another issue's work.** If the PR is ready
 and a finding belongs to another issue, **Next** says: merge at ready, and plan

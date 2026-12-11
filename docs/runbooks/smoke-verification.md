@@ -438,6 +438,12 @@ build or entry writes:
   - it is not labelled `data-safety`.
 
   The update is published from the PR head, and the question names that commit.
+  An update replaces the bundle on every phone on the channel, so while another
+  PR's device question is still unanswered on that channel, publish `main` plus
+  every such PR instead and name each commit in the update message and the
+  question. #138's verify warned that a later `preview` update without its
+  commit would put the old sentence back on the phones, and #133's plan, posted
+  the same evening, also said it would publish from its own head.
   #100 changed only where the list scrolls. Its question went out before verify
   finished and saved a round. PR #136 (backup and restore) fails these checks, so
   it waits for verify. If verify later changes a step's wording, the result says

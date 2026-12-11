@@ -168,7 +168,9 @@ loop 5 did this twice — two prescribed table-reading rules each misread pinned
 generated tables — and the eventual answer was a different, narrower rule. A
 prescribed rule that is wrong and pushed costs a whole review round.
 
-**The same goes for wording a review supplies.** Before you paste it, check
+**The same goes for wording a review supplies**, and for a fact it offers as
+advice that you write into a record (#138's "Larger Accessibility Sizes …
+takes the slider further" went into the entry with no label). Before you paste it, check
 each clause against its evidence (§8) and against the criteria of every issue
 the PR closes. If a clause is wrong, say so in the loop's section and write
 your own version. #111's second review supplied a backup sentence for #127,
@@ -545,9 +547,13 @@ covered until a human deliberately classifies it out.
   scroll" named tests whose first section was never empty.
 - [ ] **Run `node scripts/absolute-claims.js` on your own diff before the PR,
   and again on each fix loop's diff** (`origin/main...HEAD`; then `<last
-  reviewed head>..HEAD`). It lists every added line in `README.md` and
-  `docs/*.md` with a word from its closed list (`only`, `never`, `nothing`,
-  `exactly`, `single` and more). For each hit, the PR body (or the loop's
+  reviewed head>..HEAD`). It lists every added line in `README.md`,
+  `docs/*.md` and the deferred-smoke entries, and every added string or line of
+  JSX text under `src/`, with a word from its closed list (`only`, `never`,
+  `nothing`, `exactly`, `single` and more). Since the #132 retro it reads the
+  entries and the app's text: #138's entry said a screen reader "never" reached
+  a line that it does reach on iOS, and the script, which then read documents
+  only, listed nothing. For each hit, the PR body (or the loop's
   section) names the test or the evidence label (§8), or the sentence is
   narrowed. For a claim about what a library or the platform does, the label is
   the evidence. Search for what the new sentence claims, not only for the
