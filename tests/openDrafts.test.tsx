@@ -231,9 +231,14 @@ function StepRow() {
   );
 }
 
+/** Called during the form's render: captures its registry. */
+function onStepFormRender(drafts: OpenDraftRegistry<StepValue>) {
+  objectState.registry = drafts;
+}
+
 function StepForm() {
   const drafts = useOpenDraftRegistry<StepValue>();
-  objectState.registry = drafts;
+  onStepFormRender(drafts);
 
   return (
     <OpenDraftContext.Provider value={drafts.registrar}>

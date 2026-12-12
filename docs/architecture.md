@@ -2150,9 +2150,24 @@ replaces the issue #46 animation spike):
   wrapper component (a new form rendering `<NotesField>`, `<AddStepField>` or
   `<PatternStepEditorRow>`) is classified only where the wrapper renders its
   tag, so a new use of a wrapper needs its own router case
-  (`docs/runbooks/test-debt.md`). The guide editor's fields are still
-  `deferred-119`. A main Save activated twice before its form re-renders runs
-  once (`useSaveOnce`; the V-D cases in `tests/openDraftSave.test.tsx`).
+  (`docs/runbooks/test-debt.md`). A main Save activated twice before its form
+  re-renders runs once (`useSaveOnce`; the V-D cases in
+  `tests/openDraftSave.test.tsx`).
+- **The guide editor's Save details does the same (issue #119).** Each open
+  step edit registers as one entry whose value is the whole step (instruction,
+  timestamp, transcript excerpt, note): the registry is generic over the value
+  a form's fields return, `string` for the pattern forms. The "Add a step" card
+  registers while any of its four fields holds text (owner decision Q1 (a)).
+  A refused row or card shows its own errors and the line above Save details
+  names its first invalid field. Otherwise everything is written by
+  `saveGuideEdits` in one transaction (step edits, added steps, then title and
+  notes; a stale or foreign step id throws). An open edit that changes nothing
+  is closed but not written, so opening an imported step to read it does not
+  stamp `user_modified_at` (§9.2). A paste waiting on its own review is not
+  touched by Save details (owner decision Q2 (a)); the metadata refresh writes
+  only creator, thumbnail and sync time, so neither write overwrites the
+  other's columns. Pinned by `tests/guideOpenDraftSave.test.tsx` on the real
+  router.
 - Navigation away from a screen must not cancel an already acknowledged durable change.
 - **Working-view command convention (issue #6).** Durable working-view commands
   — step completion and active position now, the counter (#7) and later features

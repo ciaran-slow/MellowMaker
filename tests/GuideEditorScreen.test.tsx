@@ -845,6 +845,8 @@ describe('GuideEditorScreen', () => {
       const guideId = seedTwoSteps();
       await render(tree(repositories, offlineGateway(), guideId));
       await screen.findByRole('header', { name: 'Edit guide' });
+      // A previous case's failed-card announcement can land late; count from here.
+      announce.mockClear();
 
       await fireEvent.press(screen.getByRole('button', { name: 'Edit step 2' }));
       await fireEvent.changeText(screen.getByLabelText('Edit step 2 timestamp'), '1:75');

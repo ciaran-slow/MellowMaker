@@ -207,6 +207,7 @@ describe('GuideWorkingViewScreen', () => {
       listGuides: jest.fn(real.listGuides.bind(real)),
       refreshGuideMetadata: jest.fn(real.refreshGuideMetadata.bind(real)),
       updateGuideDetails: jest.fn(real.updateGuideDetails.bind(real)),
+      saveGuideEdits: jest.fn(real.saveGuideEdits.bind(real)),
       addGuideStep: jest.fn(real.addGuideStep.bind(real)),
       appendImportedGuideSteps: jest.fn(
         real.appendImportedGuideSteps.bind(real),

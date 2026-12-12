@@ -30,7 +30,8 @@ import { parseSource, syntaxErrors } from './support/parseSource';
  * component whose only mention is a comment or string is reported); a call in
  * an arrow-function component or a class is not claimed. The plan scoped the
  * walk to `src/features/patterns`; it walks all of `src/` so the guide
- * editor's fields (#119) and any new screen's fields are classified too.
+ * editor's fields (#119, now `registered`) and any new screen's fields are
+ * classified too.
  *
  * **What it does not see (PR #122 verify; `docs/runbooks/test-debt.md`):** a
  * field rendered through a wrapper component — a new form rendering the
@@ -50,8 +51,6 @@ type Classification =
   | 'saved-by-main-save'
   /** No main Save on that screen can leave this text behind. */
   | 'no-main-save'
-  /** The guide editor's open fields: Save details still ignores them (#119). */
-  | 'deferred-119'
   /** The field primitive's own input. */
   | 'primitive';
 
@@ -86,24 +85,26 @@ const MANIFEST: Readonly<Record<string, Classification>> = {
   'src/features/guides/presentation/GuideEditorScreen.tsx :: EditGuideForm :: "Guide notes"':
     'saved-by-main-save',
   'src/features/guides/presentation/GuideEditorScreen.tsx :: AddGuideStepField :: "New step instruction"':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideEditorScreen.tsx :: AddGuideStepField :: "New step timestamp"':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideEditorScreen.tsx :: AddGuideStepField :: "New step transcript excerpt"':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideEditorScreen.tsx :: AddGuideStepField :: "New step note"':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideStepEditorRow.tsx :: GuideStepEditorRow :: {`Edit step ${number} instruction`}':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideStepEditorRow.tsx :: GuideStepEditorRow :: {`Edit step ${number} timestamp`}':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideStepEditorRow.tsx :: GuideStepEditorRow :: {`Edit step ${number} transcript excerpt`}':
-    'deferred-119',
+    'registered',
   'src/features/guides/presentation/GuideStepEditorRow.tsx :: GuideStepEditorRow :: {`Edit step ${number} note`}':
-    'deferred-119',
-  // In the guide editor, beside its Save details; #119 decides what Save does with it.
+    'registered',
+  // In the guide editor, beside its Save details. A paste is written only after
+  // its own review and confirm, so Save details leaves it alone (#119 owner
+  // decision Q2 (a), https://github.com/ciaran-slow/MellowMaker/issues/119#issuecomment-7640415353).
   'src/features/guides/presentation/GuidePasteSection.tsx :: GuidePasteSection :: "Pasted YouTube chapters or transcript"':
-    'deferred-119',
+    'no-main-save',
   'src/features/guides/presentation/GuideImportScreen.tsx :: UrlEntryForm :: "YouTube link"':
     'no-main-save',
   'src/features/guides/presentation/GuideImportScreen.tsx :: GuideReviewForm :: "Guide title"':

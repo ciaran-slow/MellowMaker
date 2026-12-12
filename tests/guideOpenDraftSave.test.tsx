@@ -442,8 +442,8 @@ describe('guide editor: Save details adds the "Add a step" card (issue #119, own
       'Sc in each',
       'Fasten off',
     ]);
-    expect(after.offsets[3]).toBe(120_000);
-    expect(after.origins[3]).toBe('user');
+    expect(after.offsets?.[3]).toBe(120_000);
+    expect(after.origins?.[3]).toBe('user');
     expect(screen.getByLabelText('New step instruction')).toHaveDisplayValue('');
     expect(screen.getByLabelText('New step timestamp')).toHaveDisplayValue('');
   });
