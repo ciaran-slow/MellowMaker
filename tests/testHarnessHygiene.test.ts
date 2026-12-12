@@ -20,9 +20,11 @@ const SELF = path.basename(__filename);
 const scriptsDir = path.resolve(__dirname, '..', 'scripts');
 const PARSE_HELPER = path.join(testsDir, 'support', 'parseSource.ts');
 
-/** An `unmount()` call — `view.unmount()`, `screen.unmount()` or a bare
- *  destructured `unmount()` — not directly preceded by `await`. */
-const UNAWAITED_UNMOUNT = /(?<!\bawait\s+)(?<![\w.])(?:\w+\s*\.\s*)*unmount\s*\(\s*\)/g;
+/** An `unmount()` call — `view.unmount()`, `view?.unmount()`,
+ *  `screen.unmount()` or a bare destructured `unmount()` — not directly
+ *  preceded by `await`. It reads text, not calls: see
+ *  `docs/runbooks/test-debt.md` for what it reports wrongly. */
+const UNAWAITED_UNMOUNT = /(?<!\bawait\s+)(?<![\w.])(?:\w+\s*\??\.\s*)*unmount\s*\(\s*\)/g;
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -103,9 +105,13 @@ describe('test harness hygiene', () => {
     expect(unawaitedUnmounts('const { unmount } = r;\nunmount();')).toStrictEqual(
       ['unmount()'],
     );
+    // An optional-chained call (PR #143's verify).
+    expect(unawaitedUnmounts('view?.unmount();')).toStrictEqual([
+      'view?.unmount()',
+    ]);
     expect(
       unawaitedUnmounts(
-        'await screen.unmount();\nawait unmount();\nawait view.unmount();',
+        'await screen.unmount();\nawait unmount();\nawait view.unmount();\nawait view?.unmount();',
       ),
     ).toStrictEqual([]);
     // A declaration, or a mention without a call, is not a call.
