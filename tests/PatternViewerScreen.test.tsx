@@ -32,23 +32,39 @@ import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
 
-// Opt-in forced yield (issue #92). Every awaited RNTL `act`/`fireEvent` ends
-// with React's `enqueueTask`, a `setImmediate` read from Node's `timers` module
-// at React's first `act` in this file. Under real timers a pending 0 ms timer
-// (the viewer's deferred restore attempt) runs in that hop whenever 1 ms has
-// passed, which depends on load. `FORCE_ACT_YIELD=1` turns the hop into a 2 ms
-// timer, so the pending attempt runs at EVERY awaited `act`: a case that assumes
-// it did not goes red on every run instead of at random. Off by default, so
-// normal runs and CI see neither the patch nor the canary. The default import
-// is the module object React reads; `import * as` would be a copy.
+// Opt-in forced yield (issue #92). Each OUTERMOST awaited RNTL `act` or
+// `fireEvent` ends with React's `enqueueTask`, a `setImmediate` read from Node's
+// `timers` module at React's first such `act` in this file; a nested awaited
+// `act` resolves with no task hop. Under real timers a pending 0 ms timer (the
+// viewer's deferred restore attempt) can run in that hop: once it has expired
+// and, as a plain Node probe showed, depending on the event-loop phase the hop
+// is scheduled from — so it looked like load. `FORCE_ACT_YIELD=1` turns the hop
+// into a 2 ms timer, so a pending attempt runs at every outermost awaited `act`.
+// That turns red, whatever the load, a case whose expectation fails when the
+// attempt runs between two awaited events (main's T9 and T11 were red in each
+// forced run; architecture §14 has the counts). It does
+// NOT turn red a case that only passes for the wrong reason once the attempt
+// has run: main's T12 ("the attempt is still queued at unmount") stayed green
+// under the switch, even with the cleanup it guards removed. For a case of that
+// kind, a green forced run checks nothing; mutate what the case guards and run
+// it with and without the switch. Off by default, so normal runs and CI see
+// neither the patch nor the canary. The default import is the module object
+// React reads; `import * as` would be a copy.
 const FORCE_ACT_YIELD = process.env.FORCE_ACT_YIELD === '1';
 
 if (FORCE_ACT_YIELD) {
   const realSetImmediate = timers.setImmediate;
   const realSetTimeout = timers.setTimeout;
-  timers.setImmediate = ((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
-    realSetTimeout(callback, 2, ...args)) as unknown as typeof timers.setImmediate;
-  // `--runInBand` shares one process (and this module) across test files.
+  // Patched in `beforeAll`, not while the file loads: Jest runs no `afterAll`
+  // for a file that throws while loading, and `--runInBand` shares Node's
+  // `timers` module with every later file. React reads the function at its
+  // first `act`, which comes after this hook.
+  beforeAll(() => {
+    timers.setImmediate = ((
+      callback: (...args: unknown[]) => void,
+      ...args: unknown[]
+    ) => realSetTimeout(callback, 2, ...args)) as unknown as typeof timers.setImmediate;
+  });
   afterAll(() => {
     timers.setImmediate = realSetImmediate;
   });
@@ -1308,9 +1324,9 @@ describe('PatternViewerScreen', () => {
      *
      * Every handler is invoked directly, inside ONE `act`, rather than through
      * a `fireEvent` each: awaiting between them would let the queued macrotask
-     * run half way through this batch (every awaited `act` ends with a
-     * `setImmediate` hop, and a 0 ms timer runs there once 1 ms has passed —
-     * #92), and the ordering these cases exist to pin would be untestable. One
+     * run half way through this batch (each outermost awaited `act` ends with
+     * a `setImmediate` hop, and an expired 0 ms timer can run there — #92),
+     * and the ordering these cases exist to pin would be untestable. One
      * `act` delivers the whole batch before anything can observe it — which is
      * what one commit does (#134's shape, hoisted here by #92).
      */
@@ -1376,7 +1392,10 @@ describe('PatternViewerScreen', () => {
 
       // Rendering alone must not scroll: nothing has been laid out yet, so any
       // offset at this point could only be an estimate — the class of jump #56
-      // removed.
+      // removed. The flush runs any attempt the render armed before the check,
+      // so the check does not depend on whether an awaited `act` during the
+      // render happened to run it (#92).
+      await flushDeferredAttempt(0);
       expect(scrollToIndex).not.toHaveBeenCalled();
 
       await fireContentSizeChange(list);
