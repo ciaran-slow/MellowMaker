@@ -5,9 +5,11 @@ import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
 
+import { createExpoBackupFiles } from '@/platform/backup/expoBackupFiles';
 import { createAppDatabase } from '@/platform/database/createAppDatabase';
 import { createYoutubeOembedGateway } from '@/platform/network/youtubeOembedGateway';
 import '@/styles/global.css';
+import { BackupFilesContext } from '@/ui/backup/backupFilesContext';
 import { DatabaseGate } from '@/ui/database/DatabaseGate';
 import { GuideMetadataContext } from '@/ui/guides/guideMetadataContext';
 import tokens from '@/ui/theme/tokens.json';
@@ -16,6 +18,10 @@ import tokens from '@/ui/theme/tokens.json';
 // import `src/platform`. Best-effort metadata: every failure degrades to manual
 // guide creation, so this never blocks a maker or a saved guide.
 const guideMetadataGateway = createYoutubeOembedGateway();
+
+// The backup file adapter (issue #123). It loads the native file module only
+// when the maker taps Back up or Restore.
+const backupFiles = createExpoBackupFiles();
 
 const navigationTheme = {
   ...DefaultTheme,
@@ -37,12 +43,14 @@ export default function RootLayout() {
         <StatusBar style="dark" />
         <DatabaseGate initialize={createAppDatabase}>
           <GuideMetadataContext.Provider value={guideMetadataGateway}>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: tokens.colors.background },
-              }}
-            />
+            <BackupFilesContext.Provider value={backupFiles}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: tokens.colors.background },
+                }}
+              />
+            </BackupFilesContext.Provider>
           </GuideMetadataContext.Provider>
         </DatabaseGate>
       </ThemeProvider>

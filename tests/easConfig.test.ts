@@ -103,6 +103,25 @@ describe('over-the-air updates are scoped to the app version', () => {
     expect(expo.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
+  it('L1 (#123): pins expo-file-system to exactly the version the 1.0.0 builds contain, hoisted once', () => {
+    // The native code came with `expo` before #123 declared it; another
+    // version would be a native change an over-the-air update cannot carry.
+    expect(dependencies['expo-file-system']).toBe('57.0.2');
+    const lock = readJson('package-lock.json') as {
+      packages: Record<string, { version?: string }>;
+    };
+    expect(lock.packages['node_modules/expo-file-system']?.version).toBe(
+      '57.0.2',
+    );
+    expect(
+      Object.keys(lock.packages).filter(
+        (key) =>
+          key.endsWith('/expo-file-system') &&
+          key !== 'node_modules/expo-file-system',
+      ),
+    ).toStrictEqual([]);
+  });
+
   it('pins expo-updates inside the range this Expo SDK bundles', () => {
     expect(dependencies['expo-updates']).toBe('57.0.12');
     expect(bundledNativeModules['expo-updates']).toBe('~57.0.12');

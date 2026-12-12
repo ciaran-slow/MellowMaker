@@ -2,7 +2,7 @@ import { createRepositories } from '@/data/sqlite/createRepositories';
 import { DatabaseError } from '@/data/contracts/databaseError';
 import type { GuideRepository } from '@/data/contracts/guideRepository';
 
-import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+import { createTestDatabase, type TestDatabase, testBackupDependencies } from './support/sqliteHarness';
 
 function captureFailure(work: () => unknown): unknown {
   try {
@@ -158,6 +158,7 @@ describe('GuideRepository additions', () => {
       guides.setGuideStepCompleted(step.id, true);
       const durableAt = guides.getGuideWithSteps(guideId)?.steps[0]?.completedAt;
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -216,6 +217,7 @@ describe('GuideRepository additions', () => {
       guides.setGuideStepCompleted(c.id, true);
 
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -382,6 +384,7 @@ describe('GuideRepository additions', () => {
       guides.appendImportedGuideSteps(guideId, PARSED);
 
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,
@@ -614,6 +617,7 @@ describe('GuideRepository additions', () => {
         counters.getOrCreatePrimaryCounter({ kind: 'guide', id: g1 }).id,
       ).toBe(g1Counter.id);
       const reopened = createRepositories({
+        backup: testBackupDependencies,
         connection: database.connection,
         now: database.now,
         newId: database.newId,

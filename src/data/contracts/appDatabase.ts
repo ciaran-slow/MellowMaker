@@ -1,3 +1,4 @@
+import type { BackupService } from './backupService';
 import type { CounterRepository } from './counterRepository';
 import type { GuideRepository } from './guideRepository';
 import type { PatternRepository } from './patternRepository';
@@ -10,6 +11,7 @@ export interface Repositories {
   readonly progress: ProgressRepository;
   readonly counters: CounterRepository;
   readonly guides: GuideRepository;
+  readonly backup: BackupService;
 }
 
 /**

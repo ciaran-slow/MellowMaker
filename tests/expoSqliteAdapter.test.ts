@@ -158,4 +158,18 @@ describe('Expo SQLite adapter', () => {
     });
     expect(openDatabaseNames()).toStrictEqual([]);
   });
+
+  it('R9 (#123): each restore check gets its own empty scratch database, never the library or the last one', async () => {
+    const database = await createAppDatabase();
+    const created = await database.repositories.backup.createBackup();
+    if (!created.ok) throw new Error('backup failed');
+
+    // A scratch database reused from the first check would still hold its
+    // rows, and the second load would fail on duplicate primary keys.
+    const first = await database.repositories.backup.prepareRestore(created.text);
+    const second = await database.repositories.backup.prepareRestore(created.text);
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(openDatabaseNames()).toStrictEqual([DATABASE_NAME]);
+  });
 });

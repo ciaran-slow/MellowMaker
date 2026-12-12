@@ -1,3 +1,4 @@
+import { type BackupDependencies, createBackupService } from '../backup/createBackupService';
 import type { Repositories } from '../contracts/appDatabase';
 import { createCounterRepository } from './createCounterRepository';
 import { createGuideRepository } from './createGuideRepository';
@@ -13,6 +14,8 @@ export interface CreateRepositoriesOptions {
   /** Milliseconds since the Unix epoch, UTC. */
   readonly now: () => number;
   readonly newId: () => string;
+  /** What backup and restore need from the platform (issue #123). */
+  readonly backup: BackupDependencies;
 }
 
 /**
@@ -23,6 +26,7 @@ export function createRepositories({
   connection,
   now,
   newId,
+  backup,
 }: CreateRepositoriesOptions): Repositories {
   const context: RepositoryContext = {
     connection,
@@ -37,5 +41,6 @@ export function createRepositories({
     progress: createProgressRepository(context),
     counters: createCounterRepository(context),
     guides: createGuideRepository(context),
+    backup: createBackupService(context, backup),
   };
 }

@@ -14,17 +14,30 @@ import type {
 export const DATABASE_NAME = 'mellowmaker.db';
 
 /**
+ * A new, empty, private in-memory database: restore's scratch database
+ * (issue #123). `useNewConnection` keeps `expo-sqlite` from handing back a
+ * shared native connection, so each restore starts from nothing.
+ */
+export function openScratchExpoSqliteConnection(): SqliteConnection {
+  return openExpoSqliteConnection(':memory:', { useNewConnection: true });
+}
+
+/**
  * Adapts `expo-sqlite`'s synchronous API to the application's connection
  * boundary. Write-ahead logging is a concern of the real database file, so it is
  * enabled here rather than in the shared initializer.
  */
 export function openExpoSqliteConnection(
   databaseName: string = DATABASE_NAME,
+  options?: SQLite.SQLiteOpenOptions,
 ): SqliteConnection {
   let database: SQLite.SQLiteDatabase;
 
   try {
-    database = SQLite.openDatabaseSync(databaseName);
+    database =
+      options === undefined
+        ? SQLite.openDatabaseSync(databaseName)
+        : SQLite.openDatabaseSync(databaseName, options);
     database.execSync('PRAGMA journal_mode = WAL');
   } catch (cause) {
     throw new DatabaseError('open-failed', { cause });

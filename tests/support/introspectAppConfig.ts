@@ -39,6 +39,10 @@ export type IntrospectedConfig = {
   androidStrings: Record<string, string>;
   /** The generated iOS `Expo.plist`. */
   expoPlist: Record<string, unknown>;
+  /** The generated iOS `Info.plist`. */
+  iosInfoPlist: Record<string, unknown>;
+  /** The generated iOS entitlements. */
+  iosEntitlements: Record<string, unknown>;
 };
 
 type XmlAttributes = { $?: Record<string, string> };
@@ -55,7 +59,11 @@ type AndroidStrings = {
 
 type ModResults = {
   android?: { manifest?: AndroidManifest; strings?: AndroidStrings };
-  ios?: { expoPlist?: Record<string, unknown> };
+  ios?: {
+    expoPlist?: Record<string, unknown>;
+    infoPlist?: Record<string, unknown>;
+    entitlements?: Record<string, unknown>;
+  };
 };
 
 /** `uses-permission` and `uses-permission-sdk-23` entries of a parsed manifest. */
@@ -132,6 +140,8 @@ async function introspect(): Promise<IntrospectedConfig> {
       androidApplication: { ...manifest.application?.[0]?.$ },
       androidStrings,
       expoPlist,
+      iosInfoPlist: { ...results?.ios?.infoPlist },
+      iosEntitlements: { ...results?.ios?.entitlements },
     };
   } finally {
     warn.mockRestore();

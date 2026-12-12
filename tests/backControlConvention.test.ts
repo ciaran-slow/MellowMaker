@@ -659,6 +659,11 @@ const CONFIRM_DIALOG_OWNERS: Readonly<Record<string, readonly string[]>> = {
     'pattern editor: a dialog left by a tab press is gone on re-entry',
     'pattern editor: a dialog open on A is gone after a params-only navigation to B',
   ],
+  // Back up or restore (issue #123): no record id, so the tab-press case is
+  // its whole blur surface.
+  'src/features/backup/presentation/BackupScreen.tsx': [
+    'backup: a restore dialog left by a tab press is gone on re-entry, and nothing was restored',
+  ],
   // The counter is rendered by both working views; each is its own surface.
   'src/ui/components/CraftCounter.tsx': [
     'pattern viewer counter: a Reset dialog left by a tab press is gone on return',
@@ -724,6 +729,6 @@ describe('confirmation-dialog convention: every owner is held to a cancel-on-blu
         },
       ]),
     ).toStrictEqual(['src/features/example/presentation/ExampleScreen.tsx']);
-    expect(missingBlurCases('')).toHaveLength(8);
+    expect(missingBlurCases('')).toHaveLength(9);
   });
 });

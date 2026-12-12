@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+
+import type { BackupDependencies } from '@/data/backup/createBackupService';
 
 import type { Repositories } from '@/data/contracts/appDatabase';
 import { createRepositories } from '@/data/sqlite/createRepositories';
@@ -44,6 +47,21 @@ export function createNodeSqliteConnection(): SqliteConnection {
     },
   };
 }
+
+/** SHA-256 of the UTF-8 text, lowercase hex: what `expo-crypto` returns on a phone. */
+export async function nodeSha256(text: string): Promise<string> {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/**
+ * The backup service's platform dependencies under Node: `node:crypto` for the
+ * digest and a fresh `node:sqlite` memory database for each scratch open.
+ */
+export const testBackupDependencies: BackupDependencies = {
+  sha256: nodeSha256,
+  openScratchConnection: createNodeSqliteConnection,
+  appVersion: '1.0.0',
+};
 
 export interface TestDatabase {
   readonly connection: SqliteConnection;
@@ -92,7 +110,12 @@ export function createTestDatabase(
 
   return {
     connection,
-    repositories: createRepositories({ connection, now, newId }),
+    repositories: createRepositories({
+      connection,
+      now,
+      newId,
+      backup: testBackupDependencies,
+    }),
     schemaVersion,
     appliedMigrations,
     now,

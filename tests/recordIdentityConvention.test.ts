@@ -420,6 +420,18 @@ type StaticRoute =
       readonly afterCommit: string;
       /** An abandoned, uncommitted draft survives a visit elsewhere. */
       readonly abandoned: string;
+    }
+  | {
+      /**
+       * A route that commits but holds no maker-typed draft (issue #123's
+       * Back up or restore). What it holds while focused — a staged restore,
+       * its confirmation, a status line — is dropped on blur by design, so
+       * the second case pins that it does **not** survive a visit elsewhere.
+       */
+      readonly kind: 'commit-without-draft';
+      readonly suite: string;
+      readonly afterCommit: string;
+      readonly droppedOnBlur: string;
     };
 
 /** Every route file with no dynamic segment, classified. */
@@ -444,6 +456,14 @@ const STATIC_ROUTES: Readonly<Record<string, StaticRoute>> = {
     afterCommit:
       'after a save, the next visit is an empty paste with no review (reset on save)',
     abandoned: 'keeps an abandoned, edited draft across a tab switch',
+  },
+  'src/app/(tabs)/backup.tsx': {
+    kind: 'commit-without-draft',
+    suite: 'tests/backupNavigation.test.tsx',
+    afterCommit:
+      'backup: after a restore, the next visit starts idle with no dialog and shows this phone’s new counts',
+    droppedOnBlur:
+      'backup: a staged restore and its dialog are dropped by a visit elsewhere, and nothing is restored',
   },
   'src/app/(tabs)/guides/import.tsx': {
     kind: 'commit',
@@ -511,6 +531,12 @@ function staticRouteViolations(
         `${file}: an unclassified static route — classify it in STATIC_ROUTES (#91)`,
       ];
     }
+    if (entry.kind === 'commit-without-draft') {
+      const cases = suiteSource(entry.suite);
+      return [entry.afterCommit, entry.droppedOnBlur]
+        .filter((title) => !cases.includes(`it('${title}`))
+        .map((title) => `${file}: no case "${title}" in ${entry.suite} (#123)`);
+    }
     if (entry.kind !== 'commit') {
       return commitsDraft(source, read)
         ? [
@@ -541,13 +567,14 @@ describe('record-identity convention: a static route that commits starts fresh a
     );
   });
 
-  it('detects the three committing routes from their screens', () => {
+  it('detects the four committing routes from their screens', () => {
     expect(
       staticRoutes
         .filter(({ source }) => commitsDraft(source, resolveSource))
         .map(({ file }) => file)
         .sort(),
     ).toStrictEqual([
+      'src/app/(tabs)/backup.tsx',
       'src/app/(tabs)/guides/import.tsx',
       'src/app/(tabs)/patterns/new.tsx',
       'src/app/(tabs)/patterns/paste.tsx',
@@ -597,6 +624,14 @@ describe('record-identity convention: a static route that commits starts fresh a
     expect(
       staticRouteViolations(
         [{ file: 'src/app/(tabs)/guides/import.tsx', source: route }],
+        read,
+        () => '',
+      ),
+    ).toHaveLength(2);
+    // The same for a committing route that holds no draft (#123).
+    expect(
+      staticRouteViolations(
+        [{ file: 'src/app/(tabs)/backup.tsx', source: route }],
         read,
         () => '',
       ),

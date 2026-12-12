@@ -1,14 +1,26 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { type PropsWithChildren, useCallback, useEffect, useState } from 'react';
+import {
+  Fragment,
+  type PropsWithChildren,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import type { AppDatabase } from '@/data/contracts/appDatabase';
+import type { BackupSummary } from '@/data/contracts/backupService';
 import { DatabaseError } from '@/data/contracts/databaseError';
 import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
 import { Screen } from '@/ui/components/Screen';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
+import {
+  type LibrarySession,
+  LibrarySessionContext,
+} from '@/ui/database/sessionContext';
 import tokens from '@/ui/theme/tokens.json';
 
 const OPEN_FAILED_TITLE = "We couldn't open your saved making data";
@@ -75,6 +87,24 @@ export function DatabaseGate({ children, initialize }: DatabaseGateProps) {
     };
   }, [attempt, initialize]);
 
+  // Bumped when a restore replaces the library: the keyed fragment below then
+  // remounts every screen, so none keeps state read before the restore.
+  const [generation, setGeneration] = useState(0);
+  const [restoreNotice, setRestoreNotice] = useState<BackupSummary>();
+  const session = useMemo<LibrarySession>(
+    () => ({
+      restoreNotice,
+      libraryReplaced: (summary) => {
+        setRestoreNotice(summary);
+        setGeneration((previous) => previous + 1);
+      },
+      clearRestoreNotice: () => {
+        setRestoreNotice(undefined);
+      },
+    }),
+    [restoreNotice],
+  );
+
   const retry = useCallback(() => {
     setState({ status: 'initializing' });
     setAttempt((previous) => previous + 1);
@@ -83,7 +113,9 @@ export function DatabaseGate({ children, initialize }: DatabaseGateProps) {
   if (state.status === 'ready') {
     return (
       <RepositoriesContext.Provider value={state.database.repositories}>
-        {children}
+        <LibrarySessionContext.Provider value={session}>
+          <Fragment key={generation}>{children}</Fragment>
+        </LibrarySessionContext.Provider>
       </RepositoriesContext.Provider>
     );
   }

@@ -257,3 +257,84 @@ describe('T6: the Android permission surface', () => {
     ]);
   });
 });
+
+/*
+ * Issue #123: `expo-file-system` became a direct dependency so the backup
+ * screen can open the system file and folder pickers, which need no
+ * permission. Its config plugin writes `READ_`/`WRITE_EXTERNAL_STORAGE` and
+ * `INTERNET`, and takes options that add `UIFileSharingEnabled` and
+ * `LSSupportsOpeningDocumentsInPlace` on iOS. `@expo/prebuild-config` already
+ * applies it with no options as a legacy auto-plugin whenever the module is
+ * autolinked (it was, as a dependency of `expo`, before #123), which is why the
+ * two storage permissions are in `blockedPermissions` and (ii) sees them
+ * removed. Listing it in `app.json` would add nothing with no options, and the
+ * iOS keys with options, so (iv) refuses any listing and (v) checks what the
+ * build generates.
+ */
+
+type PluginEntry = string | [string, unknown?];
+
+/** Names of `plugins` entries, in either the string or the tuple form. */
+function pluginNames(plugins: readonly PluginEntry[]): string[] {
+  return plugins.map((entry) => (Array.isArray(entry) ? entry[0] : entry));
+}
+
+/** iOS keys that would open the app's files or ask for a permission. */
+function fileAccessInfoPlistKeys(infoPlist: Record<string, unknown>): string[] {
+  return Object.keys(infoPlist).filter(
+    (key) =>
+      key.endsWith('UsageDescription') ||
+      key === 'UIFileSharingEnabled' ||
+      key === 'LSSupportsOpeningDocumentsInPlace',
+  );
+}
+
+describe('T7 (#123): the file module adds no permission and no file sharing', () => {
+  const plugins = (
+    JSON.parse(readFileSync(path.join(repoRoot, 'app.json'), 'utf8')) as {
+      expo: { plugins?: PluginEntry[] };
+    }
+  ).expo.plugins ?? [];
+
+  it('(iv) app.json does not list the expo-file-system config plugin, in either form', () => {
+    expect(pluginNames(plugins)).not.toContain('expo-file-system');
+  });
+
+  it('(iv) non-tautology: both plugin forms are read', () => {
+    expect(
+      pluginNames([
+        'expo-router',
+        ['expo-file-system', { enableFileSharing: true }],
+      ]),
+    ).toStrictEqual(['expo-router', 'expo-file-system']);
+    expect(pluginNames(['expo-file-system'])).toContain('expo-file-system');
+  });
+
+  it('(v) the generated iOS Info.plist has no usage description, file sharing or open-in-place key, and no iCloud entitlement', async () => {
+    const { iosInfoPlist, iosEntitlements } = await introspectAppConfig();
+
+    // Non-vacuity: the plist really was generated.
+    expect(iosInfoPlist.CFBundleDisplayName).toBe('MellowMaker');
+    expect(fileAccessInfoPlistKeys(iosInfoPlist)).toStrictEqual([]);
+    expect(
+      Object.keys(iosEntitlements).filter((key) =>
+        key.startsWith('com.apple.developer.icloud'),
+      ),
+    ).toStrictEqual([]);
+  });
+
+  it('(v) non-tautology: the key filter finds each forbidden key', () => {
+    expect(
+      fileAccessInfoPlistKeys({
+        CFBundleDisplayName: 'x',
+        UIFileSharingEnabled: true,
+        LSSupportsOpeningDocumentsInPlace: true,
+        NSPhotoLibraryUsageDescription: 'x',
+      }),
+    ).toStrictEqual([
+      'UIFileSharingEnabled',
+      'LSSupportsOpeningDocumentsInPlace',
+      'NSPhotoLibraryUsageDescription',
+    ]);
+  });
+});
