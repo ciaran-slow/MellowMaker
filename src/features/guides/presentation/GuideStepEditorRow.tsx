@@ -17,9 +17,12 @@ import {
 import { CraftInlineError } from '@/ui/accessibility/CraftInlineError';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
+import { useOpenDraft } from '@/ui/components/openDrafts';
 import tokens from '@/ui/theme/tokens.json';
 
 type GuideStepEditorRowProps = {
+  /** The step's id: what the main Save's open-drafts registry commits the edit to. */
+  stepId: string;
   index: number;
   total: number;
   instruction: string;
@@ -42,6 +45,11 @@ type GuideStepEditorRowProps = {
  * `GuideStepAuthoringInput`. Reorder is button-driven (Move up / Move down),
  * disabled at the ends via `accessibilityState`, so it needs no drag dependency
  * and works with a screen reader (mirrors `PatternStepEditorRow`).
+ *
+ * While its edit fields are open the row registers them, as one entry, with the
+ * form's open-drafts registry (issue #119), so the screen's Save details commits
+ * the typed step, or stops on it with this row's own errors, instead of
+ * dropping it. Its own Save and Save details run the same check.
  */
 export function GuideStepEditorRow({
   canMoveDown,
@@ -53,6 +61,7 @@ export function GuideStepEditorRow({
   onEdit,
   onMoveDown,
   onMoveUp,
+  stepId,
   total,
   transcriptExcerpt,
   videoOffsetMs,
@@ -90,7 +99,12 @@ export function GuideStepEditorRow({
     setEditing(true);
   }
 
-  function saveEdit() {
+  /**
+   * The row's one check, run by its own Save and by Save details (#119): a
+   * maker-initiated save either way (#66), so it bumps the attempt, shows or
+   * clears both errors, and returns the step to write, or `undefined`.
+   */
+  function checkEdit(): GuideStepAuthoringInput | undefined {
     setAttempt((n) => n + 1);
     const instructionResult = validateGuideStepInstruction(draftInstruction);
     const timestampResult = parseStepTimestamp(draftTimestamp);
@@ -99,21 +113,51 @@ export function GuideStepEditorRow({
     );
     setTimestampError(timestampResult.ok ? undefined : timestampResult.message);
     if (!instructionResult.ok || !timestampResult.ok) {
-      return;
+      return undefined;
     }
 
     const transcript = normalizeTranscriptExcerpt(draftTranscript);
     const makerNote = normalizeMakerNote(draftNote);
-    onEdit({
+
+    return {
       instruction: instructionResult.value,
       ...(timestampResult.value === undefined
         ? {}
         : { videoOffsetMs: timestampResult.value }),
       ...(transcript === undefined ? {} : { transcriptExcerpt: transcript }),
       ...(makerNote === undefined ? {} : { note: makerNote }),
-    });
+    };
+  }
+
+  function saveEdit() {
+    const input = checkEdit();
+    if (input === undefined) {
+      return;
+    }
+
+    onEdit(input);
     setEditing(false);
   }
+
+  useOpenDraft<GuideStepAuthoringInput>(
+    editing
+      ? {
+          kind: 'step',
+          target: stepId,
+          // The first field the line should send the maker to, named as a
+          // screen reader names it; the instruction when nothing is invalid.
+          label:
+            validateGuideStepInstruction(draftInstruction).ok &&
+            !parseStepTimestamp(draftTimestamp).ok
+              ? `Edit step ${number} timestamp`
+              : `Edit step ${number} instruction`,
+          check: checkEdit,
+          close() {
+            setEditing(false);
+          },
+        }
+      : undefined,
+  );
 
   return (
     <View className="gap-3 rounded-large bg-surface p-4">

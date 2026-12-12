@@ -10,6 +10,7 @@ import type {
 } from '@/data/contracts/guideRepository';
 import { normalizeGuideNotes, validateGuideTitle } from '@/domain/guides/guideDraft';
 import {
+  formatStepTimestamp,
   normalizeMakerNote,
   normalizeTranscriptExcerpt,
   parseStepTimestamp,
@@ -20,6 +21,7 @@ import { GuideStepEditorRow } from '@/features/guides/presentation/GuideStepEdit
 import {
   useGuideEditor,
   type GuideEditor,
+  type GuideOpenEdits,
 } from '@/features/guides/presentation/useGuideEditor';
 import { CraftAnnouncement } from '@/ui/accessibility/CraftAnnouncement';
 import { CraftInlineError } from '@/ui/accessibility/CraftInlineError';
@@ -28,6 +30,17 @@ import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftConfirmDialog } from '@/ui/components/CraftConfirmDialog';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
+import {
+  checkOpenDrafts,
+  OpenDraftContext,
+  openDraftBlockedMessage,
+  openDraftKey,
+  refusedLabels,
+  useOpenDraft,
+  useOpenDraftRegistry,
+  useSaveOnce,
+  type CheckedDraft,
+} from '@/ui/components/openDrafts';
 import { Screen } from '@/ui/components/Screen';
 import { useHoldFocusedField } from '@/ui/components/screenLayout';
 import { useBackToParent } from '@/ui/navigation/useBackToParent';
@@ -193,6 +206,13 @@ function EditGuideForm({
   // in-progress edit (#91).
   const [title, setTitle] = useState(guide.title);
   const [notes, setNotes] = useState(guide.notes ?? '');
+  const drafts = useOpenDraftRegistry<GuideStepAuthoringInput>();
+  const [blocked, setBlocked] = useState<string | undefined>(undefined);
+  // Bumped once per Save details tap, so a repeated block is spoken again (#66).
+  const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // A second activation before the first has re-rendered writes, adds and
+  // closes nothing again (PR #122 verify V-D).
+  const beginSave = useSaveOnce();
 
   const titleResult = validateGuideTitle(title);
   const { refresh } = editor;
@@ -202,96 +222,196 @@ function EditGuideForm({
       return;
     }
 
-    editor.saveDetails({
-      title: titleResult.value,
-      notes: normalizeGuideNotes(notes),
-    });
+    if (!beginSave()) {
+      return;
+    }
+    // Save details also commits every open step edit and the "Add a step" card,
+    // or stops on them (#119). The bump also re-renders on every path, which
+    // re-arms `beginSave`.
+    setBlockedAttempt((n) => n + 1);
+    const checked = checkOpenDrafts(drafts, guideReadingOrder(steps));
+    const refused = refusedLabels(checked);
+    if (refused.length > 0) {
+      setBlocked(openDraftBlockedMessage(refused));
+
+      return;
+    }
+    setBlocked(undefined);
+
+    const saved = editor.saveDetails(
+      { title: titleResult.value, notes: normalizeGuideNotes(notes) },
+      guideEdits(checked, steps),
+    );
+    if (saved) {
+      checked.forEach(({ draft }) => {
+        draft.close();
+      });
+    }
   }
 
   return (
-    <View className="gap-6">
-      <Text accessibilityRole="header" className="text-display text-ink">
-        Edit guide
-      </Text>
+    <OpenDraftContext.Provider value={drafts.registrar}>
+      <View className="gap-6">
+        <Text accessibilityRole="header" className="text-display text-ink">
+          Edit guide
+        </Text>
 
-      <View className="gap-3">
-        <Text className="text-label text-ink">Title</Text>
-        <CraftTextField
-          accessibilityLabel="Guide title"
-          autoCapitalize="sentences"
-          autoCorrect
-          icon="format-title"
-          onChangeText={setTitle}
-          placeholder="Name this guide"
-          returnKeyType="done"
-          testID="guide-title-field"
-          value={title}
+        <View className="gap-3">
+          <Text className="text-label text-ink">Title</Text>
+          <CraftTextField
+            accessibilityLabel="Guide title"
+            autoCapitalize="sentences"
+            autoCorrect
+            icon="format-title"
+            onChangeText={setTitle}
+            placeholder="Name this guide"
+            returnKeyType="done"
+            testID="guide-title-field"
+            value={title}
+          />
+          {titleResult.ok ? null : (
+            <Text className="text-label text-pinkStrong">{titleResult.message}</Text>
+          )}
+        </View>
+
+        <View className="gap-3">
+          <Text className="text-label text-ink">Notes (optional)</Text>
+          <CraftTextField
+            accessibilityLabel="Guide notes"
+            autoCapitalize="sentences"
+            autoCorrect
+            icon="note-text-outline"
+            multiline
+            onChangeText={setNotes}
+            placeholder="Hook size, yarn, reminders…"
+            returnKeyType="default"
+            testID="guide-notes-field"
+            value={notes}
+          />
+        </View>
+
+        <CraftInlineError attempt={blockedAttempt} message={blocked} />
+        <CraftPressable
+          accessibilityLabel="Save details"
+          className="items-center bg-tealStrong px-6 py-3"
+          disabled={!titleResult.ok}
+          onPress={saveDetails}
+        >
+          <Text className="text-label text-surface">Save details</Text>
+        </CraftPressable>
+
+        <GuideStepsSection editor={editor} steps={steps} />
+
+        <CraftAnnouncement
+          className="text-label text-ink"
+          message={
+            refresh.kind === 'updated'
+              ? 'Guide details updated from YouTube.'
+              : refresh.kind === 'unavailable'
+                ? "Couldn't refresh — your saved guide is unchanged."
+                : ''
+          }
         />
-        {titleResult.ok ? null : (
-          <Text className="text-label text-pinkStrong">{titleResult.message}</Text>
-        )}
+
+        <CraftPressable
+          accessibilityLabel="Refresh metadata from YouTube"
+          className="flex-row items-center justify-center gap-2 bg-blueStrong px-6 py-3"
+          disabled={refresh.kind === 'refreshing'}
+          onPress={editor.refreshMetadata}
+        >
+          {refresh.kind === 'refreshing' ? (
+            <ActivityIndicator color={tokens.colors.surface} />
+          ) : null}
+          <Text className="text-label text-surface">Refresh metadata from YouTube</Text>
+        </CraftPressable>
+
+        <CraftPressable
+          accessibilityHint="Removes this guide, its steps, and its progress"
+          accessibilityLabel="Delete guide"
+          className="items-center bg-surface px-6 py-3"
+          onPress={onRequestDelete}
+        >
+          <Text className="text-label text-pinkStrong">Delete guide</Text>
+        </CraftPressable>
       </View>
-
-      <View className="gap-3">
-        <Text className="text-label text-ink">Notes (optional)</Text>
-        <CraftTextField
-          accessibilityLabel="Guide notes"
-          autoCapitalize="sentences"
-          autoCorrect
-          icon="note-text-outline"
-          multiline
-          onChangeText={setNotes}
-          placeholder="Hook size, yarn, reminders…"
-          returnKeyType="default"
-          testID="guide-notes-field"
-          value={notes}
-        />
-      </View>
-
-      <CraftPressable
-        accessibilityLabel="Save details"
-        className="items-center bg-tealStrong px-6 py-3"
-        disabled={!titleResult.ok}
-        onPress={saveDetails}
-      >
-        <Text className="text-label text-surface">Save details</Text>
-      </CraftPressable>
-
-      <GuideStepsSection editor={editor} steps={steps} />
-
-      <CraftAnnouncement
-        className="text-label text-ink"
-        message={
-          refresh.kind === 'updated'
-            ? 'Guide details updated from YouTube.'
-            : refresh.kind === 'unavailable'
-              ? "Couldn't refresh — your saved guide is unchanged."
-              : ''
-        }
-      />
-
-      <CraftPressable
-        accessibilityLabel="Refresh metadata from YouTube"
-        className="flex-row items-center justify-center gap-2 bg-blueStrong px-6 py-3"
-        disabled={refresh.kind === 'refreshing'}
-        onPress={editor.refreshMetadata}
-      >
-        {refresh.kind === 'refreshing' ? (
-          <ActivityIndicator color={tokens.colors.surface} />
-        ) : null}
-        <Text className="text-label text-surface">Refresh metadata from YouTube</Text>
-      </CraftPressable>
-
-      <CraftPressable
-        accessibilityHint="Removes this guide, its steps, and its progress"
-        accessibilityLabel="Delete guide"
-        className="items-center bg-surface px-6 py-3"
-        onPress={onRequestDelete}
-      >
-        <Text className="text-label text-pinkStrong">Delete guide</Text>
-      </CraftPressable>
-    </View>
+    </OpenDraftContext.Provider>
   );
+}
+
+/** The "Add a step" card's one place in the editor's reading order. */
+const ADD_STEP_TARGET = 'new-step';
+
+/** The editor's open fields top to bottom (#119): each step's row, then the card. */
+function guideReadingOrder(steps: readonly GuideStep[]): string[] {
+  return [
+    ...steps.map((step) => openDraftKey('step', step.id)),
+    openDraftKey('add-step', ADD_STEP_TARGET),
+  ];
+}
+
+/**
+ * What a row hands back when its fields are left as they opened: the stored
+ * step through the same parse and normalization the row applies.
+ */
+function asOpened(step: GuideStep): {
+  readonly [Field in keyof GuideStepAuthoringInput]-?:
+    | GuideStepAuthoringInput[Field]
+    | undefined;
+} {
+  const timestamp =
+    step.videoOffsetMs === undefined
+      ? undefined
+      : parseStepTimestamp(formatStepTimestamp(step.videoOffsetMs));
+
+  return {
+    instruction: step.instruction.trim(),
+    videoOffsetMs: timestamp?.ok === true ? timestamp.value : undefined,
+    transcriptExcerpt: normalizeTranscriptExcerpt(step.transcriptExcerpt ?? ''),
+    note: normalizeMakerNote(step.note ?? ''),
+  };
+}
+
+function unchanged(input: GuideStepAuthoringInput, step: GuideStep): boolean {
+  const opened = asOpened(step);
+
+  return (
+    input.instruction === opened.instruction &&
+    input.videoOffsetMs === opened.videoOffsetMs &&
+    input.transcriptExcerpt === opened.transcriptExcerpt &&
+    input.note === opened.note
+  );
+}
+
+/**
+ * The checked open fields as the one `saveGuideEdits` write, in reading order.
+ * An open edit that changes nothing is left out, so opening an imported step to
+ * read it does not stamp it as maker-edited (plan D3); Save details still
+ * closes it. An edit whose step is not in `steps` is kept, so the write refuses
+ * it loudly.
+ */
+function guideEdits(
+  checked: readonly CheckedDraft<GuideStepAuthoringInput>[],
+  steps: readonly GuideStep[],
+): GuideOpenEdits {
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  const stepEdits: { stepId: string; input: GuideStepAuthoringInput }[] = [];
+  const addSteps: GuideStepAuthoringInput[] = [];
+  for (const { draft, value } of checked) {
+    if (value === undefined) {
+      continue;
+    }
+    if (draft.kind === 'add-step') {
+      addSteps.push(value);
+      continue;
+    }
+    const stored = byId.get(draft.target);
+    if (stored !== undefined && unchanged(value, stored)) {
+      continue;
+    }
+    stepEdits.push({ stepId: draft.target, input: value });
+  }
+
+  return { stepEdits, addSteps };
 }
 
 type GuideStepsSectionProps = {
@@ -317,6 +437,7 @@ function GuideStepsSection({ editor, steps }: GuideStepsSectionProps) {
             index={index}
             instruction={step.instruction}
             key={step.id}
+            stepId={step.id}
             note={step.note}
             onDelete={() => {
               editor.deleteStep(step.id);
@@ -363,7 +484,12 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   const [attempt, setAttempt] = useState(0);
   const holdFocusedField = useHoldFocusedField();
 
-  function submit() {
+  /**
+   * The card's one check, run by Add step and by Save details (#119): a
+   * maker-initiated submit either way (#66), so it bumps the attempt, shows or
+   * clears both errors, and returns the step to add, or `undefined`.
+   */
+  function checkCard(): GuideStepAuthoringInput | undefined {
     setAttempt((n) => n + 1);
     const instructionResult = validateGuideStepInstruction(instruction);
     const timestampResult = parseStepTimestamp(timestamp);
@@ -372,16 +498,13 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
     );
     setTimestampError(timestampResult.ok ? undefined : timestampResult.message);
     if (!instructionResult.ok || !timestampResult.ok) {
-      return;
+      return undefined;
     }
 
     const transcriptValue = normalizeTranscriptExcerpt(transcript);
     const noteValue = normalizeMakerNote(note);
-    // The new row lands above this card, whose focused field keeps focus and
-    // the keyboard (the tap is handled — `keyboardAwareScrollProps`); see
-    // `holdFocusedField`.
-    holdFocusedField();
-    onAdd({
+
+    return {
       instruction: instructionResult.value,
       ...(timestampResult.value === undefined
         ? {}
@@ -390,7 +513,10 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
         ? {}
         : { transcriptExcerpt: transcriptValue }),
       ...(noteValue === undefined ? {} : { note: noteValue }),
-    });
+    };
+  }
+
+  function clearCard() {
     setInstruction('');
     setTimestamp('');
     setTranscript('');
@@ -398,6 +524,43 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
     setInstructionError(undefined);
     setTimestampError(undefined);
   }
+
+  function submit() {
+    const input = checkCard();
+    if (input === undefined) {
+      return;
+    }
+
+    // The new row lands above this card, whose focused field keeps focus and
+    // the keyboard (the tap is handled — `keyboardAwareScrollProps`); see
+    // `holdFocusedField`.
+    holdFocusedField();
+    onAdd(input);
+    clearCard();
+  }
+
+  // Text in any of the four fields is added by Save details too, or stops it;
+  // the card counts as empty, and is never an error, only when all four are
+  // blank (owner decision Q1 (a) on #119).
+  const holdsText = [instruction, timestamp, transcript, note].some(
+    (value) => value.trim() !== '',
+  );
+  useOpenDraft<GuideStepAuthoringInput>(
+    holdsText
+      ? {
+          kind: 'add-step',
+          target: ADD_STEP_TARGET,
+          // The first field the line should send the maker to.
+          label:
+            validateGuideStepInstruction(instruction).ok &&
+            !parseStepTimestamp(timestamp).ok
+              ? 'New step timestamp'
+              : 'New step instruction',
+          check: checkCard,
+          close: clearCard,
+        }
+      : undefined,
+  );
 
   return (
     <View className="gap-3 rounded-large bg-surface p-4">

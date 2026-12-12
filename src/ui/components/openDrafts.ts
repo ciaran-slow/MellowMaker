@@ -17,7 +17,7 @@ import {
  */
 export type OpenDraftKind = 'step' | 'section' | 'add-step' | 'add-section';
 
-export interface OpenDraft {
+export interface OpenDraft<V = string> {
   readonly kind: OpenDraftKind;
   /** The parent's identity for what this field edits: a step or section id/key. */
   readonly target: string;
@@ -26,16 +26,18 @@ export interface OpenDraft {
   /**
    * Runs the field's own validator on the text typed *now*. Invalid: shows the
    * row's error exactly as the row's own Save does and returns `undefined`.
-   * Valid: clears the error and returns the trimmed value.
+   * Valid: clears the error and returns the value its own Save would write —
+   * the trimmed text for the pattern forms, a whole step for the guide editor
+   * (issue #119), whose rows have four fields.
    */
-  check(): string | undefined;
+  check(): V | undefined;
   /** The main Save wrote this value; close the field as its own Save does. */
   close(): void;
 }
 
 /** A registered field: read at Save time, so it always sees the latest render. */
 interface OpenDraftEntry {
-  readonly current: OpenDraft | undefined;
+  readonly current: OpenDraft<unknown> | undefined;
 }
 
 export interface OpenDraftRegistrar {
@@ -64,9 +66,9 @@ export const OpenDraftContext = createContext<OpenDraftRegistrar>({
  * never outlives its field. `check` and `close` are read from the latest
  * render, so `check` validates the text typed now, not the text at opening.
  */
-export function useOpenDraft(draft: OpenDraft | undefined): void {
+export function useOpenDraft<V>(draft: OpenDraft<V> | undefined): void {
   const { register } = useContext(OpenDraftContext);
-  const latest = useRef<OpenDraft | undefined>(draft);
+  const latest = useRef<OpenDraft<unknown> | undefined>(draft);
   const open = draft !== undefined;
 
   useEffect(() => {
@@ -82,20 +84,26 @@ export function useOpenDraft(draft: OpenDraft | undefined): void {
   }, [open, register]);
 }
 
-export interface OpenDraftRegistry {
+export interface OpenDraftRegistry<V = string> {
   /** The provider value; stable for the registry's lifetime. */
   readonly registrar: OpenDraftRegistrar;
   /** What is open right now, in registration order. */
-  openDrafts(): readonly OpenDraft[];
+  openDrafts(): readonly OpenDraft<V>[];
 }
 
 /**
  * For a form that owns a main Save. The set lives outside React state, so a
  * field opening or closing never re-renders the form; it is created once per
  * form mount, so it disappears with the form.
+ *
+ * `V` is what every field in this form's `check()` returns (issue #119): the
+ * pattern forms keep the default `string`, the guide editor uses a whole step.
+ * The one context carries entries of any value type, so this is the one place
+ * an entry is read back as the form's own `V`; a form owns one value type and
+ * only its own fields register with its registry.
  */
-export function useOpenDraftRegistry(): OpenDraftRegistry {
-  const [registry] = useState<OpenDraftRegistry>(() => {
+export function useOpenDraftRegistry<V = string>(): OpenDraftRegistry<V> {
+  const [registry] = useState<OpenDraftRegistry<V>>(() => {
     const entries = new Set<OpenDraftEntry>();
 
     return {
@@ -110,8 +118,8 @@ export function useOpenDraftRegistry(): OpenDraftRegistry {
       },
       openDrafts() {
         return [...entries]
-          .map((entry) => entry.current)
-          .filter((draft): draft is OpenDraft => draft !== undefined);
+          .map((entry) => entry.current as OpenDraft<V> | undefined)
+          .filter((draft): draft is OpenDraft<V> => draft !== undefined);
       },
     };
   });
@@ -156,12 +164,12 @@ export function openDraftKey(kind: OpenDraftKind, target: string): string {
  * field the order does not list keeps its place after every listed one, so it
  * is never dropped: the write it reaches refuses an unknown target loudly.
  */
-export function orderOpenDrafts(
-  drafts: readonly OpenDraft[],
+export function orderOpenDrafts<V>(
+  drafts: readonly OpenDraft<V>[],
   readingOrder: readonly string[],
-): OpenDraft[] {
+): OpenDraft<V>[] {
   const place = new Map(readingOrder.map((key, index) => [key, index]));
-  const rank = (draft: OpenDraft) =>
+  const rank = (draft: OpenDraft<V>) =>
     place.get(openDraftKey(draft.kind, draft.target)) ?? readingOrder.length;
 
   return drafts
@@ -171,19 +179,19 @@ export function orderOpenDrafts(
 }
 
 /** One checked field: `value` is `undefined` when its validator refused it. */
-export interface CheckedDraft {
-  readonly draft: OpenDraft;
-  readonly value: string | undefined;
+export interface CheckedDraft<V = string> {
+  readonly draft: OpenDraft<V>;
+  readonly value: V | undefined;
 }
 
 /**
  * Checks **every** open field — never stopping at the first refusal, so each
  * invalid one shows its own error — and returns the results in reading order.
  */
-export function checkOpenDrafts(
-  registry: OpenDraftRegistry,
+export function checkOpenDrafts<V>(
+  registry: OpenDraftRegistry<V>,
   readingOrder: readonly string[],
-): readonly CheckedDraft[] {
+): readonly CheckedDraft<V>[] {
   return orderOpenDrafts(registry.openDrafts(), readingOrder).map((draft) => ({
     draft,
     value: draft.check(),
@@ -191,7 +199,7 @@ export function checkOpenDrafts(
 }
 
 /** The labels of the fields that stop the main Save, in reading order. */
-export function refusedLabels(checked: readonly CheckedDraft[]): string[] {
+export function refusedLabels<V>(checked: readonly CheckedDraft<V>[]): string[] {
   return checked
     .filter((entry) => entry.value === undefined)
     .map((entry) => entry.draft.label);
