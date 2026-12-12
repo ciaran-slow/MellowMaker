@@ -8,6 +8,55 @@ does, its guarantees and limits, the acceptance criteria, the device script
 and every `Stage-Provenance` block. Fix loop 1's history is still in the PR
 body, where it was written.
 
+## Fix loop 3 (records only; re-verify of `0948ab3`: https://github.com/ciaran-slow/MellowMaker/pull/136#pullrequestreview-6308520530)
+
+No change under `src/`, `package.json` or `app.json`
+(`git diff 0948ab3..HEAD -- src package.json app.json` is empty), so the build
+made from `0948ab3` for the phones is this head's code.
+
+- **B1.** Step 4's closing sentence "No step so far writes Android's library:
+  it is as you left it, and the step 3 file is still on Android." was not true
+  for the comparison the same step asks for: opening a pattern or guide with no
+  counter yet runs `getOrCreatePrimaryCounter` from `useCounter`
+  (`src/features/patterns/presentation/useCounter.ts:53-62`), which inserts a
+  `counter` row with value 0 (`src/data/sqlite/createCounterRepository.ts:124-155`),
+  read at `0948ab3`. Replaced by the reviewer's wording, checked against those
+  two files: "Nothing you saved on Android has been changed by any step so
+  far: it is as you left it, and the step 3 file is still on Android." Every
+  other sentence of that shape in the Setup and steps 1–8 was checked against
+  the same fact and left: the Setup's and step 3's "do not use MellowMaker on
+  Android other than as the steps say" and step 4's "only look" are
+  instructions about what the owner saved; step 2's "Android has not been
+  touched" (no step has used Android yet); step 5's "tap **Cancel** and stop:
+  nothing is changed" (`BackupScreen` S3) and "as they were at step 3" (what
+  the owner wrote down; step 5 also removes the empty counter rows). The
+  counter-row fact is stated once, in the paragraph before the Setup, which
+  `scripts/device-question.js` does not print.
+- **Non-blocking 1 (restart).** The Setup's restart sentence now says to pick
+  the newer of two files by the time at the end of its name, and that the
+  older file can be deleted once the new one is made. The name format is
+  `MellowMaker backup YYYY-MM-DD HHmm.json` in local time
+  (`src/data/backup/backupFormat.ts`, `backupFileName`); the confirmation
+  shows the date, not the time (`backupLabels.ts`, `backupDateLabel`).
+- **Non-blocking 2 (pictures).** Step 4: a guide's picture missing on the
+  iPhone while it is offline is not a difference. Reasoned from
+  `GuideListRow.tsx` by the reviewer; not observed.
+- **Non-blocking 3 and 5** are rows in `docs/runbooks/test-debt.md`.
+- **Non-blocking 4.** The PR body's test count now gives CI's on this head.
+
+**Absolute words** (`origin/main`'s `scripts/absolute-claims.js`, run from a
+scratch copy on `0948ab3..HEAD`: 14 lines. Ten are this record's own: the
+table rows and the B1 item quote the entry's words; "records only" is the
+empty `git diff` above; "Every other sentence … was checked" is this loop's
+own reading, listed sentence by sentence in the same item. The entry's four:
+
+| Line | Word | Evidence |
+|---|---|---|
+| entry, paragraph before the Setup: "Do not use MellowMaker on Android" and step 4's "only look" are about what the owner saved | only | quotes the step's instruction; the sentence's claim is the counter-row fact, read in `src/` at `0948ab3` |
+| same paragraph: "nothing the owner saved or can see changes" | nothing | read: the only write on opening is the empty counter row (re-verify B1 lists the tap-only writes, `usePatternViewer.ts`, `useGuideViewer.ts`); a pattern with no row shows the same empty counter |
+| Setup (printed): "only ever restored from the file you make in step 3", "Cancel changes nothing", "Tap nothing else" | only, nothing | unchanged sentences on a line this loop edited (the restart clause); instructions, and Cancel by `BackupScreen` S3 |
+| step 4 (printed): "Nothing you saved on Android has been changed by any step so far" | nothing | the reviewer's wording, checked here against `useCounter.ts` and `createCounterRepository.ts`; by the order of the steps, step 5 is the first that restores on Android |
+
 ## Fix loop 2 (commits `113668d`, `9ec21e3`, `c41ede0`; re-verify of `60db5dd`: https://github.com/ciaran-slow/MellowMaker/pull/136#pullrequestreview-6290958595)
 
 ### B2: a busy view that outlived its action
