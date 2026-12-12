@@ -581,6 +581,235 @@ describe('GuideRepository additions', () => {
     });
   });
 
+  describe('saveGuideEdits (issue #119)', () => {
+    /** Steps 1 and 3 timed, step 2 not; all imported, none maker-edited. */
+    function granny(videoId = 'dQw4w9WgXcQ') {
+      return guides.saveImportedGuide({
+        guide: {
+          videoId,
+          sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          title: 'Granny Square',
+          notes: 'old notes',
+        },
+        steps: [
+          { instruction: 'Magic ring', videoOffsetMs: 10_000, origin: 'import' },
+          { instruction: 'Chain 3', origin: 'import' },
+          {
+            instruction: 'Sc in each',
+            videoOffsetMs: 65_000,
+            note: 'n3',
+            origin: 'import',
+          },
+        ],
+      });
+    }
+
+    function stepIds(guideId: string): string[] {
+      return guides.getGuideWithSteps(guideId)?.steps.map((step) => step.id) ?? [];
+    }
+
+    it('(i) writes step edits, added steps, title and notes, touching each written row', () => {
+      const saved = granny();
+      const [, second, third] = saved.steps;
+
+      const guide = guides.saveGuideEdits({
+        id: saved.guide.id,
+        title: 'Granny Square 2',
+        notes: 'new notes',
+        stepEdits: [
+          { stepId: third?.id ?? '', input: { instruction: 'Sc twice', transcriptExcerpt: 'tx' } },
+          { stepId: second?.id ?? '', input: { instruction: 'Chain 4', videoOffsetMs: 45_000 } },
+        ],
+        addSteps: [{ instruction: 'Fasten off', videoOffsetMs: 120_000, note: 'tight' }],
+      });
+
+      const read = guides.getGuideWithSteps(saved.guide.id);
+      expect(guide).toMatchObject({ title: 'Granny Square 2', notes: 'new notes' });
+      expect(read?.guide.updatedAt).toBe(guide.updatedAt);
+      expect(read?.steps.map((step) => step.instruction)).toStrictEqual([
+        'Magic ring',
+        'Chain 4',
+        'Sc twice',
+        'Fasten off',
+      ]);
+      expect(read?.steps.map((step) => step.videoOffsetMs ?? null)).toStrictEqual([
+        10_000,
+        45_000,
+        null,
+        120_000,
+      ]);
+      // An omitted optional becomes NULL, as updateGuideStep writes it.
+      expect(read?.steps[2]).toMatchObject({ transcriptExcerpt: 'tx', note: undefined });
+      expect(read?.steps[3]).toMatchObject({
+        origin: 'user',
+        note: 'tight',
+        position: 3,
+        userModifiedAt: undefined,
+      });
+      // Edited steps are stamped as maker-edited; the untouched one is not.
+      expect(read?.steps.map((step) => step.userModifiedAt !== undefined)).toStrictEqual([
+        false,
+        true,
+        true,
+        false,
+      ]);
+      expect(read?.steps[0]?.updatedAt).toBe(saved.steps[0]?.updatedAt);
+      // One instant for every row the Save writes.
+      expect(read?.steps[1]?.updatedAt).toBe(guide.updatedAt);
+      expect(read?.steps[2]?.userModifiedAt).toBe(guide.updatedAt);
+      expect(read?.steps[3]?.createdAt).toBe(guide.updatedAt);
+    });
+
+    it('(ii) is one transaction: a refused step edit after a valid one rolls the edit, the add and the title back', () => {
+      const saved = granny();
+      const [first, second] = saved.steps;
+
+      const failure = captureFailure(() =>
+        guides.saveGuideEdits({
+          id: saved.guide.id,
+          title: 'Should not land',
+          stepEdits: [
+            { stepId: first?.id ?? '', input: { instruction: 'Magic ring, tight' } },
+            { stepId: second?.id ?? '', input: { instruction: '' } },
+          ],
+          addSteps: [{ instruction: 'Fasten off' }],
+        }),
+      );
+
+      expect(failure).toBeInstanceOf(DatabaseError);
+      expect((failure as DatabaseError).code).toBe('empty-step-instruction');
+      const read = guides.getGuideWithSteps(saved.guide.id);
+      expect(read?.guide).toMatchObject({ title: 'Granny Square', notes: 'old notes' });
+      expect(read?.guide.updatedAt).toBe(saved.guide.updatedAt);
+      expect(read?.steps.map((step) => step.instruction)).toStrictEqual([
+        'Magic ring',
+        'Chain 3',
+        'Sc in each',
+      ]);
+      expect(read?.steps[0]?.userModifiedAt).toBeUndefined();
+    });
+
+    it('(ii-b) a refused added step after the edits rolls the edits and the title back', () => {
+      const saved = granny();
+      const [first] = saved.steps;
+
+      expect(() =>
+        guides.saveGuideEdits({
+          id: saved.guide.id,
+          title: 'Should not land',
+          stepEdits: [{ stepId: first?.id ?? '', input: { instruction: 'Changed' } }],
+          addSteps: [{ instruction: 'Fine' }, { instruction: '' }],
+        }),
+      ).toThrow(DatabaseError);
+
+      const read = guides.getGuideWithSteps(saved.guide.id);
+      expect(read?.guide.title).toBe('Granny Square');
+      expect(read?.steps.map((step) => step.instruction)).toStrictEqual([
+        'Magic ring',
+        'Chain 3',
+        'Sc in each',
+      ]);
+    });
+
+    it('(iii) a step from another guide throws and writes nothing, to either guide', () => {
+      const saved = granny();
+      const other = granny('M7lc1UVf-VE');
+      const [first] = saved.steps;
+      const [foreign] = other.steps;
+
+      expect(() =>
+        guides.saveGuideEdits({
+          id: saved.guide.id,
+          title: 'Should not land',
+          stepEdits: [
+            { stepId: first?.id ?? '', input: { instruction: 'Changed' } },
+            { stepId: foreign?.id ?? '', input: { instruction: 'Hijacked' } },
+          ],
+          addSteps: [],
+        }),
+      ).toThrow('saveGuideEdits was given a step that is not part of this guide.');
+
+      expect(guides.getGuideWithSteps(saved.guide.id)?.guide.title).toBe('Granny Square');
+      expect(guides.getGuideWithSteps(saved.guide.id)?.steps[0]?.instruction).toBe(
+        'Magic ring',
+      );
+      expect(guides.getGuideWithSteps(other.guide.id)?.steps[0]).toMatchObject({
+        instruction: 'Magic ring',
+        userModifiedAt: undefined,
+        updatedAt: foreign?.updatedAt,
+      });
+    });
+
+    it('(iii-b) a step id that no longer exists throws and writes nothing', () => {
+      const saved = granny();
+
+      expect(() =>
+        guides.saveGuideEdits({
+          id: saved.guide.id,
+          title: 'Should not land',
+          stepEdits: [{ stepId: 'ghost-step', input: { instruction: 'Lost' } }],
+          addSteps: [],
+        }),
+      ).toThrow('saveGuideEdits was given a step that is not part of this guide.');
+      expect(guides.getGuideWithSteps(saved.guide.id)?.guide.title).toBe('Granny Square');
+    });
+
+    it('(iii-c) throws when no guide carries the id, adding nothing', () => {
+      expect(() =>
+        guides.saveGuideEdits({
+          id: 'ghost',
+          title: 'x',
+          stepEdits: [],
+          addSteps: [{ instruction: 'Orphan' }],
+        }),
+      ).toThrow('No guide carries the id passed to saveGuideEdits.');
+      expect(
+        database.connection.first<{ readonly total: number }>(
+          'SELECT COUNT(*) AS total FROM guide_step',
+        )?.total,
+      ).toBe(0);
+    });
+
+    it('(iv) with no edits and no adds, writes what updateGuideDetails writes and no step row', () => {
+      const saved = granny();
+      const stepsBefore = guides.getGuideWithSteps(saved.guide.id)?.steps;
+
+      const guide = guides.saveGuideEdits({
+        id: saved.guide.id,
+        title: 'Renamed',
+        stepEdits: [],
+        addSteps: [],
+      });
+
+      expect(guide).toMatchObject({ title: 'Renamed', notes: undefined });
+      expect(guide.updatedAt).toBeGreaterThan(saved.guide.updatedAt);
+      expect(guides.getGuideWithSteps(saved.guide.id)?.steps).toStrictEqual(stepsBefore);
+    });
+
+    it('(v) two adds land at count and count + 1, in list order', () => {
+      const saved = granny();
+
+      guides.saveGuideEdits({
+        id: saved.guide.id,
+        title: 'Granny Square',
+        stepEdits: [],
+        addSteps: [{ instruction: 'Fourth' }, { instruction: 'Fifth' }],
+      });
+
+      const read = guides.getGuideWithSteps(saved.guide.id);
+      expect(read?.steps.map((step) => [step.position, step.instruction])).toStrictEqual([
+        [0, 'Magic ring'],
+        [1, 'Chain 3'],
+        [2, 'Sc in each'],
+        [3, 'Fourth'],
+        [4, 'Fifth'],
+      ]);
+      expect(stepIds(saved.guide.id).slice(0, 3)).toStrictEqual(
+        saved.steps.map((step) => step.id),
+      );
+    });
+  });
+
   describe('guide counter isolation and durability', () => {
     it('keeps each guide and pattern counter independent and persistent', () => {
       const { counters, patterns } = database.repositories;

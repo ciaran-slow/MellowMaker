@@ -802,6 +802,91 @@ describe('GuideEditorScreen', () => {
     });
   });
 
+  describe('Save details with open step edits (issue #119)', () => {
+    const TIMESTAMP_ERROR = 'Enter a time like 0:45 or 1:05:20.';
+
+    function seedTwoSteps() {
+      const guide = seedBareGuide(repositories);
+      repositories.guides.addGuideStep(guide.guide.id, { instruction: 'Magic ring' });
+      repositories.guides.addGuideStep(guide.guide.id, { instruction: 'Chain 3' });
+
+      return guide.guide.id;
+    }
+
+    it('a failed saveGuideEdits shows the failed card and writes nothing', async () => {
+      const guideId = seedTwoSteps();
+      jest.spyOn(repositories.guides, 'saveGuideEdits').mockImplementation(() => {
+        throw new Error('disk full');
+      });
+      await render(tree(repositories, offlineGateway(), guideId));
+      await screen.findByRole('header', { name: 'Edit guide' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit step 2' }));
+      await fireEvent.changeText(screen.getByLabelText('Edit step 2 instruction'), 'Chain 4');
+      await fireEvent.changeText(screen.getByLabelText('Guide title'), 'Renamed');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save details' }));
+
+      expect(
+        await screen.findByRole('header', { name: "We couldn't save that change" }),
+      ).toBeOnTheScreen();
+      const read = repositories.guides.getGuideWithSteps(guideId);
+      expect(read?.guide.title).toBe('Amigurumi Basics');
+      expect(read?.steps.map((step) => step.instruction)).toStrictEqual([
+        'Magic ring',
+        'Chain 3',
+      ]);
+    });
+
+    it('iOS: one blocked tap announces the blocked line and the row error, and a repeat announces both again', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      const guideId = seedTwoSteps();
+      await render(tree(repositories, offlineGateway(), guideId));
+      await screen.findByRole('header', { name: 'Edit guide' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit step 2' }));
+      await fireEvent.changeText(screen.getByLabelText('Edit step 2 timestamp'), '1:75');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save details' }));
+
+      const line = "Can't save yet. Fix or cancel: Edit step 2 timestamp.";
+      expect([...announce.mock.calls.map(([text]) => text)].sort()).toStrictEqual(
+        [line, TIMESTAMP_ERROR].sort(),
+      );
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Save details' }));
+
+      expect(announce).toHaveBeenCalledTimes(4);
+    });
+
+    it('the row’s own Save step 2 still writes a valid edit and still refuses an invalid timestamp', async () => {
+      const guideId = seedTwoSteps();
+      await render(tree(repositories, offlineGateway(), guideId));
+      await screen.findByRole('header', { name: 'Edit guide' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit step 2' }));
+      await fireEvent.changeText(screen.getByLabelText('Edit step 2 timestamp'), '1:75');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save step 2' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(TIMESTAMP_ERROR);
+      expect(
+        repositories.guides.getGuideWithSteps(guideId)?.steps[1]?.videoOffsetMs,
+      ).toBeUndefined();
+
+      await fireEvent.changeText(screen.getByLabelText('Edit step 2 timestamp'), '0:45');
+      await fireEvent.changeText(screen.getByLabelText('Edit step 2 instruction'), 'Chain 4');
+      await fireEvent.press(screen.getByRole('button', { name: 'Save step 2' }));
+
+      expect(repositories.guides.getGuideWithSteps(guideId)?.steps[1]).toMatchObject({
+        instruction: 'Chain 4',
+        videoOffsetMs: 45_000,
+      });
+      expect(screen.queryByRole('button', { name: 'Save step 2' })).not.toBeOnTheScreen();
+      expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+    });
+  });
+
   it('Back to guide navigates to the guide it names, not the library (issue #73)', async () => {
     const guide = seedBareGuide(repositories);
     await render(tree(repositories, offlineGateway(), guide.guide.id));
