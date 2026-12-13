@@ -1,5 +1,6 @@
 import { resolvePage } from '../contracts/page';
 import type {
+  GuideEditsInput,
   GuideRepository,
   GuideStep,
   GuideStepOrigin,
@@ -141,7 +142,9 @@ export function createGuideRepository({
   now,
   newId,
 }: RepositoryContext): GuideRepository {
-  // Used by exactly the four methods that write an `instruction`. The guard sits
+  // Used by exactly the five methods that write an `instruction`
+  // (`saveImportedGuide`, `addGuideStep`, `appendImportedGuideSteps`,
+  // `updateGuideStep`, `saveGuideEdits`). The guard sits
   // *outside* the transaction runner, so a refusal rolls the whole write back
   // before the typed `DatabaseError('empty-step-instruction')` escapes. Every
   // other method here — completion, the reorders, the deletes, the metadata
@@ -261,6 +264,76 @@ export function createGuideRepository({
       }
 
       return toGuide(row);
+    },
+
+    saveGuideEdits(input: GuideEditsInput): ImportedGuide {
+      return guardedTransaction(() => {
+        if (connection.first<GuideRow>(SELECT_GUIDE, [input.id]) === undefined) {
+          throw new Error('No guide carries the id passed to saveGuideEdits.');
+        }
+
+        // One instant for every row this Save touches.
+        const writtenAt = now();
+
+        for (const { stepId, input: step } of input.stepEdits) {
+          const parent = connection.first<{ readonly guide_id: string }>(
+            SELECT_STEP_PARENT,
+            [stepId],
+          );
+          if (parent === undefined || parent.guide_id !== input.id) {
+            throw new Error(
+              'saveGuideEdits was given a step that is not part of this guide.',
+            );
+          }
+          connection.run(UPDATE_GUIDE_STEP, [
+            step.instruction,
+            step.videoOffsetMs ?? null,
+            step.transcriptExcerpt ?? null,
+            step.note ?? null,
+            writtenAt,
+            writtenAt,
+            stepId,
+          ]);
+        }
+
+        for (const step of input.addSteps) {
+          // Contiguous from zero (see deleteGuideStep), so the count is the next
+          // free position, re-read per step so two adds land in list order.
+          const position =
+            connection.first<{ readonly total: number }>(SELECT_STEP_COUNT, [
+              input.id,
+            ])?.total ?? 0;
+          connection.run(INSERT_STEP, [
+            newId(),
+            input.id,
+            position,
+            step.instruction,
+            step.videoOffsetMs ?? null,
+            step.transcriptExcerpt ?? null,
+            step.note ?? null,
+            null,
+            'user',
+            null,
+            writtenAt,
+            writtenAt,
+          ]);
+        }
+
+        // Title and notes last; this statement is also the one touch.
+        connection.run(UPDATE_GUIDE_DETAILS, [
+          input.title,
+          input.notes ?? null,
+          writtenAt,
+          input.id,
+        ]);
+
+        const row = connection.first<GuideRow>(SELECT_GUIDE, [input.id]);
+        if (row === undefined) {
+          throw new Error('A guide was saved but could not be read back.');
+        }
+
+        return toGuide(row);
+      });
     },
 
     addGuideStep(guideId, input): GuideStep {

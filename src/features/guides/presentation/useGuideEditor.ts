@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { GuideMetadataUnavailableReason } from '@/data/contracts/guideMetadataGateway';
 import type {
+  GuideEditsInput,
   GuideStep,
   GuideStepAuthoringInput,
   ImportedGuide,
@@ -15,6 +16,12 @@ export interface GuideDetailsDraft {
   readonly title: string;
   readonly notes: string | undefined;
 }
+
+/**
+ * The open fields Save details commits with the details (issue #119): every
+ * open step edit that changes its step, and the "Add a step" card holding text.
+ */
+export type GuideOpenEdits = Pick<GuideEditsInput, 'stepEdits' | 'addSteps'>;
 
 export type GuideEditorState =
   | { readonly status: 'loading' }
@@ -47,7 +54,11 @@ export interface GuideEditor {
    * `reload` because `refresh` is the metadata-refresh status above.
    */
   reload(): void;
-  saveDetails(input: GuideDetailsDraft): void;
+  /**
+   * Writes the details and every open edit in one transaction; `false` when the
+   * write failed (the editor is then `failed`).
+   */
+  saveDetails(input: GuideDetailsDraft, edits: GuideOpenEdits): boolean;
   addStep(input: GuideStepAuthoringInput): void;
   /**
    * Appends parsed steps after the maker's existing ones, each `origin:
@@ -114,27 +125,30 @@ export function useGuideEditor(guideId: string): GuideEditor {
   }, [attempt, load]);
 
   const mutate = useCallback(
-    (work: () => void) => {
+    (work: () => void): boolean => {
       try {
         work();
         load();
+
+        return true;
       } catch {
         setState({ status: 'failed' });
+
+        return false;
       }
     },
     [load],
   );
 
   const saveDetails = useCallback(
-    (input: GuideDetailsDraft) => {
+    (input: GuideDetailsDraft, edits: GuideOpenEdits): boolean =>
       mutate(() => {
-        guides.updateGuideDetails(
+        guides.saveGuideEdits(
           input.notes === undefined
-            ? { id: guideId, title: input.title }
-            : { id: guideId, title: input.title, notes: input.notes },
+            ? { id: guideId, title: input.title, ...edits }
+            : { id: guideId, title: input.title, notes: input.notes, ...edits },
         );
-      });
-    },
+      }),
     [guideId, guides, mutate],
   );
 

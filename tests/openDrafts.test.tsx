@@ -11,6 +11,7 @@ import {
   refusedLabels,
   useOpenDraft,
   useOpenDraftRegistry,
+  type CheckedDraft,
   type OpenDraft,
   type OpenDraftRegistry,
 } from '@/ui/components/openDrafts';
@@ -191,6 +192,96 @@ describe('open-drafts registry (issue #98)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Open alone' }));
 
     expect(screen.getByLabelText('Field alone')).toBeOnTheScreen();
+  });
+});
+
+/**
+ * Issue #119: an entry may carry a value of any type (a guide step is four
+ * fields), with the pattern forms' `string` as the default.
+ */
+interface StepValue {
+  readonly instruction: string;
+  readonly note: string | undefined;
+}
+
+const objectState: { registry: OpenDraftRegistry<StepValue> | undefined } = {
+  registry: undefined,
+};
+
+function StepRow() {
+  const [instruction, setInstruction] = useState('first');
+  const [note, setNote] = useState('');
+
+  useOpenDraft<StepValue>({
+    kind: 'step',
+    target: 'step-a',
+    label: 'Edit step a',
+    check: () =>
+      instruction.trim() === ''
+        ? undefined
+        : { instruction: instruction.trim(), note: note.trim() === '' ? undefined : note.trim() },
+    close() {},
+  });
+
+  return (
+    <>
+      <TextInput accessibilityLabel="Instruction" onChangeText={setInstruction} value={instruction} />
+      <TextInput accessibilityLabel="Note" onChangeText={setNote} value={note} />
+    </>
+  );
+}
+
+/** Called during the form's render: captures its registry. */
+function onStepFormRender(drafts: OpenDraftRegistry<StepValue>) {
+  objectState.registry = drafts;
+}
+
+function StepForm() {
+  const drafts = useOpenDraftRegistry<StepValue>();
+  onStepFormRender(drafts);
+
+  return (
+    <OpenDraftContext.Provider value={drafts.registrar}>
+      <StepRow />
+    </OpenDraftContext.Provider>
+  );
+}
+
+describe('open-drafts registry with an object value (issue #119)', () => {
+  beforeEach(() => {
+    objectState.registry = undefined;
+  });
+
+  it('checks an entry whose value is an object, reading every field typed after registration', async () => {
+    await render(<StepForm />);
+    await fireEvent.changeText(screen.getByLabelText('Instruction'), ' Chain 4 ');
+    await fireEvent.changeText(screen.getByLabelText('Note'), 'loose');
+
+    let checked: readonly CheckedDraft<StepValue>[] = [];
+    await act(async () => {
+      checked = checkOpenDrafts(objectState.registry as OpenDraftRegistry<StepValue>, [
+        openDraftKey('step', 'step-a'),
+      ]);
+    });
+
+    expect(checked.map((entry) => entry.value)).toStrictEqual([
+      { instruction: 'Chain 4', note: 'loose' },
+    ]);
+    expect(refusedLabels(checked)).toStrictEqual([]);
+  });
+
+  it('a refused object entry is named by refusedLabels', async () => {
+    await render(<StepForm />);
+    await fireEvent.changeText(screen.getByLabelText('Instruction'), '');
+
+    let labels: string[] = [];
+    await act(async () => {
+      labels = refusedLabels(
+        checkOpenDrafts(objectState.registry as OpenDraftRegistry<StepValue>, []),
+      );
+    });
+
+    expect(labels).toStrictEqual(['Edit step a']);
   });
 });
 

@@ -104,6 +104,23 @@ export interface GuideStepAuthoringInput {
   readonly note?: string;
 }
 
+/** One open step edit the editor's Save details writes (issue #119). */
+export interface GuideStepEdit {
+  readonly stepId: string;
+  readonly input: GuideStepAuthoringInput;
+}
+
+/**
+ * Everything the guide editor's Save details writes at once (issue #119): the
+ * title and notes, every open step edit that changes its step, and the "Add a
+ * step" card when it holds text. Each list is in reading order.
+ */
+export interface GuideEditsInput extends UpdateGuideDetailsInput {
+  readonly stepEdits: readonly GuideStepEdit[];
+  /** Each becomes the new last step, `origin = 'user'`, in list order. */
+  readonly addSteps: readonly GuideStepAuthoringInput[];
+}
+
 export interface GuideRepository {
   /** Writes the guide and every step in one transaction. */
   saveImportedGuide(input: SaveImportedGuideInput): GuideWithSteps;
@@ -127,6 +144,19 @@ export interface GuideRepository {
    * touches it. Throws if no guide carries the id.
    */
   updateGuideDetails(input: UpdateGuideDetailsInput): ImportedGuide;
+  /**
+   * The editor's Save details (issue #119), in ONE transaction and in this
+   * order: the step edits (each rewrites the step as `updateGuideStep` does,
+   * stamping `user_modified_at`), the added steps (each appended at the current
+   * count with `origin = 'user'`, as `addGuideStep` does), then title and notes,
+   * which also touches the guide. Every row it writes gets one instant. Any
+   * failure rolls every part back. Unlike `updateGuideStep`, a step id that no
+   * longer exists or belongs to another guide **throws** rather than being a
+   * no-op, because here a stale id would drop typed text silently. With both
+   * lists empty it writes what `updateGuideDetails` writes. Throws if no guide
+   * carries the id.
+   */
+  saveGuideEdits(input: GuideEditsInput): ImportedGuide;
   /**
    * Appends one step after the last, at `position = current step count`, with
    * `origin = 'user'`, and touches the parent guide.
