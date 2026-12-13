@@ -696,6 +696,12 @@ parallel router-suite timeout flake, but the serial `test:ci` run is the
 authoritative gate; if a parallel run fails only with render/`findBy`
 timeouts, re-run `test:ci` before treating it as a real failure.
 
+**A `test:ci` or CI failure that passes again on the same commit gets its run
+linked on its `flake` issue** (`docs/runbooks/flake-lane.md` §4, #92). Comment the failed run's URL, the commit
+and the failing test or job on the open `flake` issue; if there is none, file one
+with the `flake` label and that link. #92's viewer tests failed four checks over
+13 days before the owner was asked.
+
 All configured gates must pass together after the last edit. A PR with a
 known failing gate is not built.
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
  * Lists open issues in the order the workflow takes them: `data-safety` first
- * (docs/runbooks/data-safety-lane.md §3), then every other open issue, oldest
- * first within each group. It orders nothing else: which other issue goes next
- * is still the orchestrator's and the owner's call.
+ * (docs/runbooks/data-safety-lane.md §3), then `flake` (docs/runbooks/flake-lane.md
+ * §3), then every other open issue, oldest first within each group. An issue with
+ * both labels is listed as `data-safety`. It orders nothing else: which other
+ * issue goes next is still the orchestrator's and the owner's call.
  *
  * #91 (a pattern's details written onto another pattern) waited 11 days behind
- * feature work. The order is printed, so it does not depend on anyone
- * remembering the lane.
+ * feature work, and #92 (a test that failed at random) failed four checks over
+ * 13 days before the owner was asked. The order is printed, so it does not
+ * depend on anyone remembering the lanes.
  *
  * Usage: node scripts/next-issue.js   (needs `gh`)
  */
@@ -16,8 +18,17 @@ const { execFileSync } = require('node:child_process');
 
 const REPO = 'ciaran-slow/MellowMaker';
 
+/** Lanes in the order they are taken; an issue goes in the first one it is labelled with. */
+const LANES = ['data-safety', 'flake'];
+
+function lane(issue) {
+  return LANES.find((name) => issue.labels.some((label) => label.name === name)) ?? 'other';
+}
+
 function rank(issue) {
-  return issue.labels.some((label) => label.name === 'data-safety') ? 0 : 1;
+  const index = LANES.indexOf(lane(issue));
+
+  return index === -1 ? LANES.length : index;
 }
 
 /** Issues sorted by lane, then by number (oldest first). Does not mutate. */
@@ -26,9 +37,7 @@ function order(issues) {
 }
 
 function format(issue) {
-  const lane = rank(issue) === 0 ? 'data-safety' : 'other';
-
-  return `#${issue.number}\t${lane}\t${issue.title}`;
+  return `#${issue.number}\t${lane(issue)}\t${issue.title}`;
 }
 
 if (require.main === module) {

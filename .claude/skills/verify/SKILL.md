@@ -112,6 +112,12 @@ CI. A plain parallel `npm test` may flake with render/`findBy` timeouts under
 CPU contention; if you see only such timeouts, re-run `test:ci` and judge the
 serial result — do not report an environmental parallel flake as a regression.
 
+**A `test:ci` or CI failure that passes again on the same commit gets its run
+linked on its `flake` issue** (`docs/runbooks/flake-lane.md` §4, #92). Comment the failed run's URL, the commit
+and the failing test or job on the open `flake` issue; if there is none, file one
+with the `flake` label and that link. #92's viewer tests failed four checks over
+13 days before the owner was asked.
+
 Exercise the changed user path by launching the app with the repository's
 documented Expo command or end-to-end target. UI behavior requires a simulator,
 device, or existing automated device test—not a web-only substitute. Check

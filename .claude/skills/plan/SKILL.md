@@ -79,6 +79,12 @@ the plan says that PR merges `main` after this one and takes the conflict. If th
 issue describes a write to the wrong record, a loss or a corruption of saved data
 and has no label, apply it and tell the owner in the plan.
 
+**A `flake` issue** (a test or check that fails at random, `docs/runbooks/flake-lane.md`,
+#92) is listed right after `data-safety` by `node scripts/next-issue.js`. If a
+test the plan runs (§6.4's forced and stress runs included) fails at random,
+comment the command, the commit and the failing test on its `flake` issue, or
+file one with the label if none is open.
+
 **If the issue carries the `type: decision` label**, it resolves a product or
 architecture decision and produces a recorded decision plus doc edits — not a
 feature PR. Follow `docs/runbooks/decision-issues.md` instead of the code-plan
