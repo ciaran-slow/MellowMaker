@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import timers from 'node:timers';
 
 import {
   act,
@@ -30,6 +31,59 @@ import { PatternViewerScreen } from '@/features/patterns/presentation/PatternVie
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
+
+// Opt-in forced yield (issue #92). Each OUTERMOST awaited RNTL `act` or
+// `fireEvent` ends with React's `enqueueTask`, a `setImmediate` read from Node's
+// `timers` module at React's first such `act` in this file; a nested awaited
+// `act` resolves with no task hop. Under real timers a pending 0 ms timer (the
+// viewer's deferred restore attempt) can run in that hop: once it has expired
+// and, as a plain Node probe showed, depending on the event-loop phase the hop
+// is scheduled from — so it looked like load. `FORCE_ACT_YIELD=1` turns the hop
+// into a 2 ms timer, so a pending attempt runs at every outermost awaited `act`.
+// That turns red, whatever the load, a case whose expectation fails when the
+// attempt runs between two awaited events (main's T9 and T11 were red in each
+// forced run; architecture §14 has the counts). It does
+// NOT turn red a case that only passes for the wrong reason once the attempt
+// has run: main's T12 ("the attempt is still queued at unmount") stayed green
+// under the switch, even with the cleanup it guards removed. For a case of that
+// kind, a green forced run checks nothing; mutate what the case guards and run
+// it with and without the switch. Off by default, so normal runs and CI see
+// neither the patch nor the canary. The default import is the module object
+// React reads; `import * as` would be a copy.
+const FORCE_ACT_YIELD = process.env.FORCE_ACT_YIELD === '1';
+
+if (FORCE_ACT_YIELD) {
+  const realSetImmediate = timers.setImmediate;
+  const realSetTimeout = timers.setTimeout;
+  // Patched in `beforeAll`, not while the file loads: Jest runs no `afterAll`
+  // for a file that throws while loading, and `--runInBand` shares Node's
+  // `timers` module with every later file. React reads the function at its
+  // first `act`, which comes after this hook.
+  beforeAll(() => {
+    timers.setImmediate = ((
+      callback: (...args: unknown[]) => void,
+      ...args: unknown[]
+    ) => realSetTimeout(callback, 2, ...args)) as unknown as typeof timers.setImmediate;
+  });
+  afterAll(() => {
+    timers.setImmediate = realSetImmediate;
+  });
+
+  describe('FORCE_ACT_YIELD canary (issue #92)', () => {
+    it('runs a 0 ms timer armed inside an act before that act resolves', async () => {
+      // If React stops reading `timers.setImmediate`, the switch would silently
+      // do nothing; this goes red instead.
+      let fired = false;
+      await act(() => {
+        setTimeout(() => {
+          fired = true;
+        }, 0);
+      });
+
+      expect(fired).toBe(true);
+    });
+  });
+}
 
 // The isolated screen renders outside a navigator, so router focus and
 // navigation are stubbed; the navigation suite exercises the real router.
@@ -1200,7 +1254,7 @@ describe('PatternViewerScreen', () => {
 
     /** Just past `VirtualizedList`'s 50ms `updateCellsBatchingPeriod`. */
     const FILL_BATCH_PERIOD_MS = 80;
-    /** The header cell's height in the fixtures below — see `measureCells`. */
+    /** The header cell's height in the fixtures below — see `fireBatchInOneAct`. */
     const HEADER_HEIGHT = 200;
     const ROW_HEIGHT = 80;
 
@@ -1210,10 +1264,17 @@ describe('PatternViewerScreen', () => {
       });
     };
 
+    /**
+     * One content-size change, then the deferred task. The handler is called
+     * inside `act` (the call `fireEvent` makes) and the flush is explicit, so
+     * no case in this block relies on an awaited `fireEvent`'s yield (#92).
+     */
     const fireContentSizeChange = async (
       list: ReturnType<typeof screen.getByTestId>,
     ): Promise<void> => {
-      await fireEvent(list, 'contentSizeChange', 390, 3000);
+      await act(() => {
+        list.props.onContentSizeChange(390, 3000);
+      });
       await flushDeferredAttempt(0);
     };
 
@@ -1251,16 +1312,29 @@ describe('PatternViewerScreen', () => {
       return cells;
     };
 
-    const measureCells = async (): Promise<number> => {
+    /**
+     * One real fill batch, in the order the platform produces it: the content
+     * container's own `onLayout` (which is what `onContentSizeChange` is), the
+     * list's own `onLayout`, THEN the `onLayout` of the cells that same commit
+     * laid out — Fabric emits parent before child — and only then the macrotask
+     * the hook defers its attempt to. Firing these in this order is the whole
+     * point of the fill-batch cases below; an implementation that attempts
+     * inline sees the metrics of the PREVIOUS batch and never lands on the last
+     * one. Returns how many cells it measured.
+     *
+     * Every handler is invoked directly, inside ONE `act`, rather than through
+     * a `fireEvent` each: awaiting between them would let the queued macrotask
+     * run half way through this batch (each outermost awaited `act` ends with
+     * a `setImmediate` hop, and an expired 0 ms timer can run there — #92),
+     * and the ordering these cases exist to pin would be untestable. One
+     * `act` delivers the whole batch before anything can observe it — which is
+     * what one commit does (#134's shape, hoisted here by #92).
+     */
+    const fireBatchInOneAct = async (): Promise<number> => {
       const listNow = screen.getByTestId('pattern-steps');
       const cells = findCells();
-
-      // Every handler is invoked directly, inside ONE `act`, rather than through
-      // a `fireEvent` each: awaiting between them would let the queued macrotask
-      // run half way through this batch's measurement, and the ordering these
-      // cases exist to pin would be untestable. One `act` measures the whole
-      // batch before anything can observe it — which is what one commit does.
       await act(() => {
+        listNow.props.onContentSizeChange(390, 3000);
         // The list's own `onLayout` gives `VirtualizedList` a viewport length;
         // it renders no batch beyond the initial one until it has one.
         listNow.props.onLayout({
@@ -1279,27 +1353,9 @@ describe('PatternViewerScreen', () => {
           });
         }
       });
+      await flushDeferredAttempt(0);
 
       return cells.length;
-    };
-
-    /**
-     * One real fill batch, in the order the platform produces it: the content
-     * container's own `onLayout` (which is what `onContentSizeChange` is), THEN
-     * the `onLayout` of the cells that same commit laid out — Fabric emits
-     * parent before child — and only then the macrotask the hook defers its
-     * attempt to. Firing these in this order is the whole point of the two cases
-     * below; an implementation that attempts inline sees the metrics of the
-     * PREVIOUS batch and never lands on the last one.
-     */
-    const fireFillBatch = async (
-      list: ReturnType<typeof screen.getByTestId>,
-    ): Promise<number> => {
-      await fireEvent(list, 'contentSizeChange', 390, 3000);
-      const measured = await measureCells();
-      await flushDeferredAttempt(FILL_BATCH_PERIOD_MS);
-
-      return measured;
     };
 
     /**
@@ -1336,7 +1392,10 @@ describe('PatternViewerScreen', () => {
 
       // Rendering alone must not scroll: nothing has been laid out yet, so any
       // offset at this point could only be an estimate — the class of jump #56
-      // removed.
+      // removed. The flush runs any attempt the render armed before the check,
+      // so the check does not depend on whether an awaited `act` during the
+      // render happened to run it (#92).
+      await flushDeferredAttempt(0);
       expect(scrollToIndex).not.toHaveBeenCalled();
 
       await fireContentSizeChange(list);
@@ -1593,10 +1652,11 @@ describe('PatternViewerScreen', () => {
       // inline in that single fire reads zero measured cells and the maker never
       // moves.
       const short = createPatternOfLength(6, 4);
-      const list = await openLongBlanket(short, 'restore-short');
+      await openLongBlanket(short, 'restore-short');
 
-      const measured = await fireFillBatch(list);
-      expect(measured).toBe(6);
+      // One `act` (#92): the content-size change and the cells' layouts reach
+      // the hook with no task between them, as one commit's events do.
+      expect(await fireBatchInOneAct()).toBe(6);
 
       expect(scrollToIndex).toHaveBeenCalledTimes(1);
       expect(scrollToIndex).toHaveBeenCalledWith(SCROLL_TO_CURRENT(4));
@@ -1627,34 +1687,9 @@ describe('PatternViewerScreen', () => {
       const long = createPatternOfLength(20, 14);
       await openLongBlanket(long, 'restore-final-batch');
 
-      // Rewritten by issue #100 (plan §6), in the one-`act` shape (#92): the
-      // content-size change, the list's layout and every cell's layout in one
-      // JS entry, then the deferred task.
-      const fireBatchInOneAct = async (): Promise<number> => {
-        const listNow = screen.getByTestId('pattern-steps');
-        const cells = findCells();
-        await act(() => {
-          listNow.props.onContentSizeChange(390, 3000);
-          listNow.props.onLayout({
-            nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
-          });
-          for (const [index, cell] of cells.entries()) {
-            cell.props.onLayout({
-              nativeEvent: {
-                layout: {
-                  x: 0,
-                  y: HEADER_HEIGHT + index * ROW_HEIGHT,
-                  width: 390,
-                  height: ROW_HEIGHT,
-                },
-              },
-            });
-          }
-        });
-        await flushDeferredAttempt(0);
-
-        return cells.length;
-      };
+      // Rewritten by issue #100 (plan §6), in the one-`act` shape (#92):
+      // `fireBatchInOneAct` delivers the content-size change, the list's layout
+      // and every cell's layout in one JS entry, then the deferred task.
 
       // Batch one: rows 0-9. Index 14 is genuinely unmeasured, so this attempt
       // must fail and must not settle. Since #100 it also HOPS: row 9, the last
@@ -1695,10 +1730,15 @@ describe('PatternViewerScreen', () => {
       // Three commits before the runtime gets back to the task queue. Each fire
       // replaces the pending attempt rather than adding one; without that, a
       // burst of commits during the initial fill would spend the whole
-      // five-attempt cap before the list had rendered far enough to land.
-      await fireEvent(list, 'contentSizeChange', 390, 1000);
-      await fireEvent(list, 'contentSizeChange', 390, 2000);
-      await fireEvent(list, 'contentSizeChange', 390, 3000);
+      // five-attempt cap before the list had rendered far enough to land. The
+      // three fire in ONE `act`, one JS entry as the premise says: three awaited
+      // `fireEvent`s put a task between each pair, and the attempt then ran in
+      // the gaps at random (#92).
+      await act(() => {
+        list.props.onContentSizeChange(390, 1000);
+        list.props.onContentSizeChange(390, 2000);
+        list.props.onContentSizeChange(390, 3000);
+      });
       await flushDeferredAttempt(0);
 
       expect(scrollToIndex).toHaveBeenCalledTimes(1);
@@ -1718,16 +1758,18 @@ describe('PatternViewerScreen', () => {
       const list = await openLongBlanket(long.id, 'restore-unmount');
 
       // A fire whose attempt is still queued when the screen goes away. The
-      // count is taken before the unmount so this reads the same whether or not
-      // the attempt is deferred: what it pins is that NOTHING more happens
-      // afterwards.
-      await fireEvent(list, 'contentSizeChange', 390, 3000);
-      const beforeUnmount = scrollToIndex.mock.calls.length;
-
-      await screen.unmount();
+      // change and the unmount share one outer `act`: the inner act is nested,
+      // so React resolves it without a task hop and commits the unmount before
+      // the outer act first yields. The attempt is therefore ALWAYS pending at
+      // unmount. With an awaited `fireEvent` ahead of the unmount it could run
+      // early, and then a missing cleanup left this case green (#92).
+      await act(async () => {
+        list.props.onContentSizeChange(390, 3000);
+        await screen.unmount();
+      });
       await flushDeferredAttempt(FILL_BATCH_PERIOD_MS);
 
-      expect(scrollToIndex).toHaveBeenCalledTimes(beforeUnmount);
+      expect(scrollToIndex).not.toHaveBeenCalled();
     });
   });
 
