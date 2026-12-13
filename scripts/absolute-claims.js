@@ -236,6 +236,10 @@ function report(hits) {
   );
   lines.push(
     `${hits.length} added line(s) with an absolute word. For each, name its evidence (build skill §8) or narrow it.`,
+    // Issue #92 retro: PR #143's build ran this script, listed the false line,
+    // and labelled "a case that assumes it did not goes red on every run" with
+    // the two cases where it held. The review found the third, where it did not.
+    'Evidence covers the whole set the word names; a case where the claim holds is an example, not evidence.',
   );
   return lines.join('\n');
 }

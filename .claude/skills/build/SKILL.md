@@ -178,6 +178,15 @@ before it had read #127's criteria. The build pasted it as written. The third
 review found that it put a computer backup "into your own Apple or Google
 account".
 
+**A general claim in the plan is checked the same way before it goes into a doc
+or a comment.** The plan is the build's contract for what to change. It is not
+the evidence for a sentence like "any case …" or "on every run". Look first for a
+counterexample in the plan's own tables. #92's plan D3 said its switch turns red
+"any case that assumes no task ran across an await". Its T12 row said that case
+"Never fails red". The build wrote D3's claim into `docs/architecture.md` §14 and
+the test file's header, labelled with T9 and T11, and the first review blocked
+on it.
+
 **A fix that adds a mechanism driven by an event writes plan §4.3's action →
 event table in the PR body's fix section.** A fix loop has no plan stage to do
 it. #84's fix for D-2 followed *Add step* from `onContentSizeChange`, and the
@@ -544,7 +553,10 @@ covered until a human deliberately classifies it out.
   reviews falsified a sentence the build had written as a guarantee. A claim
   about a position ("the first step is row 0") counts, and its test puts each
   empty or optional member first and last (plan skill §6). #86's "does not
-  scroll" named tests whose first section was never empty.
+  scroll" named tests whose first section was never empty. The test covers the
+  whole set the word names. Two cases where the claim holds are examples of it,
+  not evidence for it (#92: T9 and T11 named for "a case that assumes it did not
+  goes red on every run", which `main`'s T12 did not).
 - [ ] **Run `node scripts/absolute-claims.js` on your own diff before the PR,
   and again on each fix loop's diff** (`origin/main...HEAD`; then `<last
   reviewed head>..HEAD`). It lists every added line in `README.md`,

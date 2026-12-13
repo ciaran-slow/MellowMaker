@@ -211,6 +211,13 @@ alone is a finding. For every "checked by" claim in a doc the PR adds, mutate th
 **consumer** of the pinned value as well as the value itself (#80: the constants
 were pinned and the renderer was not).
 
+For a fix to a test that fails at random, check the plan's §6.4 items yourself:
+the forced reproduction red on the base and green on the head; a mutation, in
+both modes, for each case the forcing cannot turn red; a stress run with a base
+arm, using that section's recipe. #92's first review ran all three. Its
+alternating run was the only stress evidence that the load could produce the
+failure.
+
 For a mechanism driven by an event, find the plan §4.3 action → event table, or
 the PR body's table for a fix. A missing table is a finding. Then derive one
 action the table leaves out, or one "no event" row where the maker's outcome is
