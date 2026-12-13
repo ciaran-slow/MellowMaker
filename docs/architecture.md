@@ -2163,11 +2163,33 @@ replaces the issue #46 animation spike):
   `saveGuideEdits` in one transaction (step edits, added steps, then title and
   notes; a stale or foreign step id throws). An open edit that changes nothing
   is closed but not written, so opening an imported step to read it does not
-  stamp `user_modified_at` (§9.2). A paste waiting on its own review is not
-  touched by Save details (owner decision Q2 (a)); the metadata refresh writes
-  only creator, thumbnail and sync time, so neither write overwrites the
-  other's columns. Pinned by `tests/guideOpenDraftSave.test.tsx` on the real
-  router.
+  stamp `user_modified_at` (§9.2); since PR #144's fix loop 1 the row's own
+  Save skips an unchanged step the same way (G-U2). A paste waiting on its own
+  review is not touched by Save details (owner decision Q2 (a)). Save details
+  and the metadata refresh do not write each other's content columns: Save
+  details sets title and notes, the refresh sets creator, thumbnail and sync
+  time (`REFRESH_GUIDE_METADATA` and `UPDATE_GUIDE_DETAILS` in
+  `src/data/sqlite/createGuideRepository.ts`, read). Both set the guide's
+  `updated_at`, so whichever lands last sets it. Pinned by
+  `tests/guideOpenDraftSave.test.tsx` on the real router (G-R9 and G-R9b assert
+  title, creator and step text, not `updated_at`).
+- **A control that writes or drops an open field's text hides it from the main
+  Save at the press (issue #119, owner decision
+  https://github.com/ciaran-slow/MellowMaker/issues/119#issuecomment-7680743597).**
+  Every press handler delivered in one tick runs to completion on the JS thread,
+  and all of them come from the same render, so the second one still sees the
+  first one's fields. Registration follows the render, so the registry would
+  too. In the guide editor, `useOpenDraft` returns `release()`, which hides the
+  entry until the next render; a row's own Save and Cancel and the card's Add
+  step call it before they write or close. The card also keeps a `spent` ref,
+  set by Add step and by its `close()` (Save details' commit) and cleared after
+  the next render, so a second Add step in the same tick does nothing. In the
+  pairs tested, two controls in one tick then give what the same two taps one
+  after the other give: Add step and Save details add the card once in either order (G-D3), Add
+  step twice adds once (G-D3b), Cancel then Save details does not write the
+  cancelled text (G-D5), and Save details then Cancel writes it, because Save
+  details came first (G-D5c). The pattern forms do not call `release()` yet
+  (`docs/runbooks/test-debt.md`, the #98 / #72 row).
 - Navigation away from a screen must not cancel an already acknowledged durable change.
 - **Working-view command convention (issue #6).** Durable working-view commands
   — step completion and active position now, the counter (#7) and later features
