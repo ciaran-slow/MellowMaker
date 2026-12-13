@@ -2338,6 +2338,39 @@ drives the viewer's restore past its first hop must fire the list's `onScroll`
 with the offset the hop asked for before the next fill batch (issue #100), or the
 render window never moves and every implementation plateaus at the same row.
 
+**On real timers, each outermost awaited RNTL `act` or `fireEvent` is a task
+boundary.** RNTL 14.0.1 runs every handler inside React's async `act`
+(`fire-event.js:92`, `act.js:68-69`), and React 19.2.3 ends each outermost async
+`act` with `enqueueTask`, which is `require('timers').setImmediate`
+(`react.development.js:526-547`, `:840-865`); an awaited `act` nested inside
+another resolves with no task hop (`:865`) (read, installed source). A pending
+`setTimeout(…, 0)`, such as the viewer's deferred restore attempt, can run in
+that hop once it has expired. Whether it does also depends on the event-loop
+phase the hop is scheduled from (observed in plain Node 24.22.1 on macOS: a
+0 ms timer armed 1.5 ms before the hop ran first in 200 of 200 trials when the
+hop was scheduled from a `setImmediate` callback, and in 0 of 200 from a timer
+callback), so it looked like CPU load. Issue #92's flakes were this: the attempt
+ran between awaited events that the case's premise puts in one JS entry (in T9,
+the events one native commit delivers; in T11, three commits before the runtime
+gets back to the task queue). So in a suite on real timers, fire such events in
+**one** `act` (call the props
+directly), then flush the deferred task explicitly, as
+`tests/PatternViewerScreen.test.tsx`'s `fireBatchInOneAct` does.
+`FORCE_ACT_YIELD=1 npx jest --runInBand tests/PatternViewerScreen.test.tsx`
+turns that hop into a 2 ms timer, so a pending attempt runs at every outermost
+awaited `act` (the switch's own canary case, defined only when the switch is
+set, fails if React stops reading the patched function). That turns red a case
+whose expectation fails when the attempt runs between two awaited events,
+whatever the load, because a 2 ms timer armed after a 0 ms one expires after it
+(read): `main`'s T9 and T11 before #92 were red in each forced run made (2 of 2
+in PR #143's fix loop 1, 3 of 3 in its verify; observed on macOS in Jest). It
+does not turn red a case that can only pass for the wrong reason once the
+attempt has run, such as "nothing happened after the unmount" when the attempt
+already ran before it: `main`'s T12 stayed green under the switch, and stayed
+green with the cleanup it guards removed (observed, same setup). For a case of
+that second kind a green forced run checks nothing; the check is a mutation of
+what the case guards, run with and without the switch.
+
 Node SQLite and that mock prove SQLite schema, query, transaction, foreign-key,
 and migration behavior plus adapter JS wiring. Neither proves the `expo-sqlite`
 native bridge. Maestro covers installed-app behavior on iOS and Android:
