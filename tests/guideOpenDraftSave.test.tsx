@@ -173,12 +173,21 @@ async function pressTab(
   });
 }
 
-/** Two activations of the same rendered handler in one act, as a fast double tap delivers them. */
-async function sameTick(...names: string[]) {
-  const buttons = names.map((name) => screen.getByRole('button', { name }));
+/**
+ * Activations of the rendered handlers in one act, in the order given, as a
+ * fast double tap or two fingers deliver them: every handler is read from the
+ * same render, before React re-renders. A name is a button's; `{ tab }` is a
+ * tab bar item's.
+ */
+async function sameTick(...names: (string | { tab: string })[]) {
+  const controls = names.map((name) =>
+    typeof name === 'string'
+      ? screen.getByRole('button', { name })
+      : screen.getByRole('tab', { name: name.tab }),
+  );
   await act(async () => {
-    buttons.forEach((button) => {
-      button.props.onClick({ nativeEvent: {} });
+    controls.forEach((control) => {
+      control.props.onClick({ nativeEvent: {} });
     });
   });
 }
@@ -856,24 +865,131 @@ describe('guide editor: activations in one tick (issue #119)', () => {
     });
   });
 
-  it('G-D3 (known limit S-1g, #72): Add step and Save details in one tick store the card twice', async () => {
+  // Owner decision https://github.com/ciaran-slow/MellowMaker/issues/119#issuecomment-7680743597:
+  // two controls activated in one tick behave no worse than `main`. Each case
+  // pins the result of the same two taps one after the other, in that order.
+  it.each([
+    ['Add step', 'Save details'],
+    ['Save details', 'Add step'],
+  ])(
+    'G-D3: %s then %s in one tick add the card’s step once and empty the card',
+    async (first, second) => {
+      const id = await seed();
+      await openEditor(id);
+
+      await type('New step instruction', 'X');
+      await type('Guide title', 'Renamed');
+      await sameTick(first, second);
+
+      expect(await stored(id)).toMatchObject({
+        title: 'Renamed',
+        instructions: ['Magic ring', 'Chain 3', 'Sc in each', 'X'],
+      });
+      expect(screen.getByLabelText('New step instruction')).toHaveDisplayValue('');
+      expect(alertTexts()).toStrictEqual([]);
+    },
+  );
+
+  it('G-D3b: Add step twice in one tick adds the step once (S-1g on the guide card, #72)', async () => {
     const id = await seed();
     await openEditor(id);
 
     await type('New step instruction', 'X');
-    await sameTick('Add step', 'Save details');
+    await sameTick('Add step', 'Add step');
 
-    // Today's behaviour, pinned so a fix shows up as a deliberate change: both
-    // handlers read the same rendered card. The owner's two-finger try did not
-    // produce the pattern editor's equivalent on either phone
-    // (https://github.com/ciaran-slow/MellowMaker/issues/72#issuecomment-7602519323).
     expect((await stored(id)).instructions).toStrictEqual([
       'Magic ring',
       'Chain 3',
       'Sc in each',
       'X',
+    ]);
+  });
+
+  it('G-D3c: Add step and Save details in one tick, with an open edit too: the edit is written once and the card added once', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await openStep(2);
+    await type('Edit step 2 instruction', 'Chain 4');
+    await type('New step instruction', 'X');
+    await sameTick('Add step', 'Save details');
+
+    expect((await stored(id)).instructions).toStrictEqual([
+      'Magic ring',
+      'Chain 4',
+      'Sc in each',
       'X',
     ]);
+    expect(stepOpen(2)).toBe(false);
+  });
+
+  it('G-D5: Cancel on an open step then Save details in one tick: the cancelled text is not written or stamped; the title is', async () => {
+    const id = await seed();
+    await openEditor(id);
+    const before = (await stored(id)).steps[1];
+
+    await openStep(2);
+    await type('Edit step 2 instruction', 'Cancelled text');
+    await type('Guide title', 'Renamed');
+    await sameTick('Cancel editing step 2', 'Save details');
+
+    const after = await stored(id);
+    expect(after).toMatchObject({
+      title: 'Renamed',
+      instructions: ['Magic ring', 'Chain 3', 'Sc in each'],
+    });
+    expect(after.steps[1]?.userModifiedAt).toBeUndefined();
+    expect(after.steps[1]?.updatedAt).toBe(before?.updatedAt);
+    expect(stepOpen(2)).toBe(false);
+    expect(alertTexts()).toStrictEqual([]);
+  });
+
+  it('G-D5b: Cancel on a refused open step then Save details in one tick: the cancelled row does not block the save', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await openStep(2);
+    await type('Edit step 2 timestamp', '1:75');
+    await type('Guide title', 'Renamed');
+    await sameTick('Cancel editing step 2', 'Save details');
+
+    expect(await stored(id)).toMatchObject({
+      title: 'Renamed',
+      offsets: [10_000, null, 65_000],
+    });
+    expect(alertTexts()).toStrictEqual([]);
+  });
+
+  it('G-D5c: Save details then Cancel in one tick: Save details came first, so it writes the open edit, as the two taps one after the other do', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await openStep(2);
+    await type('Edit step 2 instruction', 'Saved first');
+    await sameTick('Save details', 'Cancel editing step 2');
+
+    expect((await stored(id)).instructions).toStrictEqual([
+      'Magic ring',
+      'Saved first',
+      'Sc in each',
+    ]);
+    expect(stepOpen(2)).toBe(false);
+  });
+
+  it('G-D4b: Save details then Save step 2 in one tick leave step 2 with the typed text', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await openStep(2);
+    await type('Edit step 2 instruction', 'Chain 4');
+    await type('Edit step 2 timestamp', '0:20');
+    await sameTick('Save details', 'Save step 2');
+
+    expect(await stored(id)).toMatchObject({
+      instructions: ['Magic ring', 'Chain 4', 'Sc in each'],
+      offsets: [10_000, 20_000, 65_000],
+    });
+    expect(stepOpen(2)).toBe(false);
   });
 
   it('G-D4: Save step 2 and Save details in one tick leave step 2 with the typed text', async () => {
@@ -890,4 +1006,31 @@ describe('guide editor: activations in one tick (issue #119)', () => {
       offsets: [10_000, 20_000, 65_000],
     });
   });
+
+  it.each([
+    ['Back to guide first', ['Back to guide', 'Save details'], (id: string) => `/guides/${id}`],
+    ['Save details first', ['Save details', 'Back to guide'], (id: string) => `/guides/${id}`],
+    ['the Patterns tab first', [{ tab: 'Patterns' }, 'Save details'], () => '/patterns'],
+    ['Save details first, then the Patterns tab', ['Save details', { tab: 'Patterns' }], () => '/patterns'],
+  ] as const)(
+    'G-D6 (%s): leaving and Save details in one tick write the title and the open edit once, and leave',
+    async (_order, controls, landing) => {
+      const id = await seed();
+      const result = await openEditor(id);
+
+      await openStep(2);
+      await type('Edit step 2 instruction', 'Chain 4');
+      await type('New step instruction', 'X');
+      await type('Guide title', 'Renamed');
+      await sameTick(...controls);
+      await waitFor(() => {
+        expect(result.getPathname()).toBe(landing(id));
+      });
+
+      expect(await stored(id)).toMatchObject({
+        title: 'Renamed',
+        instructions: ['Magic ring', 'Chain 4', 'Sc in each', 'X'],
+      });
+    },
+  );
 });
