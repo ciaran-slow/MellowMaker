@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type {
@@ -483,6 +483,15 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   // the same submit and share the one counter.
   const [attempt, setAttempt] = useState(0);
   const holdFocusedField = useHoldFocusedField();
+  // Set when this render's text is added — by Add step, or by Save details
+  // through `close` — and cleared after the next render, which shows the
+  // emptied card (issue #119). Every press handler in one tick comes from the
+  // same render and reads its fields, so this ref, not the fields, is what tells
+  // the second one the text is gone.
+  const spent = useRef(false);
+  useEffect(() => {
+    spent.current = false;
+  });
 
   /**
    * The card's one check, run by Add step and by Save details (#119): a
@@ -526,6 +535,11 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   }
 
   function submit() {
+    // The text this render holds was already added, by this button or by Save
+    // details, earlier in the same tick: a second add would store it twice.
+    if (spent.current) {
+      return;
+    }
     const input = checkCard();
     if (input === undefined) {
       return;
@@ -535,6 +549,10 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
     // the keyboard (the tap is handled — `keyboardAwareScrollProps`); see
     // `holdFocusedField`.
     holdFocusedField();
+    // Both before the write, so nothing else in this tick adds the text again:
+    // another Add step returns above, and Save details no longer sees the card.
+    spent.current = true;
+    release();
     onAdd(input);
     clearCard();
   }
@@ -545,7 +563,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   const holdsText = [instruction, timestamp, transcript, note].some(
     (value) => value.trim() !== '',
   );
-  useOpenDraft<GuideStepAuthoringInput>(
+  const release = useOpenDraft<GuideStepAuthoringInput>(
     holdsText
       ? {
           kind: 'add-step',
@@ -557,7 +575,10 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
               ? 'New step timestamp'
               : 'New step instruction',
           check: checkCard,
-          close: clearCard,
+          close() {
+            spent.current = true;
+            clearCard();
+          },
         }
       : undefined,
   );

@@ -65,8 +65,16 @@ export const OpenDraftContext = createContext<OpenDraftRegistrar>({
  * becomes `undefined` (the field closed) or the field unmounts — so an entry
  * never outlives its field. `check` and `close` are read from the latest
  * render, so `check` validates the text typed now, not the text at opening.
+ *
+ * Returns `release()`, for a field's own control that writes or discards its
+ * text (its own Save, Add step, Cancel; issue #119). Registration follows the
+ * render, so between that control's press and the next render the entry would
+ * still offer the old text to a main Save pressed in the same tick. `release()`
+ * hides the entry synchronously, at the press, until the next render puts back
+ * whatever that render's `draft` is. The pattern forms do not call it yet; their
+ * same-tick case is the #98 / #72 row in `docs/runbooks/test-debt.md`.
  */
-export function useOpenDraft<V>(draft: OpenDraft<V> | undefined): void {
+export function useOpenDraft<V>(draft: OpenDraft<V> | undefined): () => void {
   const { register } = useContext(OpenDraftContext);
   const latest = useRef<OpenDraft<unknown> | undefined>(draft);
   const open = draft !== undefined;
@@ -82,6 +90,10 @@ export function useOpenDraft<V>(draft: OpenDraft<V> | undefined): void {
 
     return register(latest);
   }, [open, register]);
+
+  return useCallback(() => {
+    latest.current = undefined;
+  }, []);
 }
 
 export interface OpenDraftRegistry<V = string> {

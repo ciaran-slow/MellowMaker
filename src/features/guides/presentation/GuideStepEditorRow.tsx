@@ -135,11 +135,22 @@ export function GuideStepEditorRow({
       return;
     }
 
+    // Before the write, so a Save details pressed in the same tick does not
+    // write this text again (issue #119).
+    release();
     onEdit(input);
     setEditing(false);
   }
 
-  useOpenDraft<GuideStepAuthoringInput>(
+  function cancelEdit() {
+    // At the press, so a Save details pressed in the same tick does not write
+    // the cancelled text (owner decision on #119:
+    // https://github.com/ciaran-slow/MellowMaker/issues/119#issuecomment-7680743597).
+    release();
+    setEditing(false);
+  }
+
+  const release = useOpenDraft<GuideStepAuthoringInput>(
     editing
       ? {
           kind: 'step',
@@ -264,9 +275,7 @@ export function GuideStepEditorRow({
             <CraftPressable
               accessibilityLabel={`Cancel editing step ${number}`}
               className="flex-1 items-center bg-surface px-6 py-3"
-              onPress={() => {
-                setEditing(false);
-              }}
+              onPress={cancelEdit}
             >
               <Text className="text-label text-ink">Cancel</Text>
             </CraftPressable>
