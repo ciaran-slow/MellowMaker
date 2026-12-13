@@ -388,6 +388,28 @@ describe('guide editor: Save details commits open step edits (issue #119)', () =
     ]);
   });
 
+  it('G-R4e: a refused row and a refused card together: nothing written, the line names the step before the card', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await type('New step note', 'remember to block');
+    await openStep(2);
+    await type('Edit step 2 timestamp', '1:75');
+    await type('Guide title', 'Not yet');
+    await press('Save details');
+
+    expect(await stored(id)).toMatchObject({
+      title: 'Granny Square',
+      instructions: ['Magic ring', 'Chain 3', 'Sc in each'],
+      offsets: [10_000, null, 65_000],
+    });
+    expect(alertTexts()).toStrictEqual([
+      blockedLine('Edit step 2 timestamp', 'New step instruction'),
+      TIMESTAMP_ERROR,
+      INSTRUCTION_ERROR,
+    ]);
+  });
+
   it.each([
     [
       'first',
@@ -540,6 +562,94 @@ describe('guide editor: Save details adds the "Add a step" card (issue #119, own
       'Fasten off',
     ]);
     expect(after.excerpts).toStrictEqual([null, null, null, 'pull tight']);
+  });
+
+  it.each([
+    ['a transcript excerpt', 'New step transcript excerpt', 'pull tight'],
+    ['a timestamp', 'New step timestamp', '0:30'],
+  ])(
+    'G-A2c: %s alone in the card stops Save details with the card’s instruction error',
+    async (_what, field, text) => {
+      const id = await seed();
+      await openEditor(id);
+
+      await type(field, text);
+      await type('Guide title', 'Not yet');
+      await press('Save details');
+
+      expect(await stored(id)).toMatchObject({
+        title: 'Granny Square',
+        instructions: ['Magic ring', 'Chain 3', 'Sc in each'],
+      });
+      expect(alertTexts()).toStrictEqual([
+        blockedLine('New step instruction'),
+        INSTRUCTION_ERROR,
+      ]);
+      expect(screen.getByLabelText(field)).toHaveDisplayValue(text);
+    },
+  );
+
+  it('G-A1b: a card with all four fields filled is added with all four, every field empties, and the next Save details is not blocked', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await type('New step instruction', 'Fasten off');
+    await type('New step timestamp', '2:00');
+    await type('New step transcript excerpt', 'pull tight');
+    await type('New step note', 'weave in');
+    await press('Save details');
+
+    const after = await stored(id);
+    expect(after.instructions?.[3]).toBe('Fasten off');
+    expect(after.offsets?.[3]).toBe(120_000);
+    expect(after.excerpts?.[3]).toBe('pull tight');
+    expect(after.notesPerStep?.[3]).toBe('weave in');
+    for (const field of [
+      'New step instruction',
+      'New step timestamp',
+      'New step transcript excerpt',
+      'New step note',
+    ]) {
+      expect(screen.getByLabelText(field)).toHaveDisplayValue('');
+    }
+
+    await type('Guide title', 'Second save');
+    await press('Save details');
+
+    expect((await stored(id)).title).toBe('Second save');
+    expect(alertTexts()).toStrictEqual([]);
+  });
+
+  it('G-A6: emptying a refused card clears its error, and the next Save details saves with no error left on screen', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await type('New step note', 'remember to block');
+    await press('Save details');
+    expect(alertTexts()).toStrictEqual([
+      blockedLine('New step instruction'),
+      INSTRUCTION_ERROR,
+    ]);
+
+    await type('New step note', '');
+    expect(alertTexts()).not.toContain(INSTRUCTION_ERROR);
+
+    await type('Guide title', 'Saved');
+    await press('Save details');
+
+    expect((await stored(id)).title).toBe('Saved');
+    expect(alertTexts()).toStrictEqual([]);
+  });
+
+  it('G-A6b: Add step on an empty card still shows the instruction error, and typing into the card keeps it until the next submit', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await press('Add step');
+    expect(alertTexts()).toStrictEqual([INSTRUCTION_ERROR]);
+
+    await type('New step note', 'n');
+    expect(alertTexts()).toStrictEqual([INSTRUCTION_ERROR]);
   });
 });
 
@@ -778,6 +888,25 @@ describe('guide editor: open edits across leaving, other records and other contr
     expect(screen.getByRole('button', { name: 'Add 2 steps' })).toBeOnTheScreen();
   });
 
+  it('G-P1b: pasted text not yet reviewed is left alone by Save details: the title saves, no step is added, the text stays (owner Q2 (a))', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    const pasted = '0:00 Intro\n1:10 Magic ring';
+    await type('Pasted YouTube chapters or transcript', pasted);
+    await type('Guide title', 'Pasted later');
+    await press('Save details');
+
+    expect(await stored(id)).toMatchObject({
+      title: 'Pasted later',
+      instructions: ['Magic ring', 'Chain 3', 'Sc in each'],
+    });
+    expect(alertTexts()).toStrictEqual([]);
+    expect(screen.getByLabelText('Pasted YouTube chapters or transcript')).toHaveDisplayValue(
+      pasted,
+    );
+  });
+
   it('G-U1: an open edit that changes nothing is closed but not written, so an imported step is not stamped as maker-edited', async () => {
     const id = await seed();
     await openEditor(id);
@@ -829,6 +958,42 @@ describe('guide editor: open edits across leaving, other records and other contr
     const after = (await stored(id)).steps[2];
     expect(after?.note).toBe('n3 changed');
     expect(after?.userModifiedAt).toEqual(expect.any(Number));
+  });
+
+  it('G-U1e: an open edit that changes only the transcript excerpt is written and stamped', async () => {
+    const id = await seed();
+    await openEditor(id);
+
+    await openStep(2);
+    await type('Edit step 2 transcript excerpt', 'chain three loosely');
+    await press('Save details');
+
+    const after = (await stored(id)).steps[1];
+    expect(after?.transcriptExcerpt).toBe('chain three loosely');
+    expect(after?.userModifiedAt).toEqual(expect.any(Number));
+  });
+
+  it('G-U2: the row’s own Save on an edit that changes nothing closes the row without writing, as Save details does', async () => {
+    const id = await seed();
+    await openEditor(id);
+    const before = (await stored(id)).steps[1];
+
+    await openStep(2);
+    await press('Save step 2');
+
+    const after = (await stored(id)).steps[1];
+    expect(after?.userModifiedAt).toBeUndefined();
+    expect(after?.updatedAt).toBe(before?.updatedAt);
+    expect(stepOpen(2)).toBe(false);
+
+    await openStep(2);
+    await type('Edit step 2 instruction', 'Chain 4');
+    await press('Save step 2');
+
+    expect((await stored(id)).steps[1]).toMatchObject({
+      instruction: 'Chain 4',
+      userModifiedAt: expect.any(Number),
+    });
   });
 });
 

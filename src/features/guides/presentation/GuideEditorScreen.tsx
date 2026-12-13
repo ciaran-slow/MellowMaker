@@ -443,7 +443,11 @@ function GuideStepsSection({ editor, steps }: GuideStepsSectionProps) {
               editor.deleteStep(step.id);
             }}
             onEdit={(input) => {
-              editor.editStep(step.id, input);
+              // As Save details does (plan D3): a row saved as it opened is
+              // closed, not written, so an imported step is not stamped.
+              if (!unchanged(input, step)) {
+                editor.editStep(step.id, input);
+              }
             }}
             onMoveDown={() => {
               editor.moveStepDown(step.id);
@@ -563,6 +567,22 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
   const holdsText = [instruction, timestamp, transcript, note].some(
     (value) => value.trim() !== '',
   );
+
+  /**
+   * One field's change. When it empties the card, the card's errors go with
+   * its text: an empty card is unregistered, so no Save details would clear
+   * them (PR #144 verify, other finding 1). An error from Add step on a card
+   * that was already empty stays until the next submit, as before.
+   */
+  function changeField(set: (value: string) => void, others: readonly string[]) {
+    return (value: string) => {
+      set(value);
+      if (holdsText && [value, ...others].every((text) => text.trim() === '')) {
+        setInstructionError(undefined);
+        setTimestampError(undefined);
+      }
+    };
+  }
   const release = useOpenDraft<GuideStepAuthoringInput>(
     holdsText
       ? {
@@ -592,7 +612,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
         autoCorrect
         icon="format-list-numbered"
         multiline
-        onChangeText={setInstruction}
+        onChangeText={changeField(setInstruction, [timestamp, transcript, note])}
         placeholder="What does the next step do?"
         returnKeyType="default"
         testID="guide-step-field"
@@ -604,7 +624,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
         accessibilityLabel="New step timestamp"
         icon="clock-outline"
         keyboardType="numbers-and-punctuation"
-        onChangeText={setTimestamp}
+        onChangeText={changeField(setTimestamp, [instruction, transcript, note])}
         placeholder="Timestamp (optional)"
         returnKeyType="done"
         testID="guide-step-timestamp-field"
@@ -617,7 +637,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
         autoCorrect
         icon="text-box-outline"
         multiline
-        onChangeText={setTranscript}
+        onChangeText={changeField(setTranscript, [instruction, timestamp, note])}
         placeholder="Transcript excerpt (optional)"
         returnKeyType="default"
         value={transcript}
@@ -628,7 +648,7 @@ function AddGuideStepField({ onAdd }: AddGuideStepFieldProps) {
         autoCorrect
         icon="note-text-outline"
         multiline
-        onChangeText={setNote}
+        onChangeText={changeField(setNote, [instruction, timestamp, transcript])}
         placeholder="Maker note (optional)"
         returnKeyType="default"
         value={note}

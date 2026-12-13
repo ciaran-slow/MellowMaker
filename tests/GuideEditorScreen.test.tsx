@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -886,6 +886,36 @@ describe('GuideEditorScreen', () => {
       });
       expect(screen.queryByRole('button', { name: 'Save step 2' })).not.toBeOnTheScreen();
       expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+    });
+
+    it('Save step 2 then Save details in one tick: Save details writes the title and does not write step 2 again', async () => {
+      const guideId = seedTwoSteps();
+      const saveEdits = jest.spyOn(repositories.guides, 'saveGuideEdits');
+      const updateStep = jest.spyOn(repositories.guides, 'updateGuideStep');
+      await render(tree(repositories, offlineGateway(), guideId));
+      await screen.findByRole('header', { name: 'Edit guide' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit step 2' }));
+      await fireEvent.changeText(screen.getByLabelText('Edit step 2 instruction'), 'Chain 4');
+      await fireEvent.changeText(screen.getByLabelText('Guide title'), 'Renamed');
+      const rowSave = screen.getByRole('button', { name: 'Save step 2' });
+      const saveDetails = screen.getByRole('button', { name: 'Save details' });
+      // Both handlers from the same render, before React re-renders.
+      await act(async () => {
+        rowSave.props.onClick({ nativeEvent: {} });
+        saveDetails.props.onClick({ nativeEvent: {} });
+      });
+
+      expect(updateStep).toHaveBeenCalledTimes(1);
+      expect(saveEdits).toHaveBeenCalledTimes(1);
+      expect(saveEdits.mock.calls[0]?.[0]).toMatchObject({
+        title: 'Renamed',
+        stepEdits: [],
+        addSteps: [],
+      });
+      expect(repositories.guides.getGuideWithSteps(guideId)?.steps[1]?.instruction).toBe(
+        'Chain 4',
+      );
     });
   });
 
