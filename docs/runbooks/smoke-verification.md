@@ -103,6 +103,17 @@ Name the per-issue file, not this runbook: the ledger stopped being a table here
 in #57 (§3), and a disclosure that points at `smoke-verification.md` sends a
 reader to a file that no longer holds the entry.
 
+**When no installed build can show the change**, the disclosure above would be
+false, because nothing is deferred. That is when this prints nothing:
+`git diff --name-only origin/main...HEAD | grep -vE '^(tests|docs|scripts|\.claude|\.github)/|^README\.md$'`.
+Then write this line, and add no `deferred-smokes/` entry and no `eas update`:
+
+> On-device smoke: not applicable. Every changed file is in `tests/`, `docs/`,
+> `scripts/`, `.claude/`, `.github/` or `README.md`, so nothing an installed
+> build does changes, and nothing is deferred.
+
+#92's plan, build and verify each had to write their own line (PR #143).
+
 ## 2.1 When a provisional acceptance criterion may merge
 
 "Provisionally met" is a real merge state in this repository, not a hedge, and it

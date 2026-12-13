@@ -740,7 +740,12 @@ The widest carrier is for a guard that is the only defence (#14). When behaviour
 cases already pin today's sites, the guard only covers future ones, so
 enumerate its carriers as a closed list and end with "any other spelling is not
 claimed" (build skill §6). Never write "fails on any `X`". #95's plan did, and the
-build spent three fix loops making "any" true.
+build spent three fix loops making "any" true. The same holds for any check the
+plan adds, a switch or a probe as much as a guard: say which cases it was seen to
+turn red. #92's plan said its forced-yield switch turns red "any case that assumes
+no task ran across an await … however it is written". Its own T12 row was a case
+the switch leaves green. The build copied the sentence into
+`docs/architecture.md`, and the first review blocked on it.
 
 **An audit's population is set by the defect's mechanism, not by where it was
 first seen.** #91's audit table covered every route *with an id segment*.
@@ -887,6 +892,48 @@ illustration, a new visual style:
   rule it in.
 - [ ] **Each step of the owner gate is its own `[AC]` step**, so that a batch
   "all good" does not stand in for it (`smoke-verification.md` §3).
+
+### 6.4 A test that fails at random: force the schedule, then compare
+
+#92's plan rested its claim on a forced reproduction, not on a run count. It
+turned React's post-`act` hop into a 2 ms timer. Both recorded flakes then failed
+in each forced run of `main`'s cases that the plan, the build and both reviews
+made, and passed on the head. For a fix to a test that fails at random:
+
+- [ ] **The proof is the failing schedule made to happen on every run.** It is
+  red on the base and green on the head. A canary goes red if the forcing does
+  not reach the code. A stress run is a regression check, not the proof.
+- [ ] **The forced schedule turns red only a case whose expectation fails under
+  it.** A case that only loses its power to fail stays green: #92's T12 asserted
+  "nothing after the unmount", and the attempt had already run. Give each such
+  case a mutation of what it guards, run with and without the forcing. #92's
+  table found T12 this way, and missed T1 (the first review found it).
+- [ ] **A stress run alternates base and head under the same load**, so it shows
+  the load can produce the failure at all. #92's 65 green runs, at a load of 30
+  to 134, could not say whether `main` would have failed there. The verify's
+  25 alternating pairs could: `main` failed 3 of 25, the head 0 of 25.
+- [ ] **The machine is shared** (8 GB, with other agents' builds on it). Start
+  only the workers needed to reach the target load. Kill exactly the PIDs you
+  started, on any exit. #92's recipe started six workers whatever the load was.
+  The build's first reading with them running was 30, against a target of 4,
+  and its last was 134.
+
+```sh
+# Base copy of a test-only fix: git show origin/main:tests/X.test.tsx > tests/zzBase<n>Probe.test.tsx
+# (remove it afterwards with git clean -f -- <path>). A fix in src/ needs a base worktree instead.
+target=4 pids=()
+trap 'kill "${pids[@]}" 2>/dev/null' EXIT
+load=$(uptime | sed -E 's/.*load averages?: ([0-9]+).*/\1/')
+while [ $((load + ${#pids[@]})) -lt "$target" ]; do yes > /dev/null & pids+=($!); done
+echo "workers: ${pids[*]:-none}"; uptime
+for i in $(seq 1 25); do
+  for f in tests/zzBase<n>Probe.test.tsx tests/X.test.tsx; do
+    npx jest --runInBand "$f" -t '<block>' --silent > /dev/null 2>&1 || echo "pair $i: $f failed"
+  done
+  [ "$i" = 13 ] && uptime
+done
+uptime
+```
 
 ## 7. Post and confirm
 

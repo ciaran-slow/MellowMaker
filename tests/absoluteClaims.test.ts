@@ -8,10 +8,11 @@ type Hit = { file: string; line: number; words: string[]; text: string };
 
 // A CommonJS repo script, like `check-stage-provenance.js`, not app source.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { ABSOLUTE_WORDS, absoluteClaims, inScope, sourceProse } = require('../scripts/absolute-claims.js') as {
+const { ABSOLUTE_WORDS, absoluteClaims, inScope, report, sourceProse } = require('../scripts/absolute-claims.js') as {
   ABSOLUTE_WORDS: string[];
   absoluteClaims: (diffText: string) => Hit[];
   inScope: (file: string) => boolean;
+  report: (hits: Hit[]) => string;
   sourceProse: (text: string) => string[];
 };
 
@@ -232,6 +233,26 @@ describe('scripts/absolute-claims.js', () => {
       [14, ['nothing']],
       [15, ['only']],
     ]);
+  });
+
+  /**
+   * Issue #92 retro. PR #143's build ran the script, which listed
+   * `docs/architecture.md`'s "a case that assumes it did not goes red on every
+   * run". The build labelled it with the two cases where it held; the first
+   * review found `main`'s T12, where it did not. The footer says what evidence
+   * for an absolute word has to cover, where the hits are read.
+   */
+  it('ends its report with what evidence for an absolute word has to cover', () => {
+    const hit = { file: 'docs/architecture.md', line: 2354, words: ['every'], text: 'goes red on every run.' };
+    const lines = report([hit]).split('\n');
+
+    expect(lines).toStrictEqual([
+      'docs/architecture.md:2354: [every] goes red on every run.',
+      '1 added line(s) with an absolute word. For each, name its evidence (build skill §8) or narrow it.',
+      'Evidence covers the whole set the word names; a case where the claim holds is an example, not evidence.',
+    ]);
+    // Printed with no hits too, so the line is never missing from a run.
+    expect(report([]).split('\n')).toHaveLength(2);
   });
 
   it('exits 2 with a usage line when no range is given', () => {
