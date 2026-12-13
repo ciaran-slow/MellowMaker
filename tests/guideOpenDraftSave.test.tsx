@@ -641,11 +641,14 @@ describe('guide editor: Save details adds the "Add a step" card (issue #119, own
     expect(alertTexts()).toStrictEqual([]);
   });
 
-  it('G-A6b: Add step on an empty card still shows the instruction error, and typing into the card keeps it until the next submit', async () => {
+  it('G-A6b: Add step on an empty card still shows the instruction error, and it stays while the card stays blank or gains text, until the next submit', async () => {
     const id = await seed();
     await openEditor(id);
 
     await press('Add step');
+    expect(alertTexts()).toStrictEqual([INSTRUCTION_ERROR]);
+
+    await type('New step note', '  ');
     expect(alertTexts()).toStrictEqual([INSTRUCTION_ERROR]);
 
     await type('New step note', 'n');
