@@ -933,6 +933,48 @@ describe('database initialization', () => {
       expect((failure as DatabaseError).code).toBe('foreign-keys-unavailable');
     });
 
+    /**
+     * T7 (issue #141). A `COMMIT` that throws with the transaction still open
+     * (the shape of a `SQLITE_BUSY` commit). Before the runner rolled back on a
+     * failed end statement, step 12's `PRAGMA foreign_keys = ON` ran inside the
+     * open transaction, where it does nothing, so this reported
+     * `foreign-keys-unavailable` with version 3 visible on the connection.
+     */
+    it('reports a failed migration-3 COMMIT as migration-failed, with enforcement back on and the version unchanged', () => {
+      initializeAtVersionTwo();
+
+      let commits = 0;
+      const failure = captureFailure(() => {
+        upgradeToVersionThree({
+          ...connection,
+          execute(sql) {
+            if (sql === 'COMMIT') {
+              commits += 1;
+              if (commits === 1) {
+                throw new Error('injected failure on COMMIT');
+              }
+            }
+
+            connection.execute(sql);
+          },
+        });
+      });
+
+      expect(failure).toBeInstanceOf(DatabaseError);
+      const databaseError = failure as DatabaseError;
+      expect(databaseError.code).toBe('migration-failed');
+      expect(databaseError.failedVersion).toBe(3);
+      expect(databaseError.schemaVersion).toBe(2);
+      expect(foreignKeysEnabled(connection)).toBe(1);
+      expect(schemaVersionOf(connection)).toBe(2);
+
+      // The next launch's migration starts its own transaction and applies.
+      expect(upgradeToVersionThree()).toStrictEqual({
+        schemaVersion: 3,
+        appliedMigrations: [3],
+      });
+    });
+
     it('applies nothing on the next launch after the rebuild', () => {
       initializeAtVersionTwo();
       insertPopulatedBaseline(connection);
