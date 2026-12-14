@@ -9,6 +9,7 @@ import {
 } from '@/domain/guides/guideDraft';
 import type { YoutubeUrlRejection } from '@/domain/guides/youtubeUrl';
 import {
+  GUIDE_CREATE_FAILED,
   metadataUnavailableMessage,
   urlRejectionMessage,
 } from '@/features/guides/presentation/guideImportLabels';
@@ -22,6 +23,7 @@ import { useAnnouncement } from '@/ui/accessibility/useAnnouncement';
 import { CraftCard } from '@/ui/components/CraftCard';
 import { CraftPressable } from '@/ui/components/CraftPressable';
 import { CraftTextField } from '@/ui/components/CraftTextField';
+import { useSaveOnce } from '@/ui/components/openDrafts';
 import { Screen } from '@/ui/components/Screen';
 import { useBackToParent } from '@/ui/navigation/useBackToParent';
 import tokens from '@/ui/theme/tokens.json';
@@ -33,7 +35,7 @@ export function GuideImportScreen() {
   // import: each saved guide remounts the flow below, resetting the phase, the
   // link field and the review (issue #91, fix loop 1). A lookup or review the
   // maker abandoned keeps its key and survives a visit elsewhere; a create that
-  // throws never reaches `onCreated`, so it keeps the review.
+  // fails never reaches `onCreated`, so it keeps the review (issue #117).
   const [importCount, setImportCount] = useState(0);
   const startNextImport = useCallback(() => {
     setImportCount((count) => count + 1);
@@ -245,6 +247,17 @@ type GuideReviewFormProps = {
 function GuideReviewForm({ onCreate, onRetryFetch, phase }: GuideReviewFormProps) {
   const [title, setTitle] = useState(phase.prefillTitle);
   const [creator, setCreator] = useState(phase.prefillCreator);
+  // A failed create keeps this form and what was typed, says so in one line
+  // above Create guide, and the button tries again (issue #117).
+  const [createFailed, setCreateFailed] = useState(false);
+  // Bumped on every tap that reaches the write, so a repeated failure is
+  // spoken again (#66) and the form re-renders even when `createFailed` was
+  // already true, which is what re-arms `beginSave`.
+  const [createAttempt, setCreateAttempt] = useState(0);
+  // A second activation before the first has re-rendered writes nothing, so
+  // a double tap can neither save twice nor fail on the unique video id (#72's
+  // Create guide row; issue #117).
+  const beginSave = useSaveOnce();
 
   const titleResult = validateGuideTitle(title);
   const unavailable = phase.metadata !== 'ok' ? phase.metadata.unavailable : undefined;
@@ -254,10 +267,15 @@ function GuideReviewForm({ onCreate, onRetryFetch, phase }: GuideReviewFormProps
       return;
     }
 
-    onCreate({
+    if (!beginSave()) {
+      return;
+    }
+    setCreateAttempt((n) => n + 1);
+    const outcome = onCreate({
       title: titleResult.value,
       creator: normalizeGuideCreator(creator),
     });
+    setCreateFailed(outcome === 'failed');
   }
 
   return (
@@ -330,6 +348,10 @@ function GuideReviewForm({ onCreate, onRetryFetch, phase }: GuideReviewFormProps
         </CraftPressable>
       )}
 
+      <CraftInlineError
+        attempt={createAttempt}
+        message={createFailed ? GUIDE_CREATE_FAILED : undefined}
+      />
       <CraftPressable
         accessibilityLabel="Create guide"
         className="items-center bg-pinkStrong px-6 py-3"

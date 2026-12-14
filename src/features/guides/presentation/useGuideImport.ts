@@ -2,7 +2,10 @@ import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import type { GuideMetadataUnavailableReason } from '@/data/contracts/guideMetadataGateway';
-import type { GuideInput } from '@/data/contracts/guideRepository';
+import type {
+  GuideInput,
+  GuideWithSteps,
+} from '@/data/contracts/guideRepository';
 import { validateGuideTitle } from '@/domain/guides/guideDraft';
 import {
   normalizeYoutubeUrl,
@@ -43,11 +46,28 @@ export interface GuideDraft {
   readonly creator: string | undefined;
 }
 
+/**
+ * What one Create guide tap did (issue #117). `created`: the guide is saved and
+ * the app is opening it. `already-imported`: the write failed and a guide for
+ * this video exists, so the phase is now `duplicate`. `failed`: the write failed
+ * and no guide for the video was found; the phase is unchanged, so the review
+ * and what the maker typed stay. `not-staged`: nothing to create (no review, or
+ * an invalid title); nothing was attempted.
+ */
+export type CreateGuideResult =
+  | 'created'
+  | 'already-imported'
+  | 'failed'
+  | 'not-staged';
+
 export interface GuideImport {
   readonly phase: ImportPhase;
   submitUrl(raw: string): void;
-  /** The only write path: commits the staged guide (FR-YT-06 explicit consent). */
-  createGuide(draft: GuideDraft): void;
+  /**
+   * The only write path: commits the staged guide (FR-YT-06 explicit consent).
+   * A failing write never throws out of it (issue #117).
+   */
+  createGuide(draft: GuideDraft): CreateGuideResult;
   retryFetch(): void;
   resetToInput(): void;
 }
@@ -62,7 +82,7 @@ export interface GuideImport {
 export function useGuideImport(
   /**
    * Called after a guide is saved, before the navigation to it, so the caller
-   * can start the next import fresh (issue #91). Not called when the save throws.
+   * can start the next import fresh (issue #91). Not called when the save fails.
    */
   onCreated?: () => void,
 ): GuideImport {
@@ -156,6 +176,18 @@ export function useGuideImport(
     [guides, runFetch],
   );
 
+  /** The saved guide for a video, or `undefined` when there is none or the read fails. */
+  const findSavedGuide = useCallback(
+    (videoId: string): GuideWithSteps | undefined => {
+      try {
+        return guides.findGuideByVideoId(videoId);
+      } catch {
+        return undefined;
+      }
+    },
+    [guides],
+  );
+
   const retryFetch = useCallback(() => {
     const target = targetRef.current;
     if (target === undefined) {
@@ -165,14 +197,14 @@ export function useGuideImport(
   }, [runFetch]);
 
   const createGuide = useCallback(
-    (draft: GuideDraft) => {
+    (draft: GuideDraft): CreateGuideResult => {
       if (phase.kind !== 'review') {
-        return;
+        return 'not-staged';
       }
 
       const titleResult = validateGuideTitle(draft.title);
       if (!titleResult.ok) {
-        return;
+        return 'not-staged';
       }
 
       const guide: GuideInput = {
@@ -188,15 +220,40 @@ export function useGuideImport(
           : { metadataSyncedAt: phase.metadataSyncedAt }),
       };
 
-      const saved = guides.saveImportedGuide({ guide, steps: [] });
-      onCreated?.();
+      // The `try` holds only the write (issue #117): `onCreated` and the
+      // navigation run after a committed write, so nothing that follows one
+      // can be reported as a failed save.
+      let saved: GuideWithSteps;
+      try {
+        saved = guides.saveImportedGuide({ guide, steps: [] });
+      } catch {
+        // A guide for this video may have been saved since the lookup (the
+        // unique video id refuses a second), and then a retry could never
+        // succeed: show the existing "already imported" notice instead. A
+        // look-up that fails too counts as "not found".
+        const existing = findSavedGuide(phase.videoId);
+        if (existing === undefined) {
+          return 'failed';
+        }
+        targetRef.current = undefined;
+        setPhase({
+          kind: 'duplicate',
+          guideId: existing.guide.id,
+          title: existing.guide.title,
+        });
 
+        return 'already-imported';
+      }
+
+      onCreated?.();
       router.replace({
         pathname: '/guides/[guideId]',
         params: { guideId: saved.guide.id },
       });
+
+      return 'created';
     },
-    [phase, guides, router, onCreated],
+    [phase, guides, router, onCreated, findSavedGuide],
   );
 
   const resetToInput = useCallback(() => {

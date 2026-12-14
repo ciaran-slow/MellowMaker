@@ -141,3 +141,13 @@ export function nowOnStepLabel(
 export function progressSummaryLabel(completed: number, total: number): string {
   return `${completed} of ${total} steps done`;
 }
+
+/**
+ * The line above the New pattern form's button when the create's write failed
+ * (issue #117); the button then reads "Try again", as the paste review's does.
+ * "Nothing was saved" holds because the write is one transaction that rolls
+ * back on a throw (#117 plan §2.3); #141 (a COMMIT that throws) is the known
+ * exception, recorded in the deferred-smoke entry.
+ */
+export const PATTERN_CREATE_FAILED =
+  "We couldn't create that pattern. Nothing was saved and what you typed is still here — try again.";

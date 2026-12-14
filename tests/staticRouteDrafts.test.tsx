@@ -17,7 +17,9 @@ import { createAppDatabase } from '@/platform/database/createAppDatabase';
  * fails keeps what the maker had. `/patterns/new` and `/patterns/paste` are
  * pinned in `recordIdentity.test.tsx` (T-N1…T-N3) and `patternsNavigation.test.tsx`;
  * this suite holds `/guides/import`. `tests/recordIdentityConvention.test.ts`
- * holds every committing static route to a pair of cases like these.
+ * holds every committing static route to a pair of cases like these. A create
+ * that fails is in `tests/createFailureRecovery.test.tsx` (issue #117), whose
+ * G-U1 replaced this suite's case that pinned the press throwing `UNIQUE`.
  */
 
 // The real router reaches the network seam for "Look up video"; answer it here,
@@ -150,46 +152,5 @@ describe('guide import: a static route that commits (issue #91, fix loop 1)', ()
 
     expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('My edit');
     expect(database.repositories.guides.findGuideByVideoId(FIRST)).toBeUndefined();
-  });
-
-  it('import: a create that fails keeps the review and writes nothing new', async () => {
-    const database = await createAppDatabase();
-    const result = renderRouter(routes, { initialUrl: '/guides/import' });
-    await result;
-
-    await lookUp(FIRST);
-    await fireEvent.changeText(screen.getByLabelText('Guide title'), 'My edit');
-    // Someone else's row for the same video lands between the lookup's dedup
-    // and the create, so the save fails on the unique video id.
-    database.repositories.guides.saveImportedGuide({
-      guide: {
-        videoId: FIRST,
-        sourceUrl: `https://www.youtube.com/watch?v=${FIRST}`,
-        title: 'Already here',
-      },
-      steps: [],
-    });
-
-    await expect(
-      fireEvent.press(screen.getByRole('button', { name: 'Create guide' })),
-    ).rejects.toThrow(/UNIQUE/);
-    await settle();
-
-    expect(result.getPathname()).toBe('/guides/import');
-    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('My edit');
-    expect(screen.getByRole('button', { name: 'Create guide' })).toBeOnTheScreen();
-    expect(database.repositories.guides.findGuideByVideoId(FIRST)?.guide.title).toBe(
-      'Already here',
-    );
-
-    // Still kept after a visit elsewhere: the failed create did not count as a
-    // commit.
-    await fireEvent.press(screen.getByRole('tab', { name: 'Stitches' }));
-    await waitFor(() => {
-      expect(result.getPathname()).toBe('/dictionary');
-    });
-    await navigate(result, '/guides/import');
-    await settle();
-    expect(screen.getByLabelText('Guide title')).toHaveDisplayValue('My edit');
   });
 });

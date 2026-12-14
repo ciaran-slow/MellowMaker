@@ -22,6 +22,7 @@ import {
 } from '@/domain/patterns/patternSections';
 import { PatternSectionEditor } from '@/features/patterns/presentation/PatternSectionEditor';
 import { PatternStepEditorRow } from '@/features/patterns/presentation/PatternStepEditorRow';
+import { PATTERN_CREATE_FAILED } from '@/features/patterns/presentation/patternLabels';
 import {
   usePatternEditor,
   type PatternEditor,
@@ -251,10 +252,16 @@ function CreatePatternForm({
   const [blocked, setBlocked] = useState<string | undefined>(undefined);
   // Bumped once per Create tap, so a repeated block is spoken again (#66).
   const [blockedAttempt, setBlockedAttempt] = useState(0);
+  // A failed create keeps this form and every draft in it, says so in one line
+  // above the button, and the button reads "Try again" (issue #117, the paste
+  // review's convention). Only a successful create resets it, by the remount.
+  const [createFailed, setCreateFailed] = useState(false);
+  // Bumped once per tap that reaches the write, so a repeated failure is
+  // spoken again (#66).
+  const [createAttempt, setCreateAttempt] = useState(0);
   // A second activation before the first has re-rendered creates nothing
   // (PR #122 verify V-D). With #102's remount after a create, a second
-  // pattern from here is no longer reachable a render apart either; what
-  // remains of #72 is the guide side.
+  // pattern from here is no longer reachable a render apart either.
   const beginSave = useSaveOnce();
 
   const titleResult = validatePatternTitle(title);
@@ -313,16 +320,21 @@ function CreatePatternForm({
         ? { title: titleResult.value, steps: instructions }
         : { title: titleResult.value, notes: notesValue, steps: instructions };
 
+    setCreateAttempt((n) => n + 1);
     const id = onCreate(input);
-    if (id !== undefined) {
-      // The caller remounts this form only after a successful create, so the
-      // next New pattern starts empty (issue #91). A failed create does not
-      // reach here: `createDraftPattern` sets the editor `failed`, which
-      // unmounts this form and loses the draft (tracked by #117). The remount
-      // also takes every open field and this form's open-drafts registry with
-      // it, so nothing is closed or reset here (#98).
-      onCreated(id);
+    if (id === undefined) {
+      // The write failed and nothing was saved (issue #117). Close nothing:
+      // every open step edit and the "New step instruction" text keep their
+      // text, so the retry commits them as this tap would have.
+      setCreateFailed(true);
+
+      return;
     }
+    // The caller remounts this form only after a successful create, so the
+    // next New pattern starts empty (issue #91). The remount also takes every
+    // open field, this form's open-drafts registry and the failure line with
+    // it, so nothing is closed or reset here (#98).
+    onCreated(id);
   }
 
   return (
@@ -394,13 +406,19 @@ function CreatePatternForm({
         />
 
         <CraftInlineError attempt={blockedAttempt} message={blocked} />
+        <CraftInlineError
+          attempt={createAttempt}
+          message={createFailed ? PATTERN_CREATE_FAILED : undefined}
+        />
         <CraftPressable
-          accessibilityLabel="Create pattern"
+          accessibilityLabel={createFailed ? 'Try again' : 'Create pattern'}
           className="items-center bg-pinkStrong px-6 py-3"
           disabled={!titleResult.ok}
           onPress={create}
         >
-          <Text className="text-label text-surface">Create pattern</Text>
+          <Text className="text-label text-surface">
+            {createFailed ? 'Try again' : 'Create pattern'}
+          </Text>
         </CraftPressable>
       </View>
     </OpenDraftContext.Provider>

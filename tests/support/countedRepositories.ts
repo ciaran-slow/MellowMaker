@@ -34,16 +34,39 @@ import type { Repositories } from '@/data/contracts/appDatabase';
  *
  * then `resetRepositoryCallCounts()` before rendering and
  * `repositoryCallCount('guides.getGuideWithSteps')` after.
+ *
+ * Issue #117 adds `failRepositoryCall`: the same proxy makes the next call of
+ * a named method throw before the real method runs, so a router suite can
+ * fail the router's own write. A spy on `createAppDatabase()`'s repositories
+ * does not reach that copy (the #119 plan); this factory mock does, because
+ * every `createAppDatabase()` call builds its repositories through it,
+ * `DatabaseGate`'s included. Options are passed through untouched, so a new
+ * option on `createRepositories` keeps working here.
  */
 const callCounts = new Map<string, number>();
+const pendingFailures = new Map<string, number>();
+
+/** The error an injected failure throws; a stand-in for a refused write. */
+export const INJECTED_FAILURE = 'disk I/O error';
 
 /** Calls recorded for `<repository>.<method>` since the last reset. */
 export function repositoryCallCount(key: string): number {
   return callCounts.get(key) ?? 0;
 }
 
+/** Clears the counts and any failure still waiting to be thrown. */
 export function resetRepositoryCallCounts(): void {
   callCounts.clear();
+  pendingFailures.clear();
+}
+
+/**
+ * Makes the next `times` calls of `<repository>.<method>` throw
+ * `Error(INJECTED_FAILURE)` before the real method runs (issue #117). A failed
+ * call still counts in `repositoryCallCount`.
+ */
+export function failRepositoryCall(key: string, times = 1): void {
+  pendingFailures.set(key, (pendingFailures.get(key) ?? 0) + times);
 }
 
 /**
@@ -68,6 +91,11 @@ function countingProxy(repositoryName: string, repository: object): object {
       return (...args: unknown[]) => {
         const key = `${repositoryName}.${property}`;
         callCounts.set(key, (callCounts.get(key) ?? 0) + 1);
+        const failures = pendingFailures.get(key) ?? 0;
+        if (failures > 0) {
+          pendingFailures.set(key, failures - 1);
+          throw new Error(INJECTED_FAILURE);
+        }
 
         return (value as (...called: unknown[]) => unknown).apply(target, args);
       };

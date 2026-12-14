@@ -8,6 +8,10 @@ import type {
   GuideMetadataGateway,
 } from '@/data/contracts/guideMetadataGateway';
 import { GuideImportScreen } from '@/features/guides/presentation/GuideImportScreen';
+import {
+  GUIDE_CREATE_FAILED,
+  metadataUnavailableMessages,
+} from '@/features/guides/presentation/guideImportLabels';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 import { GuideMetadataContext } from '@/ui/guides/guideMetadataContext';
 
@@ -363,6 +367,86 @@ describe('GuideImportScreen', () => {
 
       expect(announce).not.toHaveBeenCalled();
       expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+    });
+  });
+
+  describe('a failed Create guide line (issue #117)', () => {
+    // The line is a `CraftInlineError` driven by an attempt bumped on every
+    // tap that reaches the write, so a repeated failure is spoken again (#66).
+    // The router suite `tests/createFailureRecovery.test.tsx` pins the kept
+    // review and the retry; this block pins what each platform is handed.
+    let announce: jest.SpyInstance;
+
+    beforeEach(() => {
+      announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibility')
+        .mockImplementation(() => {});
+      announce.mockClear();
+    });
+
+    function failEverySave(): void {
+      jest.spyOn(repositories.guides, 'saveImportedGuide').mockImplementation(() => {
+        throw new Error('disk full');
+      });
+    }
+
+    async function reviewOf(gateway: GuideMetadataGateway): Promise<void> {
+      await render(tree(repositories, gateway));
+      await fireEvent.changeText(
+        screen.getByLabelText('YouTube link'),
+        'https://youtu.be/dQw4w9WgXcQ',
+      );
+      await fireEvent.press(screen.getByRole('button', { name: 'Look up video' }));
+      await screen.findByLabelText('Guide title');
+    }
+
+    it('iOS: a failed create speaks the line once, and a second failed tap speaks it again', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await reviewOf(fakeGateway(OK_RESULT));
+      failEverySave();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Create guide' }));
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        GUIDE_CREATE_FAILED,
+      ]);
+      expect(screen.getByRole('alert').props.children).toBe(GUIDE_CREATE_FAILED);
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Create guide' }));
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        GUIDE_CREATE_FAILED,
+        GUIDE_CREATE_FAILED,
+      ]);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('Android: the announcer never fires, and the alert identity advances on a second failed tap', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await reviewOf(fakeGateway(OK_RESULT));
+      failEverySave();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Create guide' }));
+      const first = screen.getByRole('alert').props.nativeID;
+      await fireEvent.press(screen.getByRole('button', { name: 'Create guide' }));
+
+      expect(announce).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert').props.children).toBe(GUIDE_CREATE_FAILED);
+      expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+    });
+
+    it('must not break: on a metadata-unavailable review, a failed create does not speak the metadata note again', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await reviewOf(fakeGateway({ status: 'unavailable', reason: 'offline' }));
+      const note = metadataUnavailableMessages.offline;
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([note]);
+      await fireEvent.changeText(screen.getByLabelText('Guide title'), 'Typed');
+      failEverySave();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Create guide' }));
+
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        note,
+        GUIDE_CREATE_FAILED,
+      ]);
     });
   });
 

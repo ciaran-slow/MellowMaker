@@ -48,3 +48,14 @@ export function metadataUnavailableMessage(
 ): string {
   return metadataUnavailableMessages[reason];
 }
+
+/**
+ * The line above **Create guide** when the guide's write failed (issue #117).
+ * It names the button rather than saying "try again", because a metadata-less
+ * review already shows a yellow "Try again" that fetches details instead.
+ * "Nothing was saved" holds because the write is one transaction that rolls
+ * back on a throw (#117 plan §2.3); #141 (a COMMIT that throws) is the known
+ * exception, recorded in the deferred-smoke entry.
+ */
+export const GUIDE_CREATE_FAILED =
+  "We couldn't create that guide. Nothing was saved and what you typed is still here — tap Create guide to try again.";
