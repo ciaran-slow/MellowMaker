@@ -94,12 +94,12 @@ describe('transaction runner (issue #141)', () => {
     });
 
     expect(failure).toBe(commitFailure);
+    expect(names()).toStrictEqual([]);
     expect(recording.log).toStrictEqual([
       'BEGIN IMMEDIATE',
       'COMMIT',
       'ROLLBACK',
     ]);
-    expect(names()).toStrictEqual([]);
 
     recording.failOn.clear();
     transaction(() => insert('b'));
@@ -122,6 +122,7 @@ describe('transaction runner (issue #141)', () => {
     });
 
     expect(innerFailure).toBe(releaseFailure);
+    expect(names()).toStrictEqual(['outer']);
     expect(recording.log).toStrictEqual([
       'BEGIN IMMEDIATE',
       `SAVEPOINT ${SAVEPOINT}`,
@@ -129,7 +130,6 @@ describe('transaction runner (issue #141)', () => {
       NESTED_UNDO,
       'COMMIT',
     ]);
-    expect(names()).toStrictEqual(['outer']);
   });
 
   it('T2b: a throwing nested RELEASE the outer call does not catch rolls everything back', () => {
@@ -254,17 +254,17 @@ describe('transaction runner (issue #141)', () => {
     expect(String((failure as Error).message)).toContain(
       'FOREIGN KEY constraint failed',
     );
+    expect(
+      recording.inner.first<{ readonly total: number }>(
+        'SELECT COUNT(*) AS total FROM child',
+      )?.total,
+    ).toBe(0);
     expect(recording.log).toStrictEqual([
       'BEGIN IMMEDIATE',
       'PRAGMA defer_foreign_keys = ON',
       'COMMIT',
       'ROLLBACK',
     ]);
-    expect(
-      recording.inner.first<{ readonly total: number }>(
-        'SELECT COUNT(*) AS total FROM child',
-      )?.total,
-    ).toBe(0);
 
     transaction(() => {
       recording.connection.run('INSERT INTO parent (id) VALUES (?)', ['p1']);
