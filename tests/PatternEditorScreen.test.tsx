@@ -9,6 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type { Repositories } from '@/data/contracts/appDatabase';
 import { PatternEditorScreen } from '@/features/patterns/presentation/PatternEditorScreen';
+import { PATTERN_CREATE_FAILED } from '@/features/patterns/presentation/patternLabels';
 import { RepositoriesContext } from '@/ui/database/repositoriesContext';
 
 import { createTestDatabase, type TestDatabase } from './support/sqliteHarness';
@@ -1042,6 +1043,72 @@ describe('PatternEditorScreen: the main Save and open fields (issue #98)', () =>
     expect(second[0]).not.toBe(first[0]);
     expect(second[1]).not.toBe(first[1]);
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  describe('a failed Create pattern line (issue #117)', () => {
+    // The router suite `tests/createFailureRecovery.test.tsx` pins the kept
+    // form and the retry; this block pins what each platform is handed.
+    function failEveryCreate(): void {
+      jest.spyOn(repositories.patterns, 'createPattern').mockImplementation(() => {
+        throw new Error('disk full');
+      });
+    }
+
+    async function fillTitle(): Promise<void> {
+      await render(tree(repositories));
+      await fireEvent.changeText(screen.getByLabelText('Pattern title'), 'Meadow Wrap');
+    }
+
+    it('iOS: a failed create speaks the line once, and a failed Try again speaks it again', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await fillTitle();
+      failEveryCreate();
+
+      await press('Create pattern');
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        PATTERN_CREATE_FAILED,
+      ]);
+      expect(screen.getByRole('alert').props.children).toBe(PATTERN_CREATE_FAILED);
+
+      await press('Try again');
+      expect(announce.mock.calls.map(([text]) => text)).toStrictEqual([
+        PATTERN_CREATE_FAILED,
+        PATTERN_CREATE_FAILED,
+      ]);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('Android: the announcer never fires, and the alert identity advances on a failed Try again', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await fillTitle();
+      failEveryCreate();
+
+      await press('Create pattern');
+      const first = screen.getByRole('alert').props.nativeID;
+      await press('Try again');
+
+      expect(announce).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert').props.children).toBe(PATTERN_CREATE_FAILED);
+      expect(screen.getByRole('alert').props.nativeID).not.toBe(first);
+    });
+
+    it('a blocked tap after a failure shows the blocked line above the failure line, and creates nothing', async () => {
+      await fillTitle();
+      await fireEvent.changeText(screen.getByLabelText('New step instruction'), 'Alpha');
+      await press('Add step');
+      failEveryCreate();
+      await press('Create pattern');
+
+      await editStep(1, '');
+      await press('Try again');
+
+      expect(screen.getAllByRole('alert').map((node) => node.props.children)).toStrictEqual([
+        STEP_BLANK,
+        "Can't save yet. Fix or cancel: Edit step 1.",
+        PATTERN_CREATE_FAILED,
+      ]);
+      expect(repositories.patterns.createPattern).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('K1: on the New pattern form an open edit follows its step through a move, and the row\'s own Save writes that step', async () => {
