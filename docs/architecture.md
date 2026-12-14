@@ -2156,9 +2156,9 @@ replaces the issue #46 animation spike):
   `deferred-119`. A main Save activated twice before its form re-renders runs
   once (`useSaveOnce`; the V-D cases in `tests/openDraftSave.test.tsx`).
 - **A failed create keeps the form (issue #117).** On **Import from YouTube**
-  and **New pattern**, a create whose write throws changes nothing on screen
-  but one `CraftInlineError` line directly above the create button, the
-  paste review's recovery (§9.4). The failure state lives in each form, not
+  and **New pattern**, a create whose write throws keeps the form and what was
+  typed and adds one `CraftInlineError` line directly above the create button,
+  the paste review's recovery (§9.4). The failure state lives in each form, not
   in its hook, so the form's key still defines the draft's lifetime. Each form
   guards its button with `useSaveOnce` and bumps an attempt counter on every
   tap that reaches the write: the bump re-renders the form even when the line
@@ -2167,11 +2167,12 @@ replaces the issue #46 animation spike):
   commits what the first tap would have, and its button reads **Try again**;
   Create guide keeps its label, because a review without details already shows
   a yellow **Try again** that fetches them. `useGuideImport.createGuide`'s
-  `try` holds only the repository write, so `onCreated` and the navigation run
-  only after a committed write. On a failure it looks the video up (a failing
-  read counts as not found): a guide that exists shows the "You already
-  imported this guide" notice, since a second guide for one video is refused
-  by its unique id and a retry could never succeed. `createDraftPattern` no
+  `try` holds the repository write and not what follows it, so `onCreated` and
+  the navigation run after a committed write (a rule read from the code, not
+  pinned by a test). On a failure it looks the video up (a failing read counts
+  as not found): a guide that exists shows the "You already imported this
+  guide" notice, since the unique video id refuses a second guide and a retry
+  would fail on it again. `createDraftPattern` no
   longer sets the editor `failed`; that card stays for the edit mode, where
   "Your pattern is saved on this device" is true. Pinned by
   `tests/createFailureRecovery.test.tsx` (router) and the #117 blocks of
