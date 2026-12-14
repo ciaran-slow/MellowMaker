@@ -47,6 +47,30 @@ function failingAt(
   };
 }
 
+/**
+ * Delegates every call but throws `error` from the first `COMMIT`, before it
+ * reaches SQLite, so the transaction is still open: the shape a `SQLITE_BUSY`
+ * commit has (issue #141). Later commits go through.
+ */
+function failingFirstCommit(
+  connection: SqliteConnection,
+  error: Error,
+): SqliteConnection {
+  let armed = true;
+
+  return {
+    ...connection,
+    execute(sql) {
+      if (armed && sql === 'COMMIT') {
+        armed = false;
+        throw error;
+      }
+
+      connection.execute(sql);
+    },
+  };
+}
+
 function captureFailure(work: () => unknown): unknown {
   try {
     work();
@@ -149,6 +173,43 @@ describe('SQLite repositories', () => {
           'SELECT COUNT(*) AS total FROM pattern_step',
         )?.total,
       ).toBe(0);
+    });
+
+    it('T6 (issue #141): a pattern whose COMMIT fails is not kept, and the next pattern saves', () => {
+      const commitFailure = new Error('injected failure on COMMIT');
+      const repositories = createRepositories({
+        connection: failingFirstCommit(database.connection, commitFailure),
+        now: database.now,
+        newId: database.newId,
+      });
+
+      const failure = captureFailure(() =>
+        repositories.patterns.createPattern({
+          title: 'Lost hat',
+          steps: ['ch 4'],
+        }),
+      );
+
+      expect(failure).toBe(commitFailure);
+      expect(
+        database.repositories.patterns
+          .listPatterns()
+          .map((pattern) => pattern.title),
+      ).not.toContain('Lost hat');
+
+      // The same repositories, so the same runner: it must start a fresh
+      // transaction rather than fail with "cannot start a transaction within a
+      // transaction".
+      repositories.patterns.createPattern({
+        title: 'Kept hat',
+        steps: ['ch 4'],
+      });
+
+      const titles = database.repositories.patterns
+        .listPatterns()
+        .map((pattern) => pattern.title);
+      expect(titles).toContain('Kept hat');
+      expect(titles).not.toContain('Lost hat');
     });
 
     it('lists patterns by recency and honours the requested window', () => {

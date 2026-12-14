@@ -568,7 +568,12 @@ Repositories are built by `createRepositories` over one `RepositoryContext`
 so `src/data` never imports Expo and tests stay deterministic. Multi-record
 operations — creating a pattern with steps, saving an imported guide, applying a
 seed release, reordering — run in one transaction; nested calls use savepoints so
-one repository method can compose another. Because the SQL API is synchronous and
+one repository method can compose another. If `COMMIT` or a savepoint's `RELEASE`
+throws, the runner issues that level's undo (`ROLLBACK`, or `ROLLBACK TO` and
+`RELEASE` of the savepoint) and rethrows the original error (#141;
+`tests/transactionRunner.test.ts` T1 and T2, `tests/repositories.test.ts` T6). An
+error from the undo itself is ignored, so the caller sees the original error
+(T3), but that level may then still be open. Because the SQL API is synchronous and
 shared, a read-modify-write cannot interleave; counter and completion writes
 additionally use one statement (`MAX(0, value + ?)` and an `ON CONFLICT` upsert)
 so rapid interaction cannot lose an update. Reordering under

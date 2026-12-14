@@ -5,9 +5,11 @@ export type TransactionRunner = <Result>(work: () => Result) => Result;
 /**
  * Rolls back without masking the failure that caused it.
  *
- * Some SQLite errors abort the active transaction themselves, which makes an
- * explicit `ROLLBACK` fail with "no transaction is active". The original error
- * is always the actionable one, so a failing rollback is not re-thrown over it.
+ * It runs after `work()` throws and after the end statement (`COMMIT` or a
+ * savepoint's `RELEASE`) throws. Some SQLite errors abort the active
+ * transaction themselves, which makes an explicit `ROLLBACK` fail with "no
+ * transaction is active". The original error is always the actionable one, so
+ * a failing rollback is not re-thrown over it.
  */
 function rollbackQuietly(connection: SqliteConnection, sql: string): void {
   try {
@@ -25,6 +27,11 @@ function rollbackQuietly(connection: SqliteConnection, sql: string): void {
  * repository method can compose another without SQLite rejecting a nested
  * `BEGIN`. Depth lives in this closure, never in module state, so two
  * connections cannot corrupt each other's nesting.
+ *
+ * The end statement runs inside the same `try` as `work()` (#141). If `COMMIT`
+ * or `RELEASE <savepoint>` throws, that level is undone the same way as a
+ * throwing `work()` — `ROLLBACK`, or `ROLLBACK TO` and `RELEASE` of the
+ * savepoint — and the original error object is re-thrown.
  */
 export function createTransactionRunner(
   connection: SqliteConnection,
@@ -41,9 +48,15 @@ export function createTransactionRunner(
     );
     depth = outerDepth + 1;
 
-    let result: Result;
     try {
-      result = work();
+      const result = work();
+
+      depth = outerDepth;
+      connection.execute(
+        savepoint === null ? 'COMMIT' : `RELEASE ${savepoint}`,
+      );
+
+      return result;
     } catch (error) {
       depth = outerDepth;
       rollbackQuietly(
@@ -54,12 +67,5 @@ export function createTransactionRunner(
       );
       throw error;
     }
-
-    depth = outerDepth;
-    connection.execute(
-      savepoint === null ? 'COMMIT' : `RELEASE ${savepoint}`,
-    );
-
-    return result;
   };
 }
