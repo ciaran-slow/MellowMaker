@@ -1572,9 +1572,11 @@ on an import count, each bumped by a successful create before the navigation,
 so the whole draft — children's state included (an un-added step, the link
 field) — starts fresh, while a draft that was never committed keeps its key
 and survives a visit elsewhere. The key moves only after a successful create.
-A failed guide create keeps its review; a failed pattern create does not keep
-its draft, because `createDraftPattern` sets the editor `failed`, which unmounts
-the form (pre-existing; tracked by #117). `/patterns/paste`
+A failed create on either route keeps the form and its draft, open step edits
+and add-field text included, shows one `CraftInlineError` line directly above
+the create button, and the button tries again; the kept draft survives leaving
+and returning (issue #117, §11; `tests/createFailureRecovery.test.tsx`).
+`/patterns/paste`
 resets its own phase on save, before the navigation (§9.4), which unmounts
 every review child. A hand-written list of fields to clear is what missed the
 un-added step (#91's verify), so prefer the key. `tests/recordIdentityConvention.test.ts`
@@ -2153,6 +2155,29 @@ replaces the issue #46 animation spike):
   (`docs/runbooks/test-debt.md`). The guide editor's fields are still
   `deferred-119`. A main Save activated twice before its form re-renders runs
   once (`useSaveOnce`; the V-D cases in `tests/openDraftSave.test.tsx`).
+- **A failed create keeps the form (issue #117).** On **Import from YouTube**
+  and **New pattern**, a create whose write throws changes nothing on screen
+  but one `CraftInlineError` line directly above the create button, the
+  paste review's recovery (§9.4). The failure state lives in each form, not
+  in its hook, so the form's key still defines the draft's lifetime. Each form
+  guards its button with `useSaveOnce` and bumps an attempt counter on every
+  tap that reaches the write: the bump re-renders the form even when the line
+  is already showing, which re-arms `useSaveOnce` and speaks a repeated failure
+  again (#66). New pattern closes no open field on a failure, so the retry
+  commits what the first tap would have, and its button reads **Try again**;
+  Create guide keeps its label, because a review without details already shows
+  a yellow **Try again** that fetches them. `useGuideImport.createGuide`'s
+  `try` holds only the repository write, so `onCreated` and the navigation run
+  only after a committed write. On a failure it looks the video up (a failing
+  read counts as not found): a guide that exists shows the "You already
+  imported this guide" notice, since a second guide for one video is refused
+  by its unique id and a retry could never succeed. `createDraftPattern` no
+  longer sets the editor `failed`; that card stays for the edit mode, where
+  "Your pattern is saved on this device" is true. Pinned by
+  `tests/createFailureRecovery.test.tsx` (router) and the #117 blocks of
+  `tests/GuideImportScreen.test.tsx` and `tests/PatternEditorScreen.test.tsx`
+  (what each platform is handed). Save as pattern and both editors still
+  replace the form with a card on a failed save (#147).
 - Navigation away from a screen must not cancel an already acknowledged durable change.
 - **Working-view command convention (issue #6).** Durable working-view commands
   — step completion and active position now, the counter (#7) and later features
