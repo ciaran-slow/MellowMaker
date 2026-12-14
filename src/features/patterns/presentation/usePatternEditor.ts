@@ -60,7 +60,11 @@ export interface PatternEditor {
   retry(): void;
   /** Re-reads the pattern in place on focus; never shows `loading`. */
   refresh(): void;
-  /** Commits a new pattern and its ordered steps in one transaction. */
+  /**
+   * Commits a new pattern and its ordered steps in one transaction. Returns the
+   * new id, or `undefined` when the write failed; the editor state does not
+   * change then, so the create form and its draft stay (issue #117).
+   */
   createDraftPattern(input: CreatePatternInput): string | undefined;
   /**
    * Writes the details and every open edit in one transaction; `false` when the
@@ -176,8 +180,9 @@ export function usePatternEditor(patternId?: string): PatternEditor {
       try {
         return patterns.createPattern(input).pattern.id;
       } catch {
-        setState({ status: 'failed' });
-
+        // Not `failed`: that card says the pattern is saved and replaces the
+        // form, and neither is true of a create (issue #117). The form shows
+        // its own line and keeps what was typed.
         return undefined;
       }
     },

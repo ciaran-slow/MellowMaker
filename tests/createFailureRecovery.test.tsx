@@ -283,6 +283,8 @@ describe('Create guide: a failed save keeps the review and can be tried again (i
 
   it('G-U2: when the look-up after a failed save fails too, the line shows, the review is kept and nothing throws', async () => {
     const result = await review();
+    // The lookup's own dedup read counted once; count from the press.
+    resetRepositoryCallCounts();
     failRepositoryCall('guides.saveImportedGuide');
     failRepositoryCall('guides.findGuideByVideoId');
 
